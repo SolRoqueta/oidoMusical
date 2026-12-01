@@ -39,10 +39,10 @@ ACR_HOST=identify-us-west-2.acrcloud.com
 
 DB_HOST=localhost
 DB_USER=root
-DB_PASSWORD=root
+DB_PASSWORD=<tu_password>
 DB_NAME=oido_musical
 
-JWT_SECRET=oidoMusical_s3cr3t_k3y_2026!
+JWT_SECRET=<un_secreto_largo_y_aleatorio>
 ```
 
 ### Frontend
@@ -72,9 +72,7 @@ npm run dev
 
 Se ejecuta en http://localhost:5173
 
-## Credenciales
-
-### Administrador
+## Administrador
 
 | Campo    | Valor                    |
 |----------|--------------------------|
