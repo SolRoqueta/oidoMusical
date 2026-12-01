@@ -72,19 +72,6 @@ npm run dev
 
 Se ejecuta en http://localhost:5173
 
-## Administrador
-
-| Campo    | Valor                    |
-|----------|--------------------------|
-| Email    | admin@oidomusical.com    |
-| Password | Admin123                 |
-
-El usuario admin se crea automaticamente al iniciar el backend por primera vez.
-
-### Usuarios de prueba
-
-Los usuarios se registran desde la pagina `/register`.
-
 ## Estructura del proyecto
 
 ```
