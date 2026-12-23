@@ -683,6 +683,13 @@ class RoomState:
             pc.can_stop = True
             pc.has_stopped = False
         await self.broadcast({"type": "back_to_lobby"})
+        # In the lobby there is no grace period: whoever is still waiting to
+        # reconnect leaves now, so they don't show up or join the next game.
+        for uid in [pc.user_id for pc in self.players.values() if not pc.connected]:
+            pc = self.players.get(uid)
+            # Re-check: they may have reconnected while a previous drop awaited.
+            if pc and not pc.connected:
+                await self._drop_player(uid)
         await self.broadcast_player_list()
 
     # ── Timers ──
