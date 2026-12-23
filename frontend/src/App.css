@@ -1966,6 +1966,86 @@ h1 {
   margin-top: 0.2rem;
 }
 
+/* Game mode picker (in person / online) */
+.game-mode-section {
+  width: 100%;
+  max-width: 460px;
+}
+
+.game-mode-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.game-mode-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.75rem 0.6rem;
+  border-radius: 14px;
+  border: 1px solid var(--card-border);
+  background: var(--btn-save-bg);
+  color: var(--text);
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.15s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s;
+}
+
+.game-mode-card:hover:not(:disabled) {
+  transform: scale(1.02);
+  border-color: var(--accent);
+}
+
+.game-mode-card.game-mode-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(180, 142, 224, 0.3);
+}
+
+.game-mode-card.readonly {
+  cursor: default;
+}
+
+.game-mode-card.readonly:not(.game-mode-selected) {
+  opacity: 0.45;
+}
+
+.game-mode-emoji {
+  font-size: 1.6rem;
+  line-height: 1;
+}
+
+.game-mode-label {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.game-mode-desc {
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.game-mode-notice {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.game-mode-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 480px) {
+  .game-mode-options {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Player join/leave notices */
 .game-toasts {
   position: fixed;

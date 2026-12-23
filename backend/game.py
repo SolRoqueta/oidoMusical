@@ -36,6 +36,12 @@ THINK_SECONDS = 10    # Time the stopper has to answer
 RECONNECT_GRACE_SECONDS = 30  # How long a player who drops mid-game (or the creator, anytime) keeps their seat
 ROOM_CLOSED_MESSAGE = "El creador cerró la sala"
 
+# Game modes the creator picks in the lobby: in person the song only plays on
+# the creator's device, online it plays on everyone's.
+MODE_IN_PERSON = "in_person"
+MODE_ONLINE = "online"
+ROOM_MODES = (MODE_IN_PERSON, MODE_ONLINE)
+
 # App-level close code for rejections that retrying won't fix (the client must
 # not reconnect). Error messages sent before it also carry "fatal": True.
 WS_CLOSE_FATAL = 4000
@@ -309,6 +315,7 @@ class RoomState:
         self.current_song: dict | None = None
         self.stopper_id: int | None = None
         self.selected_genres: list[int] = []
+        self.mode: str = MODE_ONLINE
         self._think_timer: asyncio.Task | None = None
         self._play_timer: asyncio.Task | None = None
         # Listening time already consumed this round, and when playback last resumed
@@ -498,7 +505,7 @@ class RoomState:
 
     def _state_msg(self, pc: PlayerConnection) -> dict:
         """Full snapshot sent on (re)join, so the client can render the current phase."""
-        msg = {"type": "state", "state": self.state, "players": self._players_data()}
+        msg = {"type": "state", "state": self.state, "players": self._players_data(), "mode": self.mode}
         now = time.time()
         if self.state in (self.PLAYING, self.THINKING, self.ROUND_END) and self.current_song:
             msg["previewUrl"] = self.current_song["preview_url"]
@@ -520,6 +527,14 @@ class RoomState:
         return msg
 
     # ── Game flow ──
+
+    async def set_mode(self, mode: str):
+        """Creator picks in person / online. Only while in the lobby."""
+        if self.state != self.LOBBY or mode not in ROOM_MODES or mode == self.mode:
+            return
+        self.mode = mode
+        logger.info("room=%s mode=%s", self.room_id, mode)
+        await self.broadcast({"type": "mode", "mode": mode})
 
     async def start_game(self, genre_ids: list[int]):
         if self.state != self.LOBBY:
@@ -1008,6 +1023,14 @@ async def game_ws(ws: WebSocket, room_id: str):
                     continue
                 genres = data.get("genres", [])
                 await current_room.start_game(genres)
+
+            elif msg_type == "set_mode":
+                if pc.user_id != current_room.creator_id:
+                    await ws.send_json({"type": "error", "message": "Solo el creador puede elegir el tipo de partida"})
+                    continue
+                mode = data.get("mode")
+                if isinstance(mode, str):
+                    await current_room.set_mode(mode)
 
             elif msg_type == "stop":
                 await current_room.player_stop(pc.user_id)
