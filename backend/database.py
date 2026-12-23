@@ -36,15 +36,25 @@ def get_connection():
     return pool.get_connection()
 
 
-def _add_column(conn, cursor, table: str, column: str, definition: str) -> None:
-    """ALTER TABLE ... ADD COLUMN, ignoring only the 'column already exists' error."""
+def _add_column(conn, cursor, table: str, column: str, definition: str) -> bool:
+    """ALTER TABLE ... ADD COLUMN unless the column already exists. Returns True if it was added."""
     try:
+        # TiDB rejects some ADD COLUMN definitions (e.g. UNIQUE) before checking for 1060,
+        # so look the column up first.
+        cursor.execute(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS"
+            " WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = %s",
+            (table, column),
+        )
+        if cursor.fetchone()[0]:
+            return False
         cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
         conn.commit()
         logger.info("Migration: added column %s.%s", table, column)
+        return True
     except mysql_errors.Error as e:
         if e.errno == ER_DUP_FIELDNAME:
-            return
+            return False
         logger.exception("Migration failed: add column %s.%s", table, column)
         raise
 
@@ -69,9 +79,11 @@ def init_db():
         for col, definition in [
             ("role", "VARCHAR(20) NOT NULL DEFAULT 'user'"),
             ("avatar", "VARCHAR(20) NOT NULL DEFAULT 'default'"),
-            ("google_id", "VARCHAR(255) UNIQUE"),
         ]:
             _add_column(conn, cursor, "users", col, definition)
+        if _add_column(conn, cursor, "users", "google_id", "VARCHAR(255)"):
+            cursor.execute("CREATE UNIQUE INDEX google_id ON users (google_id)")
+            conn.commit()
         # Make password_hash nullable for existing tables
         try:
             cursor.execute("ALTER TABLE users MODIFY COLUMN password_hash VARCHAR(255) DEFAULT NULL")
