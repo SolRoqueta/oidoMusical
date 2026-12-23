@@ -731,7 +731,7 @@ export default function Game() {
             {/* Genre selection — admin only */}
             {isAdmin && (
               <>
-                <p className="game-genres-label">Selecciona categorias:</p>
+                <p className="game-genres-label">Elegí una o más categorías:</p>
                 {loadingGenres ? (
                   <div className="game-loading-spinner"></div>
                 ) : (

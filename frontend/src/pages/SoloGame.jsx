@@ -25,7 +25,8 @@ export default function SoloGame() {
   const [phase, setPhase] = useState(PHASES.GENRE_SELECT);
   const [genres, setGenres] = useState(null);
   const [loadingGenres, setLoadingGenres] = useState(true);
-  const [selectedGenre, setSelectedGenre] = useState(0);
+  // Empty set = "Todas"
+  const [selectedGenres, setSelectedGenres] = useState(new Set());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -188,14 +189,30 @@ export default function SoloGame() {
 
   // ── Actions ──
 
+  // Picking a genre deselects "Todas"; picking it again removes it; with
+  // none left, "Todas" is selected again.
+  const toggleGenre = (id) => {
+    setSelectedGenres((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const songUrl = () => {
+    const params = new URLSearchParams();
+    selectedGenres.forEach((id) => params.append("genre_ids", id));
+    const qs = params.toString();
+    return `${API_URL}/game/song${qs ? `?${qs}` : ""}`;
+  };
+
   const handlePlay = async () => {
     setLoading(true);
     setError(null);
     try {
       const token = getToken();
-      const url = selectedGenre
-        ? `${API_URL}/game/song?genre_id=${selectedGenre}`
-        : `${API_URL}/game/song`;
+      const url = songUrl();
       const res = await fetch(url, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
@@ -297,9 +314,7 @@ export default function SoloGame() {
     setError(null);
     try {
       const token = getToken();
-      const url = selectedGenre
-        ? `${API_URL}/game/song?genre_id=${selectedGenre}`
-        : `${API_URL}/game/song`;
+      const url = songUrl();
       const res = await fetch(url, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
@@ -362,19 +377,19 @@ export default function SoloGame() {
               <div className="game-loading-spinner"></div>
             ) : (
               <>
-                <p className="game-genres-label">Selecciona un genero:</p>
+                <p className="game-genres-label">Elegí uno o más géneros:</p>
                 <div className="game-genres-grid">
                   <button
-                    className={`game-genre-card${selectedGenre === 0 ? " game-genre-selected" : ""}`}
-                    onClick={() => setSelectedGenre(0)}
+                    className={`game-genre-card${selectedGenres.size === 0 ? " game-genre-selected" : ""}`}
+                    onClick={() => setSelectedGenres(new Set())}
                   >
                     Todas
                   </button>
                   {genres && genres.map((g) => (
                     <button
                       key={g.id}
-                      className={`game-genre-card${selectedGenre === g.id ? " game-genre-selected" : ""}`}
-                      onClick={() => setSelectedGenre(g.id)}
+                      className={`game-genre-card${selectedGenres.has(g.id) ? " game-genre-selected" : ""}`}
+                      onClick={() => toggleGenre(g.id)}
                     >
                       {g.name}
                     </button>
@@ -515,7 +530,7 @@ export default function SoloGame() {
                 {loading ? "Cargando..." : "Siguiente cancion"}
               </button>
               <button className="btn game-btn-rindo" onClick={handleChangeGenre}>
-                Cambiar genero
+                Cambiar géneros
               </button>
             </div>
 
