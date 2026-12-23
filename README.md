@@ -105,11 +105,11 @@ Los previews de 30 s y los géneros vienen de los charts de Deezer.
 2. Quien para tiene **10 s** para elegir la canción entre **4 opciones**. Las opciones son "Título — Artista"; los 3 distractores salen del mismo chart.
 3. **Si acierta:** +1 punto y termina la ronda.
 4. **Si se equivoca, se le acaba el tiempo o elige "Me rindo":** pierde su PARAR en esa ronda y la canción **sigue desde donde se pausó** para el resto.
-5. **"Seguir escuchando":** el que paró renuncia a responder, pierde su PARAR y la canción sigue.
-6. **Fin de la ronda sin ganador:** cuando se cumplen 30 s de escucha en total, o cuando ya nadie puede parar, la canción se revela.
+5. **"Seguir escuchando":** el que paró renuncia a responder, pierde su PARAR y la canción sigue hasta completar los 30 s, aunque ya nadie más pueda parar.
+6. **Fin de la ronda sin ganador:** cuando se cumplen 30 s de escucha en total, la canción se revela. También se revela en el momento si alguien falla (se equivoca, se le acaba el tiempo, elige "Me rindo" o se desconecta) y ya nadie más puede parar.
 7. El tiempo de pensar **no** descuenta de los 30 s de escucha.
 
-En el **modo solo** las reglas son las mismas, con una sola oportunidad: una respuesta incorrecta termina la ronda.
+En el **modo solo** PARAR no tiene límite: podés parar y seguir escuchando las veces que quieras dentro de los 30 s. Acertar, equivocarse, elegir "Me rindo" o que se acabe el tiempo de pensar terminan la ronda y revelan la canción; no se suman puntos. Las reglas 2 y 7 son iguales que en multijugador.
 
 ### Salas multijugador
 - El creador elige a quién invitar entre sus amigos. Los invitados ven la sala en `/game`.
