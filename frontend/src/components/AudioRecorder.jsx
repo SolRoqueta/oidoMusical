@@ -2,23 +2,9 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { addToHistory } from "../utils/history";
 import WaveformPlayer from "./WaveformPlayer";
 import PublishSongPrompt from "./PublishSongPrompt";
+import { pickMimeType, extensionFor, micErrorText } from "../utils/recording";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
-
-// Ordered by preference. Safari (iOS/macOS) records audio/mp4 and may not support WebM.
-const PREFERRED_MIME_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac"];
-
-function pickMimeType() {
-  if (typeof MediaRecorder.isTypeSupported !== "function") return undefined;
-  return PREFERRED_MIME_TYPES.find((t) => MediaRecorder.isTypeSupported(t));
-}
-
-function extensionFor(mimeType) {
-  const base = (mimeType || "").split(";")[0].trim().toLowerCase();
-  if (base === "audio/mp4" || base === "video/mp4" || base === "audio/x-m4a") return "m4a";
-  if (base === "audio/aac") return "aac";
-  return "webm";
-}
 
 export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecognized }) {
   const [recording, setRecording] = useState(false);
@@ -71,13 +57,7 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
     } catch (err) {
       startingRef.current = false;
       setStarting(false);
-      if (err?.name === "NotAllowedError" || err?.name === "SecurityError") {
-        setError("No se pudo acceder al micrófono. Revisá los permisos del navegador.");
-      } else if (err?.name === "NotFoundError") {
-        setError("No se encontró ningún micrófono en este dispositivo.");
-      } else {
-        setError("No se pudo acceder al micrófono.");
-      }
+      setError(micErrorText(err));
       return;
     }
     startingRef.current = false;
