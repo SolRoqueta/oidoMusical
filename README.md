@@ -3,7 +3,7 @@
 Aplicación web para reconocer canciones por tarareo y jugar a adivinar canciones, solo o con amigos.
 
 - **Reconocimiento:** tarareás o grabás un fragmento y la app te dice qué canción es (ACRCloud), con links a Spotify y YouTube.
-- **Juego solo:** elegís un género, escuchás un preview de 30 s y adivinás entre 4 opciones.
+- **Juego solo:** elegís uno o más géneros, escuchás un preview de 30 s y respondés escribiendo el nombre (con sugerencias) o tarareando.
 - **Multijugador:** creás una sala, invitás amigos y compiten en tiempo real por WebSocket.
 - **Social:** buscar usuarios, solicitudes de amistad y perfiles públicos con bio, géneros, canciones y artistas favoritos y links a Spotify / YouTube Music.
 - **Administración:** gestión de usuarios y roles, y el historial de búsquedas de cada usuario.
@@ -102,9 +102,9 @@ Los previews de 30 s y los géneros vienen de los charts de Deezer.
 
 ### Reglas
 1. Suena una canción. Cualquier jugador puede presionar **PARAR** (una vez por ronda).
-2. Quien para tiene **10 s** para elegir la canción entre **4 opciones**. Las opciones son "Título — Artista"; los 3 distractores salen del mismo chart.
+2. Quien para tiene **30 s** para responder: **escribe el nombre** y elige la canción entre las sugerencias (búsqueda en Deezer, tolera errores de tipeo), o **la tararea** y ACRCloud decide si es la canción que sonaba. El servidor valida la respuesta; cuenta como correcta otra versión de la misma canción (por ejemplo "Remastered" o "Live"). Mientras se analiza el tarareo el tiempo se pausa, y si el reconocimiento falla no cuenta como respuesta.
 3. **Si acierta:** +1 punto y termina la ronda.
-4. **Si se equivoca, se le acaba el tiempo o elige "Me rindo":** pierde su PARAR en esa ronda y la canción **sigue desde donde se pausó** para el resto.
+4. **Si elige otra canción, su tarareo no coincide, se le acaba el tiempo o elige "Me rindo":** pierde su PARAR en esa ronda y la canción **sigue desde donde se pausó** para el resto.
 5. **"Seguir escuchando":** el que paró renuncia a responder, pierde su PARAR y la canción sigue hasta completar los 30 s, aunque ya nadie más pueda parar.
 6. **Fin de la ronda sin ganador:** cuando se cumplen 30 s de escucha en total, la canción se revela. También se revela en el momento si alguien falla (se equivoca, se le acaba el tiempo, elige "Me rindo" o se desconecta) y ya nadie más puede parar.
 7. El tiempo de pensar **no** descuenta de los 30 s de escucha.
@@ -162,9 +162,11 @@ Todas las rutas, salvo `/health` y `/auth/google`, requieren `Authorization: Bea
 | Método | Ruta | Descripción |
 |--------|------|-------------|
 | GET | `/game/genres` | Géneros de Deezer |
-| GET | `/game/song?genre_id=` | Canción nueva: `{ sessionToken, previewUrl, options }` |
-| POST | `/game/answer` | Responder: `{ sessionToken, optionId }` → `{ correct, correctOptionId, song }` |
-| POST | `/game/reveal?sessionToken=` | Revelar sin responder → `{ song, correctOptionId }` |
+| GET | `/game/song?genre_ids=&genre_ids=` | Canción nueva de alguno de los géneros (sin géneros = todos; `genre_id` sigue andando): `{ sessionToken, previewUrl, humEnabled }` |
+| GET | `/game/search?q=` | Sugerencias mientras se escribe la respuesta (Deezer, tolera errores de tipeo): `{ results: [{ id, title, artist, cover }] }` |
+| POST | `/game/answer` | Responder escribiendo: `{ sessionToken, trackId }` (la sugerencia elegida) → `{ correct, song, guess }` |
+| POST | `/game/hum` | Responder tarareando (multipart: `sessionToken`, `audio`) → `{ correct, song, heard }`. Si ACRCloud falla no cuenta como respuesta |
+| POST | `/game/reveal?sessionToken=` | Revelar sin responder → `{ song }` |
 
 ### Juego (salas)
 | Método | Ruta | Descripción |
@@ -172,6 +174,7 @@ Todas las rutas, salvo `/health` y `/auth/google`, requieren `Authorization: Bea
 | POST | `/game/rooms` | Crear una sala: `{ invited_ids }`, que tienen que ser amigos |
 | GET | `/game/rooms` | Salas que creaste o a las que te invitaron |
 | DELETE | `/game/rooms/{room_id}` | Cerrar una sala (solo el creador) |
+| POST | `/game/rooms/{room_id}/hum` | Responder tarareando (multipart `audio`, solo quien paró). El resultado llega por el WebSocket |
 | WS | `/game/ws/{room_id}` | Conexión de juego. El primer mensaje autentica: `{"type": "auth", "token": "<jwt>"}` |
 
 **Mensajes del cliente al servidor:**
@@ -179,9 +182,10 @@ Todas las rutas, salvo `/health` y `/auth/google`, requieren `Authorization: Bea
 | Mensaje | Descripción |
 |---------|-------------|
 | `auth` (con `token`) | Autenticarse. Tiene que ser el primer mensaje, dentro de los 5 segundos |
+| `set_mode` (con `mode`: `in_person` u `online`) | Elegir el tipo de partida en el lobby (solo el creador) |
 | `start` (con `genres`) | Iniciar la partida (solo el creador) |
 | `stop` | Presionar PARAR |
-| `answer` (con `optionId`) | Responder |
+| `answer` (con `trackId`) | Responder con la sugerencia elegida |
 | `keep_listening` | Renunciar a responder y seguir escuchando |
 | `give_up` | "Me rindo" |
 | `next_round` | Pasar a la ronda siguiente (solo el creador) |
@@ -192,16 +196,18 @@ Todas las rutas, salvo `/health` y `/auth/google`, requieren `Authorization: Bea
 
 | Mensaje | Descripción |
 |---------|-------------|
-| `state` | Estado actual de la sala al conectarse |
+| `state` | Estado actual de la sala al conectarse (incluye `mode`) |
 | `players` | Lista de jugadores |
 | `player_event` | Otro jugador entró, salió, se desconectó, volvió o no volvió a tiempo. Trae `event` (`joined`, `left`, `disconnected`, `reconnected`, `timeout`), `userId` y `username`. No lo recibe el jugador del evento |
+| `mode` | El creador cambió el tipo de partida |
 | `game_start` | Empieza una canción, con `previewUrl` |
-| `player_stopped` | Alguien presionó PARAR |
-| `options` | Las 4 opciones; solo las recibe quien paró |
-| `answer_wrong` | Alguien se equivocó o se le acabó el tiempo. Trae `offset` para seguir la canción desde donde se pausó |
+| `player_stopped` | Alguien presionó PARAR. Trae `thinkSeconds` y `humEnabled` |
+| `answer_checking` | Se está analizando el tarareo de quien paró (el tiempo se pausa) |
+| `answer_resume` | No se pudo analizar el tarareo: no cuenta y sigue el tiempo (`thinkRemaining`) |
+| `answer_wrong` | Alguien se equivocó, se le acabó el tiempo o se rindió (`reason`, `guess`). Trae `offset` para seguir la canción desde donde se pausó |
 | `keep_listening` | Alguien eligió seguir escuchando. Trae `offset` |
-| `round_won` | Alguien acertó. Trae `song`, `scores` y `correctOptionId` |
-| `round_lost` | Nadie acertó. Trae `song`, `scores` y `correctOptionId` |
+| `round_won` | Alguien acertó. Trae `song`, `scores` y `method` (`typed` o `hum`) |
+| `round_lost` | Nadie acertó. Trae `song` y `scores` |
 | `back_to_lobby` | La sala volvió al lobby |
 | `room_closed` | El creador cerró la sala |
 | `error` | Error, con `message` |

@@ -2981,64 +2981,140 @@ h1 {
   max-width: 300px;
 }
 
-/* === Multiple-choice answers === */
-.game-options {
+/* === Answer box: typed name with suggestions, or hum === */
+.answer-box {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 0.5rem;
   width: 100%;
   max-width: 380px;
   margin: 0.5rem 0;
 }
 
-.game-option {
+.answer-input {
   width: 100%;
-  padding: 0.65rem 1rem;
+  padding: 0.7rem 1rem;
   border-radius: 12px;
   border: 1px solid var(--card-border);
   background: var(--btn-save-bg);
   color: var(--text);
-  font-size: 0.9rem;
-  font-weight: 600;
+  font-size: 0.95rem;
+  font-family: inherit;
+  box-sizing: border-box;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.answer-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(180, 142, 224, 0.25);
+}
+
+.answer-input:disabled {
+  opacity: 0.6;
+}
+
+.answer-suggestions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.answer-suggestion {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.7rem;
+  border-radius: 10px;
+  border: 1px solid var(--card-border);
+  background: var(--btn-save-bg);
+  color: var(--text);
   font-family: inherit;
   text-align: left;
-  overflow-wrap: anywhere;
-  box-sizing: border-box;
-  transition: transform 0.15s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s;
-}
-
-button.game-option {
   cursor: pointer;
+  box-sizing: border-box;
+  transition: border-color 0.2s, box-shadow 0.2s, opacity 0.2s;
 }
 
-button.game-option:hover:not(:disabled) {
-  transform: scale(1.02);
+.answer-suggestion:hover:not(:disabled) {
   border-color: var(--accent);
   box-shadow: 0 2px 12px rgba(180, 142, 224, 0.25);
 }
 
-button.game-option:disabled {
+.answer-suggestion:disabled {
   cursor: default;
   opacity: 0.6;
 }
 
-button.game-option.game-option-chosen,
-button.game-option.game-option-chosen:disabled {
-  opacity: 1;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(180, 142, 224, 0.3);
+.answer-suggestion-cover {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  flex-shrink: 0;
+  object-fit: cover;
 }
 
-.game-option-correct {
-  border-color: var(--success);
-  background: rgba(72, 187, 120, 0.15);
-  color: var(--success);
+.answer-suggestion-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
-.game-option-wrong {
-  border-color: var(--danger-text);
-  background: rgba(229, 62, 62, 0.12);
-  color: var(--danger-text);
+.answer-suggestion-title {
+  font-size: 0.88rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.answer-suggestion-artist {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.answer-hint {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.answer-busy {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.answer-error {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #e53e3e;
+}
+
+.answer-hum {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.answer-or {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.btn.answer-hum-btn {
+  padding: 0.55rem 1.4rem;
+  font-size: 0.95rem;
 }
 
 .game-result-icon.wrong {
@@ -3060,16 +3136,6 @@ button.game-option.game-option-chosen:disabled {
   cursor: default;
 }
 
-[data-theme="dark"] .game-option-correct {
-  background: rgba(72, 187, 120, 0.2);
-  color: #68d391;
-}
-
-[data-theme="dark"] .game-option-wrong {
-  background: rgba(229, 62, 62, 0.2);
-  color: #fc8181;
-}
-
 [data-theme="dark"] .game-result-icon.wrong {
   background: rgba(229, 62, 62, 0.2);
   color: #fc8181;
@@ -3080,11 +3146,6 @@ button.game-option.game-option-chosen:disabled {
 }
 
 @media (max-width: 768px) {
-  .game-option {
-    padding: 0.6rem 0.85rem;
-    font-size: 0.85rem;
-  }
-
   .game-thinking-buttons {
     flex-wrap: wrap;
     justify-content: center;

@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { closeRoom } from "../utils/gameRooms";
+import AnswerInput from "../components/AnswerInput";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const WS_BASE = API_URL.replace(/^http/, "ws");
@@ -28,29 +29,33 @@ const PHASES = {
 };
 
 const PREVIEW_MS = 30000;
-const THINK_MS = 10000;
+const THINK_MS = 30000; // time to type or hum the answer (the server sends the real value)
 const RECONNECT_MS = 2000;
 const NOTICE_MS = 4000;
 // Close codes >= 4000 are rejections the server says retrying won't fix
 const WS_CLOSE_FATAL = 4000;
 
-function wrongAnswerText(reason, name, isMe) {
+// `guess` is the song they answered ({ title, artist }), or what ACRCloud heard in the hum
+function wrongAnswerText(reason, name, isMe, guess) {
+  const said = guess ? `${guess.title} — ${guess.artist}` : null;
   if (isMe) {
     if (reason === "timeout") return "Se te acabo el tiempo";
     if (reason === "give_up") return "Te rendiste";
-    return "Te equivocaste";
+    if (reason === "hum") return said ? `Tu tarareo sonó a ${said}, pero no era` : "No reconocimos tu tarareo";
+    return said ? `Te equivocaste: no era ${said}` : "Te equivocaste";
   }
   if (reason === "timeout") return `A ${name} se le acabo el tiempo`;
   if (reason === "give_up") return `${name} se rindio`;
   if (reason === "disconnect") return `${name} se desconecto`;
-  return `${name} se equivoco`;
+  if (reason === "hum") return `${name} tarareó, pero no era la canción`;
+  return said ? `${name} se equivoco: dijo ${said}` : `${name} se equivoco`;
 }
 
 // Shown in the lobby to every player until the creator starts the game
 const GAME_RULES = [
   "Suena un fragmento de una canción (hasta 30 segundos).",
   "Si sabés cuál es, apretá PARAR: la canción se pausa para todos.",
-  "Tenés 10 segundos para elegir la canción correcta entre las opciones.",
+  "Tenés 30 segundos para responder: escribí el nombre y elegí la canción entre las sugerencias, o tarareala con el micrófono.",
   "Si acertás, sumás 1 punto y termina la ronda.",
   "Si te equivocás, se te acaba el tiempo o te rendís, perdés tu PARAR en esa ronda y la canción sigue para los demás.",
   "\"Seguir escuchando\" retoma la canción, pero también gasta tu PARAR de esa ronda.",
@@ -115,9 +120,10 @@ export default function Game() {
   const [genres, setGenres] = useState(null);
   const [selectedGenres, setSelectedGenres] = useState(new Set());
   const [loadingGenres, setLoadingGenres] = useState(false);
-  const [options, setOptions] = useState([]);              // only the player who stopped gets them
-  const [chosenOptionId, setChosenOptionId] = useState(null);
-  const [correctOptionId, setCorrectOptionId] = useState(null);
+  const [humEnabled, setHumEnabled] = useState(false);     // ACRCloud available for hummed answers
+  const [answerBusy, setAnswerBusy] = useState(false);     // my answer is being checked by the server
+  const [checkingName, setCheckingName] = useState(null);  // whose hum is being analyzed (clock paused)
+  const [winMethod, setWinMethod] = useState(null);        // "typed" | "hum"
   const [roundNotice, setRoundNotice] = useState(null);    // "X se equivoco", etc.
   const [revealPlaying, setRevealPlaying] = useState(false); // round-end song playing
   const [mode, setMode] = useState("online");             // "in_person" | "online", picked by the creator
@@ -323,16 +329,19 @@ export default function Game() {
       setPhase(PHASES.ROUND_END);
       setSongInfo(data.song);
       setScores(data.scores);
-      setCorrectOptionId(data.correctOptionId || null);
+      setAnswerBusy(false);
+      setCheckingName(null);
       if (data.type === "round_won") {
         setRoundResult("won");
         setWinnerName(data.winnerName);
+        setWinMethod(data.method || null);
         setRoundNotice(null);
       } else {
         setRoundResult("lost");
         setWinnerName(null);
+        setWinMethod(null);
         setRoundNotice(data.reason
-          ? wrongAnswerText(data.reason, data.username, !!u && data.userId === u.id)
+          ? wrongAnswerText(data.reason, data.username, !!u && data.userId === u.id, data.guess)
           : null);
       }
     }
@@ -351,9 +360,8 @@ export default function Game() {
       setError(null);
       setStopperName(null);
       setRoundNotice(null);
-      setOptions([]);
-      setChosenOptionId(null);
-      setCorrectOptionId(null);
+      setAnswerBusy(false);
+      setCheckingName(null);
       if (data.previewUrl) previewUrlRef = data.previewUrl;
 
       if (data.state === "PLAYING") {
@@ -367,8 +375,15 @@ export default function Game() {
         const isMe = !!u && data.stopperId === u.id;
         setPhase(isMe ? PHASES.THINKING : PHASES.WATCHING);
         setStopperName(data.stopperName);
-        if (isMe) setOptions(data.options || []);
-        startThinkCountdown((data.thinkRemaining ?? THINK_MS / 1000) * 1000);
+        setHumEnabled(!!data.humEnabled);
+        const remainingMs = (data.thinkRemaining ?? THINK_MS / 1000) * 1000;
+        if (data.checking) {
+          // A hum is being analyzed: the clock is paused
+          setCheckingName(data.stopperName);
+          setThinkTime(Math.max((remainingMs / THINK_MS) * 100, 0));
+        } else {
+          startThinkCountdown(remainingMs);
+        }
       } else if (data.state === "ROUND_END") {
         if (data.round) applyRoundEnd(data.round);
         else setPhase(PHASES.ROUND_END);
@@ -435,9 +450,8 @@ export default function Game() {
             setWinnerName(null);
             setStopperName(null);
             setCanStop(true);
-            setOptions([]);
-            setChosenOptionId(null);
-            setCorrectOptionId(null);
+            setAnswerBusy(false);
+            setCheckingName(null);
             setRoundNotice(null);
             previewUrlRef = data.previewUrl;
             playPreview(data.previewUrl);
@@ -448,6 +462,9 @@ export default function Game() {
             clearAllTimers();
             stopAudio();
             setRoundNotice(null);
+            setAnswerBusy(false);
+            setCheckingName(null);
+            setHumEnabled(!!data.humEnabled);
             if (u && data.userId === u.id) {
               // I stopped — enter THINKING phase
               setPhase(PHASES.THINKING);
@@ -456,14 +473,25 @@ export default function Game() {
               setPhase(PHASES.WATCHING);
               setStopperName(data.username);
             }
-            // Start 10s countdown locally
-            startThinkCountdown();
+            // Start the countdown locally
+            startThinkCountdown((data.thinkSeconds || THINK_MS / 1000) * 1000);
             break;
           }
 
-          case "options":
-            setOptions(data.options || []);
-            setChosenOptionId(null);
+          case "answer_checking":
+            // The stopper hummed: the clock pauses while the server analyzes it
+            if (thinkIntervalRef.current) {
+              clearInterval(thinkIntervalRef.current);
+              thinkIntervalRef.current = null;
+            }
+            setCheckingName(data.username);
+            break;
+
+          case "answer_resume":
+            // The hum couldn't be analyzed: not counted, the clock goes on
+            setCheckingName(null);
+            setAnswerBusy(false);
+            startThinkCountdown((data.thinkRemaining ?? 0) * 1000);
             break;
 
           case "answer_wrong": {
@@ -472,7 +500,9 @@ export default function Game() {
             clearAllTimers();
             setPhase(PHASES.PLAYING);
             setStopperName(null);
-            setRoundNotice(wrongAnswerText(data.reason, data.username, isMe));
+            setAnswerBusy(false);
+            setCheckingName(null);
+            setRoundNotice(wrongAnswerText(data.reason, data.username, isMe, data.guess));
             if (isMe) setCanStop(false);
             // Resume the audio where it was paused
             if (previewUrlRef) {
@@ -514,9 +544,8 @@ export default function Game() {
             setThinkTime(100);
             setRoundResult(null);
             setCanStop(true);
-            setOptions([]);
-            setChosenOptionId(null);
-            setCorrectOptionId(null);
+            setAnswerBusy(false);
+            setCheckingName(null);
             setRoundNotice(null);
             break;
 
@@ -530,6 +559,7 @@ export default function Game() {
 
           case "error":
             setError(data.message);
+            setAnswerBusy(false);
             if (data.fatal) {
               // Room gone, no access, game already started, ... retrying won't help
               fatalRef.current = true;
@@ -643,10 +673,36 @@ export default function Game() {
     wsSend({ type: "stop" });
   };
 
-  const handleAnswer = (optionId) => {
-    if (chosenOptionId) return;
-    setChosenOptionId(optionId);
-    wsSend({ type: "answer", optionId });
+  // Typed answer: the suggestion the player picked. The server checks it.
+  const handleAnswer = (track) => {
+    if (answerBusy) return;
+    setAnswerBusy(true);
+    wsSend({ type: "answer", trackId: track.id });
+  };
+
+  // Hummed answer: uploaded over HTTP; the outcome comes over the WebSocket
+  const handleHum = async (blob, filename) => {
+    if (answerBusy) return;
+    setAnswerBusy(true);
+    setError(null);
+    const formData = new FormData();
+    formData.append("audio", blob, filename);
+    try {
+      const token = getToken();
+      const res = await fetch(`${API_URL}/game/rooms/${roomId}/hum`, {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: formData,
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setError(typeof errData.detail === "string" ? errData.detail : "No se pudo enviar el tarareo");
+        setAnswerBusy(false);
+      }
+    } catch {
+      setError("No se pudo enviar el tarareo");
+      setAnswerBusy(false);
+    }
   };
 
   const handleKeepListening = () => {
@@ -840,25 +896,16 @@ export default function Game() {
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
               </div>
             </div>
-            {options.length > 0 ? (
-              <div className="game-options">
-                {options.map((o) => (
-                  <button
-                    key={o.id}
-                    className={`game-option${chosenOptionId === o.id ? " game-option-chosen" : ""}`}
-                    onClick={() => handleAnswer(o.id)}
-                    disabled={!!chosenOptionId}
-                  >
-                    {o.label}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="game-loading-spinner"></div>
-            )}
+            <AnswerInput
+              onPick={handleAnswer}
+              onHum={handleHum}
+              humEnabled={humEnabled}
+              busy={answerBusy || !!checkingName}
+              busyText={checkingName ? "Analizando tu tarareo..." : "Validando tu respuesta..."}
+            />
             <div className="game-thinking-buttons">
-              <button className="btn btn-record" onClick={handleKeepListening} disabled={!!chosenOptionId}>Seguir escuchando</button>
-              <button className="btn game-btn-rindo" onClick={handleGiveUp} disabled={!!chosenOptionId}>Me rindo</button>
+              <button className="btn btn-record" onClick={handleKeepListening} disabled={answerBusy || !!checkingName}>Seguir escuchando</button>
+              <button className="btn game-btn-rindo" onClick={handleGiveUp} disabled={answerBusy || !!checkingName}>Me rindo</button>
             </div>
           </>
         )}
@@ -872,7 +919,9 @@ export default function Game() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <p className="game-waiting-text">{stopperName} esta pensando...</p>
+            <p className="game-waiting-text">
+              {checkingName ? `${checkingName} tarareó la canción, analizando...` : `${stopperName} esta pensando...`}
+            </p>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown">
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
@@ -893,7 +942,7 @@ export default function Game() {
                       <polyline points="22 4 12 14.01 9 11.01" />
                     </svg>
                   </div>
-                  <p className="game-congrats">{winnerName} adivino!</p>
+                  <p className="game-congrats">{winnerName} adivino{winMethod === "hum" ? " tarareando" : ""}!</p>
                 </>
               ) : (
                 <>
@@ -909,18 +958,6 @@ export default function Game() {
               )}
               {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
             </div>
-
-            {/* Options I had, with the correct one marked */}
-            {options.length > 0 && correctOptionId && (
-              <div className="game-options game-options-result">
-                {options.map((o) => {
-                  let cls = "game-option";
-                  if (o.id === correctOptionId) cls += " game-option-correct";
-                  else if (o.id === chosenOptionId) cls += " game-option-wrong";
-                  return <div key={o.id} className={cls}>{o.label}</div>;
-                })}
-              </div>
-            )}
 
             {/* Song card */}
             {songInfo && (
