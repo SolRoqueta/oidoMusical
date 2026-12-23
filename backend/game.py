@@ -870,8 +870,8 @@ class RoomState:
         """Load a random song from selected genres (or the challenge's song) and broadcast to all players."""
         genre_id = random.choice(self.selected_genres) if self.selected_genres else 0
         first = None
-        if self.first_track_id is not None:
-            first_id, self.first_track_id = self.first_track_id, None
+        first_id = self.first_track_id
+        if first_id is not None:
             first = await _fetch_track(first_id)
             if first is None:
                 logger.warning("room=%s challenge track %s unavailable, playing a random one", self.room_id, first_id)
@@ -885,6 +885,9 @@ class RoomState:
         # back_to_lobby may have run while waiting for Deezer
         if self.state != self.PLAYING:
             return
+        # The challenge is used up only now, so a round dropped above keeps it for the next start
+        if first_id is not None:
+            self.first_track_id = None
         if not tracks:
             logger.error("room=%s no tracks available for genre %s", self.room_id, genre_id)
             # Take before LOBBY: _take_results records nothing in the lobby
