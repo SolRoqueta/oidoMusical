@@ -11,6 +11,11 @@ class FriendRequestBody(BaseModel):
     receiver_id: int
 
 
+def _escape_like(term: str) -> str:
+    """Escape LIKE wildcards so the term is matched literally (used with ESCAPE '\\')."""
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 @router.get("/search")
 def search_users(q: str = "", user: dict = Depends(get_current_user)):
     conn = get_connection()
@@ -18,8 +23,9 @@ def search_users(q: str = "", user: dict = Depends(get_current_user)):
     try:
         if q.strip():
             cursor.execute(
-                "SELECT id, username, avatar FROM users WHERE username LIKE %s AND id != %s AND role != 'admin' ORDER BY username LIMIT 50",
-                (f"%{q}%", user["id"]),
+                "SELECT id, username, avatar FROM users "
+                "WHERE username LIKE %s ESCAPE '\\\\' AND id != %s AND role != 'admin' ORDER BY username LIMIT 50",
+                (f"%{_escape_like(q)}%", user["id"]),
             )
         else:
             cursor.execute(

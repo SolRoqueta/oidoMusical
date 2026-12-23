@@ -3,7 +3,7 @@ from pydantic import BaseModel
 from typing import Optional
 
 from database import get_connection
-from auth import require_admin
+from auth import require_admin, normalize_username, normalize_email, validated_or_400
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -41,24 +41,28 @@ def update_user(user_id: int, body: UpdateUserBody, admin: dict = Depends(requir
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
-        cursor.execute("SELECT id FROM users WHERE id = %s", (user_id,))
-        if not cursor.fetchone():
+        cursor.execute("SELECT id, username, email FROM users WHERE id = %s", (user_id,))
+        target = cursor.fetchone()
+        if not target:
             raise HTTPException(status_code=404, detail="Usuario no encontrado")
 
         updates = []
         values = []
-        if body.username is not None:
-            cursor.execute("SELECT id FROM users WHERE username = %s AND id != %s", (body.username, user_id))
+        # The admin panel always sends the current username/email; only validate fields that change.
+        if body.username is not None and body.username != target["username"]:
+            username = validated_or_400(normalize_username, body.username)
+            cursor.execute("SELECT id FROM users WHERE username = %s AND id != %s", (username, user_id))
             if cursor.fetchone():
                 raise HTTPException(status_code=409, detail="Ese nombre de usuario ya está en uso")
             updates.append("username = %s")
-            values.append(body.username)
-        if body.email is not None:
-            cursor.execute("SELECT id FROM users WHERE email = %s AND id != %s", (body.email, user_id))
+            values.append(username)
+        if body.email is not None and body.email != target["email"]:
+            email = validated_or_400(normalize_email, body.email)
+            cursor.execute("SELECT id FROM users WHERE email = %s AND id != %s", (email, user_id))
             if cursor.fetchone():
                 raise HTTPException(status_code=409, detail="Ya existe una cuenta con ese email")
             updates.append("email = %s")
-            values.append(body.email)
+            values.append(email)
         if body.role is not None:
             if body.role not in ("user", "admin"):
                 raise HTTPException(status_code=400, detail="Rol inválido")
@@ -70,7 +74,9 @@ def update_user(user_id: int, body: UpdateUserBody, admin: dict = Depends(requir
             values.append(body.role)
 
         if not updates:
-            raise HTTPException(status_code=400, detail="No se proporcionaron campos para actualizar")
+            if body.username is None and body.email is None:
+                raise HTTPException(status_code=400, detail="No se proporcionaron campos para actualizar")
+            return {"message": "Usuario actualizado"}
 
         values.append(user_id)
         cursor.execute(f"UPDATE users SET {', '.join(updates)} WHERE id = %s", values)
