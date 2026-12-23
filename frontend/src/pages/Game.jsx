@@ -946,7 +946,7 @@ export default function Game() {
               <p className="game-mode-hint">🔊 La canción suena en el dispositivo de {creatorName}</p>
             ) : (
               <button type="button" className="btn game-reveal-toggle" onClick={toggleReveal}>
-                {revealPlaying ? "⏸ Pausar cancion" : "▶ Escuchar cancion"}
+                {revealPlaying ? "⏸ Pausar canción" : "▶ Escuchar canción"}
               </button>
             )}
 

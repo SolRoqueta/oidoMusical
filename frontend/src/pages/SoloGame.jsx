@@ -552,7 +552,7 @@ export default function SoloGame() {
               <div className="game-wave-bar"></div>
             </div>
             <button type="button" className="btn game-reveal-toggle" onClick={toggleReveal}>
-              {revealPlaying ? "⏸ Pausar cancion" : "▶ Escuchar cancion"}
+              {revealPlaying ? "⏸ Pausar canción" : "▶ Escuchar canción"}
             </button>
 
             <div className="game-solo-actions">
