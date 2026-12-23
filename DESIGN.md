@@ -1,6 +1,6 @@
 ---
 name: Oído Musical
-description: Tararea, adiviná y jugá con amigos. A soft, playful lavender world, by day and by night.
+description: Tarareá, adiviná y jugá con amigos. A soft, playful lavender world, by day and by night.
 colors:
   lavender: "#b48ee0"
   lavender-deep: "#9b6dd7"

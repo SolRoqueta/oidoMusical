@@ -40,7 +40,7 @@ Humming recognition and a social, real-time music game in one product. Recogniti
 ## Brand Commitments
 
 - Name: **Oído Musical**, with the accent and a space, everywhere users can see it (wordmark, tab title, share texts). Code identifiers and the repo stay `oidoMusical`.
-- Language: Spanish. The voice is **Rioplatense** (vos: "tarareá", "grabá", "elegís"). Note: some current copy uses tú (e.g. login: "Tararea una canción y descubre su nombre") and should move to vos.
+- Language: Spanish. The voice is **Rioplatense** (vos: "tarareá", "grabá", "elegís").
 - Profile avatars are emoji.
 
 ## Evidence on Hand
