@@ -381,6 +381,7 @@ class RoomState:
             return
         self.selected_genres = genre_ids
         self.state = self.PLAYING
+        self._clear_song()
         logger.info("room=%s game started: players=%d genres=%s", self.room_id, len(self.players), genre_ids or "all")
         # Reset scores for a new game
         for pc in self.players.values():
@@ -392,7 +393,13 @@ class RoomState:
     async def _load_and_send_song(self):
         """Load a random song from selected genres and broadcast to all players."""
         genre_id = random.choice(self.selected_genres) if self.selected_genres else 0
-        tracks = await _fetch_chart_tracks(genre_id)
+        try:
+            tracks = await _fetch_chart_tracks(genre_id)
+        except HTTPException:
+            tracks = []
+        # back_to_lobby may have run while waiting for Deezer
+        if self.state != self.PLAYING:
+            return
         if not tracks:
             logger.error("room=%s no tracks available for genre %s", self.room_id, genre_id)
             await self.broadcast({"type": "error", "message": "No hay canciones disponibles"})
@@ -405,6 +412,8 @@ class RoomState:
         except HTTPException as e:
             await self.broadcast({"type": "error", "message": e.detail})
             self.state = self.LOBBY
+            return
+        if self.state != self.PLAYING:
             return
 
         self.current_song = track
@@ -443,7 +452,8 @@ class RoomState:
         self._play_timer = asyncio.create_task(self._play_timeout(remaining))
 
     async def player_stop(self, user_id: int):
-        if self.state != self.PLAYING:
+        # correct_option_id is None while the next song is still loading
+        if self.state != self.PLAYING or self.correct_option_id is None:
             return
         pc = self.players.get(user_id)
         if not pc or not pc.can_stop:
@@ -475,7 +485,7 @@ class RoomState:
         self._think_timer = asyncio.create_task(self._think_timeout())
 
     async def player_answer(self, user_id: int, option_id):
-        if self.state != self.THINKING or self.stopper_id != user_id:
+        if self.state != self.THINKING or self.stopper_id != user_id or self.correct_option_id is None:
             return
         pc = self.players.get(user_id)
         if not pc:
@@ -558,6 +568,7 @@ class RoomState:
         if self.state != self.ROUND_END:
             return
         self.state = self.PLAYING
+        self._clear_song()
         for pc in self.players.values():
             pc.can_stop = True
             pc.has_stopped = False
@@ -620,6 +631,12 @@ class RoomState:
         self._play_timer = None
 
     # ── Helpers ──
+
+    def _clear_song(self):
+        """Forget the previous song so nothing can be stopped/answered while the next one loads."""
+        self.current_song = None
+        self.current_options = []
+        self.correct_option_id = None
 
     def _song_info(self) -> dict:
         if not self.current_song:
