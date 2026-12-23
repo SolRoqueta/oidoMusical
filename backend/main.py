@@ -1,4 +1,5 @@
 import os
+import re
 import time
 import uuid
 import hashlib
@@ -13,7 +14,7 @@ from dotenv import load_dotenv
 # Real environment variables (e.g. Render) take precedence over .env.
 load_dotenv()
 
-import httpx
+import httpx  # noqa: E402  (imports after load_dotenv/setup_logging on purpose)
 from fastapi import FastAPI, UploadFile, File, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -40,11 +41,16 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Request-ID"],
 )
+
+_REQUEST_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 @app.middleware("http")
 async def request_context(request: Request, call_next):
-    request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+    request_id = request.headers.get("X-Request-ID", "")
+    if not _REQUEST_ID_RE.fullmatch(request_id):
+        request_id = uuid.uuid4().hex[:12]
     token = request_id_var.set(request_id)
     start = time.perf_counter()
     try:
@@ -178,6 +184,7 @@ async def recognize_audio(audio: UploadFile = File(...), user: dict = Depends(ge
         })
 
     # Log all results to search_log
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -189,9 +196,11 @@ async def recognize_audio(audio: UploadFile = File(...), user: dict = Depends(ge
             )
         conn.commit()
         cursor.close()
-        conn.close()
     except Exception:
         logger.exception("search_log insert failed for user_id=%s", user["id"])
+    finally:
+        if conn is not None:
+            conn.close()
 
     return {
         "found": True,

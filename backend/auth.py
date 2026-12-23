@@ -84,12 +84,13 @@ def google_auth(body: GoogleAuthBody):
         idinfo = id_token.verify_oauth2_token(
             body.credential, google_requests.Request(), GOOGLE_CLIENT_ID
         )
-    except ValueError as e:
-        logger.warning("Invalid Google token: %s", e)
+    except ValueError:
+        # Don't log the exception message: it can include the token itself.
+        logger.warning("Invalid Google token")
         raise HTTPException(status_code=401, detail="Token de Google inválido")
     except Exception as e:
-        logger.exception("Google token verification failed")
-        raise HTTPException(status_code=502, detail=f"Error al verificar token con Google: {e}")
+        logger.error("Google token verification failed: %s", type(e).__name__)
+        raise HTTPException(status_code=502, detail="Error al verificar el token con Google. Intentá de nuevo.")
 
     google_id = idinfo["sub"]
     email = idinfo.get("email", "")
