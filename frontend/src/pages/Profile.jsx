@@ -1,7 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { getFriends } from "../utils/social";
+import { getFriends, createInvite } from "../utils/social";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -26,6 +26,124 @@ const DEFAULT_AVATAR_EMOJI = AVATARS[0].emoji;
 
 export function getAvatarEmoji(avatarId) {
   return AVATARS.find((a) => a.id === avatarId)?.emoji || DEFAULT_AVATAR_EMOJI;
+}
+
+const SHARE_FEEDBACK_MS = 3000;
+// Some browsers leave clipboard.writeText pending (e.g. waiting on a permission prompt).
+const CLIPBOARD_TIMEOUT_MS = 1500;
+
+function copyToClipboard(text) {
+  if (!navigator.clipboard?.writeText) return Promise.reject(new Error("no clipboard"));
+  return Promise.race([
+    navigator.clipboard.writeText(text),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("clipboard timeout")), CLIPBOARD_TIMEOUT_MS)),
+  ]);
+}
+
+// Native share sheet only on touch devices (phones/tablets); desktops copy the link.
+function canUseNativeShare(data) {
+  if (typeof navigator.share !== "function") return false;
+  if (!window.matchMedia?.("(pointer: coarse)").matches) return false;
+  return typeof navigator.canShare !== "function" || navigator.canShare(data);
+}
+
+function ShareProfile({ username }) {
+  const [inviteUrl, setInviteUrl] = useState(null);
+  const [feedback, setFeedback] = useState(null);
+  const [error, setError] = useState(null);
+  const [showManual, setShowManual] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const feedbackTimer = useRef(null);
+
+  const loadInvite = useCallback(async () => {
+    const data = await createInvite();
+    const url = `${window.location.origin}${data.path}`;
+    setInviteUrl(url);
+    return url;
+  }, []);
+
+  // Generate the link up front so the click can share/copy right away: Safari only
+  // allows share/clipboard while the click is still "fresh".
+  useEffect(() => {
+    loadInvite().catch(() => {
+      // Retried on click.
+    });
+    return () => clearTimeout(feedbackTimer.current);
+  }, [loadInvite]);
+
+  const flash = (msg) => {
+    setFeedback(msg);
+    clearTimeout(feedbackTimer.current);
+    feedbackTimer.current = setTimeout(() => setFeedback(null), SHARE_FEEDBACK_MS);
+  };
+
+  const handleShare = async () => {
+    setError(null);
+    let url = inviteUrl;
+    if (!url) {
+      setBusy(true);
+      try {
+        url = await loadInvite();
+      } catch (err) {
+        setError(err.message);
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    const shareData = {
+      title: "OidoMusical",
+      text: `\ud83c\udfb5 Agregame como amigo en OidoMusical: soy ${username}`,
+      url,
+    };
+    if (canUseNativeShare(shareData)) {
+      try {
+        await navigator.share(shareData);
+        return;
+      } catch (err) {
+        if (err?.name === "AbortError") return; // The user closed the share sheet.
+        // Otherwise fall back to copying.
+      }
+    }
+
+    try {
+      await copyToClipboard(url);
+      setShowManual(false);
+      flash("\u00a1Link copiado!");
+    } catch {
+      // No clipboard access (old browser / not allowed): show the link to copy by hand.
+      setShowManual(true);
+    }
+  };
+
+  return (
+    <div className="profile-share">
+      <button type="button" className="btn-profile-share" onClick={handleShare} disabled={busy}>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+          <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/>
+        </svg>
+        {busy ? "Generando link..." : "Compartir perfil"}
+      </button>
+      <p className="profile-share-hint">
+        Mandale el link a tus amigos para que te agreguen. Vence en 7 días.
+      </p>
+      {feedback && <p className="profile-success" role="status">{feedback}</p>}
+      {error && <p className="auth-error">{error}</p>}
+      {showManual && inviteUrl && (
+        <div className="profile-share-manual">
+          <label className="profile-label" htmlFor="profile-share-link">Copiá este link:</label>
+          <input
+            id="profile-share-link"
+            className="auth-input"
+            value={inviteUrl}
+            readOnly
+            onFocus={(e) => e.target.select()}
+          />
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function Profile() {
@@ -187,6 +305,8 @@ export default function Profile() {
             <button className="btn btn-auth" onClick={handleEdit}>
               Editar perfil
             </button>
+
+            {user.role !== "admin" && <ShareProfile username={user.username} />}
           </div>
         )}
       </div>

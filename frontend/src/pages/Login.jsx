@@ -1,20 +1,26 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
 import { useAuth } from "../context/AuthContext";
+import { consumePostLoginRedirect, peekPostLoginRedirect } from "../utils/redirect";
 
 export default function Login() {
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
-  const { loginWithGoogle, backendReady } = useAuth();
+  const { user, loginWithGoogle, backendReady } = useAuth();
   const navigate = useNavigate();
+  const [pendingInvite] = useState(() => peekPostLoginRedirect()?.startsWith("/invite/") ?? false);
+
+  // Once logged in (just now, or already), go back to the page that sent us here, if any.
+  useEffect(() => {
+    if (user) navigate(consumePostLoginRedirect(), { replace: true });
+  }, [user, navigate]);
 
   const handleGoogleSuccess = async (credentialResponse) => {
     setError(null);
     setSubmitting(true);
     try {
       await loginWithGoogle(credentialResponse.credential);
-      navigate("/");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -36,6 +42,10 @@ export default function Login() {
         </div>
         <h2 className="auth-title">OidoMusical</h2>
         <p className="auth-subtitle">Tararea una canción y descubre su nombre</p>
+
+        {pendingInvite && (
+          <p className="auth-invite-hint">Iniciá sesión para ver la invitación de tu amigo.</p>
+        )}
 
         {!backendReady && (
           <p className="auth-loading">Conectando con el servidor...</p>

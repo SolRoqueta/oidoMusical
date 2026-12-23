@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Depends, Query, WebSocket, WebSock
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
-from auth import get_current_user, JWT_SECRET, JWT_ALGORITHM
+from auth import get_current_user, decode_login_token
 from database import get_connection
 
 load_dotenv()
@@ -266,13 +266,8 @@ async def reveal_song(
 def _authenticate_ws(token: str) -> dict | None:
     """Authenticate a WebSocket connection using a JWT token."""
     try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        return {
-            "id": payload["sub"],
-            "username": payload["username"],
-            "role": payload.get("role", "user"),
-        }
-    except (jwt.ExpiredSignatureError, jwt.InvalidTokenError):
+        return decode_login_token(token)
+    except jwt.InvalidTokenError:
         return None
 
 
