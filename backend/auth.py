@@ -342,7 +342,11 @@ def me(user: dict = Depends(get_current_user)):
         conn.close()
 
 
-VALID_AVATARS = ["default", "cat", "dog", "fox", "panda", "owl", "rabbit", "bear", "koala", "penguin", "music", "headphones"]
+# Keep in sync with AVATARS in frontend/src/pages/Profile.jsx. Music-only: no animals.
+VALID_AVATARS = [
+    "default", "music", "headphones", "guitar", "piano", "drum",
+    "microphone", "saxophone", "trumpet", "violin", "score", "radio", "accordion",
+]
 
 
 @router.put("/profile")

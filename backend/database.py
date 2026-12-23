@@ -81,6 +81,12 @@ def init_db():
             ("avatar", "VARCHAR(20) NOT NULL DEFAULT 'default'"),
         ]:
             _add_column(conn, cursor, "users", col, definition)
+        # Animal avatars were retired (#64): move those users to the default avatar.
+        cursor.execute(
+            "UPDATE users SET avatar = 'default' WHERE avatar IN "
+            "('cat', 'dog', 'fox', 'panda', 'owl', 'rabbit', 'bear', 'koala', 'penguin')"
+        )
+        conn.commit()
         if _add_column(conn, cursor, "users", "google_id", "VARCHAR(255)"):
             cursor.execute("CREATE UNIQUE INDEX google_id ON users (google_id)")
             conn.commit()

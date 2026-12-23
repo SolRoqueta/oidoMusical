@@ -5,23 +5,27 @@ import { getFriends } from "../utils/social";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
+// Keep in sync with VALID_AVATARS in backend/auth.py. Music-only: no animals.
 const AVATARS = [
-  { id: "default", emoji: "\ud83d\udc64" },
-  { id: "cat", emoji: "\ud83d\udc31" },
-  { id: "dog", emoji: "\ud83d\udc36" },
-  { id: "fox", emoji: "\ud83e\udd8a" },
-  { id: "panda", emoji: "\ud83d\udc3c" },
-  { id: "owl", emoji: "\ud83e\udd89" },
-  { id: "rabbit", emoji: "\ud83d\udc30" },
-  { id: "bear", emoji: "\ud83d\udc3b" },
-  { id: "koala", emoji: "\ud83d\udc28" },
-  { id: "penguin", emoji: "\ud83d\udc27" },
-  { id: "music", emoji: "\ud83c\udfb5" },
-  { id: "headphones", emoji: "\ud83c\udfa7" },
+  { id: "default", emoji: "🎶" },
+  { id: "music", emoji: "🎵" },
+  { id: "headphones", emoji: "🎧" },
+  { id: "guitar", emoji: "🎸" },
+  { id: "piano", emoji: "🎹" },
+  { id: "drum", emoji: "🥁" },
+  { id: "microphone", emoji: "🎤" },
+  { id: "saxophone", emoji: "🎷" },
+  { id: "trumpet", emoji: "🎺" },
+  { id: "violin", emoji: "🎻" },
+  { id: "score", emoji: "🎼" },
+  { id: "radio", emoji: "📻" },
+  { id: "accordion", emoji: "🪗" },
 ];
 
+const DEFAULT_AVATAR_EMOJI = AVATARS[0].emoji;
+
 export function getAvatarEmoji(avatarId) {
-  return AVATARS.find((a) => a.id === avatarId)?.emoji || "\ud83d\udc64";
+  return AVATARS.find((a) => a.id === avatarId)?.emoji || DEFAULT_AVATAR_EMOJI;
 }
 
 export default function Profile() {
