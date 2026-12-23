@@ -57,6 +57,31 @@ const GAME_RULES = [
   "Si nadie adivina, se muestra la canción. Gana quien sume más puntos.",
 ];
 
+// Game modes the creator picks in the lobby (server values: "in_person" | "online")
+const MODES = [
+  {
+    id: "in_person",
+    emoji: "🔊",
+    label: "En persona",
+    description: "Están todos juntos en el mismo lugar. La música suena solo en el dispositivo del creador y el resto juega sin sonido.",
+  },
+  {
+    id: "online",
+    emoji: "🎧",
+    label: "En línea",
+    description: "Cada uno juega desde su casa. La música suena en el dispositivo de cada jugador.",
+  },
+];
+
+function modeNotice(mode, creatorName, amCreator) {
+  if (mode === "in_person") {
+    return amCreator
+      ? "La música va a sonar solo en tu dispositivo: subí el volumen para que todos escuchen."
+      : `La música va a sonar solo en el dispositivo de ${creatorName}. El tuyo queda en silencio.`;
+  }
+  return "La música va a sonar en el dispositivo de cada jugador.";
+}
+
 // Temporary notification when another player joins, leaves, drops or comes back
 function playerEventText(event, name) {
   if (event === "joined") return `${name} entró a la sala`;
@@ -94,6 +119,7 @@ export default function Game() {
   const [chosenOptionId, setChosenOptionId] = useState(null);
   const [correctOptionId, setCorrectOptionId] = useState(null);
   const [roundNotice, setRoundNotice] = useState(null);    // "X se equivoco", etc.
+  const [mode, setMode] = useState("online");             // "in_person" | "online", picked by the creator
   const [toasts, setToasts] = useState([]);                // [{ id, text, good }] player join/leave notices
 
   const wsRef = useRef(null);
@@ -106,6 +132,15 @@ export default function Game() {
   const toastTimersRef = useRef(new Set());
   const userRef = useRef(user);
   useEffect(() => { userRef.current = user; }, [user]);
+  const modeRef = useRef("online");
+  const creatorIdRef = useRef(null);
+
+  // In person, the song only plays on the creator's device
+  const canHearAudio = useCallback(() => {
+    if (modeRef.current !== "in_person") return true;
+    const u = userRef.current;
+    return !!u && u.id === creatorIdRef.current;
+  }, []);
 
   // ── Audio helpers ──
 
@@ -134,6 +169,27 @@ export default function Game() {
     setProgress(Math.min((offsetMs / PREVIEW_MS) * 100, 100));
     if (offsetMs >= PREVIEW_MS) return;
 
+    const runProgress = (audio) => {
+      const startTime = Date.now();
+      if (progressIntervalRef.current) clearInterval(progressIntervalRef.current);
+      progressIntervalRef.current = setInterval(() => {
+        const listened = offsetMs + (Date.now() - startTime);
+        setProgress(Math.min((listened / PREVIEW_MS) * 100, 100));
+
+        if (listened >= PREVIEW_MS) {
+          clearInterval(progressIntervalRef.current);
+          progressIntervalRef.current = null;
+          if (audio) audio.pause();
+        }
+      }, 100);
+    };
+
+    // In person, devices other than the creator's only show the progress bar
+    if (!canHearAudio()) {
+      runProgress(null);
+      return;
+    }
+
     const audio = new Audio(url);
     audioRef.current = audio;
     _activeAudio = audio;
@@ -143,19 +199,7 @@ export default function Game() {
       if (_activeAudio !== audio) return;
       if (offsetMs > 0) audio.currentTime = offsetMs / 1000;
       audio.play().catch(() => {});
-      const startTime = Date.now();
-
-      if (progressIntervalRef.current) clearInterval(progressIntervalRef.current);
-      progressIntervalRef.current = setInterval(() => {
-        const listened = offsetMs + (Date.now() - startTime);
-        setProgress(Math.min((listened / PREVIEW_MS) * 100, 100));
-
-        if (listened >= PREVIEW_MS) {
-          clearInterval(progressIntervalRef.current);
-          progressIntervalRef.current = null;
-          audio.pause();
-        }
-      }, 100);
+      runProgress(audio);
     }, { once: true });
 
     audio.addEventListener("error", () => {
@@ -163,7 +207,7 @@ export default function Game() {
     }, { once: true });
 
     audio.load();
-  }, [clearAllTimers]);
+  }, [clearAllTimers, canHearAudio]);
 
   // Countdown bar for the THINKING phase. `remainingMs` < THINK_MS when
   // syncing after a reconnect.
@@ -183,12 +227,13 @@ export default function Game() {
 
   const playSongLoop = useCallback((url) => {
     stopGameAudio();
+    if (!canHearAudio()) return;
     const audio = new Audio(url);
     audio.loop = true;
     audioRef.current = audio;
     _activeAudio = audio;
     audio.play().catch(() => {});
-  }, []);
+  }, [canHearAudio]);
 
   const showToast = useCallback((text, good) => {
     const id = ++toastIdRef.current;
@@ -249,7 +294,10 @@ export default function Game() {
     function applyPlayers(list) {
       setPlayers(list);
       const creator = list.find((p) => p.isCreator);
-      if (creator) setCreatorId(creator.id);
+      if (creator) {
+        creatorIdRef.current = creator.id;
+        setCreatorId(creator.id);
+      }
       amCreator = !!creator && !!userRef.current && creator.id === userRef.current.id;
       const u = userRef.current;
       if (u) {
@@ -284,6 +332,10 @@ export default function Game() {
       clearAllTimers();
       stopAudio();
       if (data.players) applyPlayers(data.players);
+      if (data.mode) {
+        modeRef.current = data.mode;
+        setMode(data.mode);
+      }
       setError(null);
       setStopperName(null);
       setRoundNotice(null);
@@ -348,6 +400,11 @@ export default function Game() {
 
           case "players":
             applyPlayers(data.players);
+            break;
+
+          case "mode":
+            modeRef.current = data.mode;
+            setMode(data.mode);
             break;
 
           case "player_event":
@@ -562,6 +619,10 @@ export default function Game() {
     });
   };
 
+  const handleSetMode = (m) => {
+    if (m !== mode) wsSend({ type: "set_mode", mode: m });
+  };
+
   const handleStart = () => {
     wsSend({ type: "start", genres: [...selectedGenres] });
   };
@@ -595,6 +656,8 @@ export default function Game() {
   };
 
   // ── Render ──
+
+  const creatorName = players.find((p) => p.isCreator)?.username || "el creador";
 
   return (
     <div className="game-page">
@@ -641,6 +704,28 @@ export default function Game() {
                   </div>
                 ))}
               </div>
+            </div>
+
+            {/* Game mode: the creator picks, everyone sees it */}
+            <div className="game-mode-section">
+              <p className="game-genres-label">Tipo de partida:</p>
+              <div className="game-mode-options">
+                {MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`game-mode-card${mode === m.id ? " game-mode-selected" : ""}${isAdmin ? "" : " readonly"}`}
+                    onClick={() => handleSetMode(m.id)}
+                    disabled={!isAdmin}
+                    aria-pressed={mode === m.id}
+                  >
+                    <span className="game-mode-emoji" aria-hidden="true">{m.emoji}</span>
+                    <span className="game-mode-label">{m.label}</span>
+                    <span className="game-mode-desc">{m.description}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="game-mode-notice">{modeNotice(mode, creatorName, isAdmin)}</p>
             </div>
 
             {/* Genre selection — admin only */}
@@ -695,6 +780,9 @@ export default function Game() {
               <div className="game-wave-bar"></div>
             </div>
             <p className="game-prompt">Escuchando... presiona PARAR cuando sepas la cancion</p>
+            {mode === "in_person" && !isAdmin && (
+              <p className="game-mode-hint">🔊 La música suena en el dispositivo de {creatorName}</p>
+            )}
             {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
             <div className="game-replay">
               <div className="game-progress-bar">
