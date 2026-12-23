@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { addToHistory } from "../utils/history";
 import WaveformPlayer from "./WaveformPlayer";
+import PublishSongPrompt from "./PublishSongPrompt";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -19,13 +20,15 @@ function extensionFor(mimeType) {
   return "webm";
 }
 
-export default function AudioRecorder({ onHistoryUpdate }) {
+export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecognized }) {
   const [recording, setRecording] = useState(false);
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState(null);
   const [error, setError] = useState(null);
   const [audioUrl, setAudioUrl] = useState(null);
   const [saved, setSaved] = useState({});
+  // index -> "ask" (prompt open) | "published" | "dismissed"
+  const [publishState, setPublishState] = useState({});
   const [starting, setStarting] = useState(false);
   const mediaRecorder = useRef(null);
   const chunks = useRef([]);
@@ -51,6 +54,7 @@ export default function AudioRecorder({ onHistoryUpdate }) {
     setResults(null);
     setError(null);
     setSaved({});
+    setPublishState({});
     if (audioUrl) {
       URL.revokeObjectURL(audioUrl);
       setAudioUrl(null);
@@ -138,6 +142,8 @@ export default function AudioRecorder({ onHistoryUpdate }) {
       }
       const data = await res.json();
       setResults(data);
+      // /recognize already logged the match, so the top of the day may have changed.
+      if (data.found) onRecognized?.();
     } catch {
       setError("Error al enviar el audio. Verificá que el backend esté corriendo.");
     } finally {
@@ -148,6 +154,7 @@ export default function AudioRecorder({ onHistoryUpdate }) {
   const handleSave = useCallback(async (song, index) => {
     if (saved[index]) return;
     setSaved((prev) => ({ ...prev, [index]: true }));
+    setPublishState((prev) => (prev[index] ? prev : { ...prev, [index]: "ask" }));
     await addToHistory(song);
     onHistoryUpdate?.();
   }, [onHistoryUpdate, saved]);
@@ -239,6 +246,18 @@ export default function AudioRecorder({ onHistoryUpdate }) {
                         )}
                       </button>
                     </div>
+                    {publishState[i] === "ask" && (
+                      <PublishSongPrompt
+                        song={song}
+                        onDone={(published) => {
+                          setPublishState((prev) => ({ ...prev, [i]: published ? "published" : "dismissed" }));
+                          if (published) onPublished?.();
+                        }}
+                      />
+                    )}
+                    {publishState[i] === "published" && (
+                      <p className="publish-done">Publicada para tus amigos</p>
+                    )}
                   </li>
                 ))}
               </ul>

@@ -33,6 +33,18 @@ GENRE_CACHE_TTL = 3600  # 1 hour
 # Multiplayer round timing
 PREVIEW_SECONDS = 30  # Max listening time per round (Deezer previews are 30s)
 THINK_SECONDS = 10    # Time the stopper has to answer
+RECONNECT_GRACE_SECONDS = 30  # How long a player who drops mid-game (or the creator, anytime) keeps their seat
+ROOM_CLOSED_MESSAGE = "El creador cerró la sala"
+
+# Game modes the creator picks in the lobby: in person the song only plays on
+# the creator's device, online it plays on everyone's.
+MODE_IN_PERSON = "in_person"
+MODE_ONLINE = "online"
+ROOM_MODES = (MODE_IN_PERSON, MODE_ONLINE)
+
+# App-level close code for rejections that retrying won't fix (the client must
+# not reconnect). Error messages sent before it also carry "fatal": True.
+WS_CLOSE_FATAL = 4000
 
 
 def _cleanup_sessions():
@@ -184,11 +196,25 @@ async def get_genres(user: dict = Depends(get_current_user)):
     return {"genres": genres}
 
 
+MAX_GENRES = 30  # Deezer has ~25 genres; caps the query list
+
+
 @router.get("/song")
-async def get_song(genre_id: int = Query(0), user: dict = Depends(get_current_user)):
+async def get_song(
+    genre_ids: list[int] = Query([], max_length=MAX_GENRES),
+    genre_id: int = Query(0),
+    user: dict = Depends(get_current_user),
+):
+    """Random song from one of the chosen genres (`genre_ids` can be repeated).
+
+    No genres (or only 0) means all genres. `genre_id` is the old single-genre
+    parameter, still accepted for older clients.
+    """
     _cleanup_sessions()
 
-    tracks = await _fetch_chart_tracks(genre_id)
+    chosen = [g for g in genre_ids if g] or ([genre_id] if genre_id else [])
+    genre = random.choice(chosen) if chosen else 0
+    tracks = await _fetch_chart_tracks(genre)
     if not tracks:
         raise HTTPException(status_code=503, detail="No hay canciones disponibles")
 
@@ -280,6 +306,8 @@ class PlayerConnection:
         self.score = 0
         self.can_stop = True      # Can press PARAR this round
         self.has_stopped = False   # Currently in THINKING (pressed PARAR)
+        self.connected = True      # False while waiting for a reconnect mid-game
+        self.grace_task: asyncio.Task | None = None
 
 
 class RoomState:
@@ -301,6 +329,7 @@ class RoomState:
         self.current_song: dict | None = None
         self.stopper_id: int | None = None
         self.selected_genres: list[int] = []
+        self.mode: str = MODE_ONLINE
         self._think_timer: asyncio.Task | None = None
         self._play_timer: asyncio.Task | None = None
         # Listening time already consumed this round, and when playback last resumed
@@ -311,28 +340,130 @@ class RoomState:
         # sent to clients once the round is over.
         self.current_options: list[dict] = []
         self.correct_option_id: str | None = None
+        # When the current stopper pressed PARAR, and the last round_won/round_lost
+        # message. Both are only used to sync a player who reconnects.
+        self.think_started_at: float | None = None
+        self.last_round_msg: dict | None = None
 
     # ── Player management ──
 
-    async def add_player(self, pc: PlayerConnection):
+    async def add_player(self, pc: PlayerConnection) -> PlayerConnection | None:
+        """Register a connection. Returns the player now in the room, or None if rejected.
+
+        A user who is already in the room (reconnecting mid-game, or a second
+        tab) takes over their seat in any state and keeps their score. New
+        users can only join in the lobby.
+        """
+        existing = self.players.get(pc.user_id)
+        if existing:
+            was_disconnected = not existing.connected
+            old_ws = existing.ws
+            existing.ws = pc.ws
+            existing.connected = True
+            if existing.grace_task and not existing.grace_task.done():
+                existing.grace_task.cancel()
+            existing.grace_task = None
+            if old_ws is not pc.ws:
+                # Another tab of the same user: close it for good so the two don't fight.
+                await _reject_ws(old_ws, "Abriste la sala en otra pestaña", fatal=True)
+            logger.info("room=%s user_id=%s reconnected (state=%s)", self.room_id, pc.user_id, self.state)
+            await existing.ws.send_json(self._state_msg(existing))
+            if was_disconnected:
+                await self._notify_others("reconnected", existing)
+            await self.broadcast_player_list()
+            return existing
+
         if self.state != self.LOBBY:
-            await pc.ws.send_json({"type": "error", "message": "La partida ya comenzó. Esperá a que vuelvan al lobby."})
-            await pc.ws.close()
-            return False
+            await _reject_ws(pc.ws, "La partida ya comenzó. Esperá a que vuelvan al lobby.", fatal=True)
+            return None
         self.players[pc.user_id] = pc
         logger.info("room=%s user_id=%s joined (%d players)", self.room_id, pc.user_id, len(self.players))
+        await pc.ws.send_json(self._state_msg(pc))
+        await self._notify_others("joined", pc)
         await self.broadcast_player_list()
-        return True
+        return pc
 
     async def remove_player(self, user_id: int, ws: WebSocket):
-        pc = self.players.get(user_id)
-        # Only remove if the WebSocket matches (avoids removing a newer reconnection)
-        if not pc or pc.ws is not ws:
-            return
-        del self.players[user_id]
-        logger.info("room=%s user_id=%s left (%d players)", self.room_id, user_id, len(self.players))
+        """Handle a dropped connection.
 
+        In the lobby a player leaves right away. Mid-game, and the creator in
+        any state, they stay in the room as disconnected (keeping their score)
+        for RECONNECT_GRACE_SECONDS, so a reload doesn't kick them or close the room.
+        """
+        pc = self.players.get(user_id)
+        # Only act if the WebSocket matches (avoids removing a newer reconnection)
+        if not pc or pc.ws is not ws or not pc.connected:
+            return
+
+        if self.state == self.LOBBY and user_id != self.creator_id:
+            await self._drop_player(user_id)
+            return
+
+        pc.connected = False
+        pc.grace_task = asyncio.create_task(self._grace_timeout(user_id))
+        logger.info("room=%s user_id=%s disconnected, waiting %ds for reconnect", self.room_id, user_id, RECONNECT_GRACE_SECONDS)
+        await self._notify_others("disconnected", pc)
         # If the stopper disconnected during THINKING, it counts as a wrong answer
+        if self.state == self.THINKING and self.stopper_id == user_id:
+            await self._wrong_answer(user_id, "disconnect", username=pc.username)
+        if self.players:
+            await self.broadcast_player_list()
+
+    async def _grace_timeout(self, user_id: int):
+        try:
+            await asyncio.sleep(RECONNECT_GRACE_SECONDS)
+        except asyncio.CancelledError:
+            return
+        pc = self.players.get(user_id)
+        if not pc or pc.connected:
+            return
+        pc.grace_task = None  # don't cancel ourselves while dropping
+        logger.info("room=%s user_id=%s did not reconnect in time", self.room_id, user_id)
+        if user_id == self.creator_id:
+            await self.close()
+            return
+        await self._drop_player(user_id, "timeout")
+
+    async def player_leave(self, user_id: int):
+        """Explicit leave (the player left the room screen): no grace period.
+
+        If the creator leaves, the room closes for everyone.
+        """
+        if user_id not in self.players:
+            return
+        if user_id == self.creator_id:
+            await self.close()
+            return
+        await self._drop_player(user_id)
+
+    async def close(self, message: str = ROOM_CLOSED_MESSAGE):
+        """Close the room: notify everyone, disconnect them and forget the room."""
+        sockets = [pc.ws for pc in self.players.values() if pc.connected]
+        await self.broadcast({"type": "room_closed", "message": message})
+        self._reset()
+        rooms.pop(self.room_id, None)
+        logger.info("room=%s closed", self.room_id)
+        # Close in the background: each close waits for the client's handshake.
+        for ws in sockets:
+            task = asyncio.create_task(_close_quietly(ws, WS_CLOSE_FATAL))
+            _background_tasks.add(task)
+            task.add_done_callback(_background_tasks.discard)
+
+    async def _drop_player(self, user_id: int, event: str = "left"):
+        """Remove a player from the room for good.
+
+        `event` is what the others are told: "left", or "timeout" when a
+        disconnected player didn't come back within the grace period.
+        """
+        pc = self.players.pop(user_id, None)
+        if not pc:
+            return
+        if pc.grace_task and not pc.grace_task.done():
+            pc.grace_task.cancel()
+        logger.info("room=%s user_id=%s left (%d players)", self.room_id, user_id, len(self.players))
+        await self._notify_others(event, pc)
+
+        # If the stopper left during THINKING, it counts as a wrong answer
         if self.state == self.THINKING and self.stopper_id == user_id:
             await self._wrong_answer(user_id, "disconnect", username=pc.username)
         # If no players left, clean up
@@ -345,31 +476,79 @@ class RoomState:
 
     # ── Broadcast helpers ──
 
-    async def broadcast(self, msg: dict):
-        disconnected = []
-        for uid, pc in self.players.items():
+    async def broadcast(self, msg: dict, exclude: int | None = None):
+        # Copy: players can change while awaiting a send.
+        for pc in list(self.players.values()):
+            if not pc.connected or pc.user_id == exclude:
+                continue
             try:
                 await pc.ws.send_json(msg)
             except Exception as e:
-                logger.info("room=%s user_id=%s send failed, dropping player: %s", self.room_id, uid, e)
-                disconnected.append(uid)
-        for uid in disconnected:
-            self.players.pop(uid, None)
+                # The socket's own handler will notice the disconnect and call
+                # remove_player, which keeps the seat during the grace period.
+                logger.info("room=%s user_id=%s send failed: %s", self.room_id, pc.user_id, e)
 
-    async def broadcast_player_list(self):
-        players_data = [
+    def _players_data(self) -> list[dict]:
+        return [
             {
                 "id": pc.user_id,
                 "username": pc.username,
                 "isCreator": pc.user_id == self.creator_id,
                 "score": pc.score,
                 "canStop": pc.can_stop,
+                "connected": pc.connected,
             }
             for pc in self.players.values()
         ]
-        await self.broadcast({"type": "players", "players": players_data})
+
+    async def broadcast_player_list(self):
+        await self.broadcast({"type": "players", "players": self._players_data()})
+
+    async def _notify_others(self, event: str, pc: PlayerConnection):
+        """Tell everyone else that `pc` joined, left, disconnected, came back or timed out.
+
+        Clients show it as a temporary notification; the player list itself
+        still comes from the `players` broadcast.
+        """
+        await self.broadcast({
+            "type": "player_event",
+            "event": event,
+            "userId": pc.user_id,
+            "username": pc.username,
+        }, exclude=pc.user_id)
+
+    def _state_msg(self, pc: PlayerConnection) -> dict:
+        """Full snapshot sent on (re)join, so the client can render the current phase."""
+        msg = {"type": "state", "state": self.state, "players": self._players_data(), "mode": self.mode}
+        now = time.time()
+        if self.state in (self.PLAYING, self.THINKING, self.ROUND_END) and self.current_song:
+            msg["previewUrl"] = self.current_song["preview_url"]
+        if self.state == self.PLAYING and self.current_song:
+            listened = self.listened_seconds
+            if self.resumed_at is not None:
+                listened += now - self.resumed_at
+            msg["offset"] = min(listened, PREVIEW_SECONDS)
+        elif self.state == self.THINKING:
+            stopper = self.players.get(self.stopper_id)
+            msg["stopperId"] = self.stopper_id
+            msg["stopperName"] = stopper.username if stopper else None
+            started = self.think_started_at or now
+            msg["thinkRemaining"] = max(THINK_SECONDS - (now - started), 0)
+            if pc.user_id == self.stopper_id:
+                msg["options"] = self.current_options
+        elif self.state == self.ROUND_END and self.last_round_msg:
+            msg["round"] = self.last_round_msg
+        return msg
 
     # ── Game flow ──
+
+    async def set_mode(self, mode: str):
+        """Creator picks in person / online. Only while in the lobby."""
+        if self.state != self.LOBBY or mode not in ROOM_MODES or mode == self.mode:
+            return
+        self.mode = mode
+        logger.info("room=%s mode=%s", self.room_id, mode)
+        await self.broadcast({"type": "mode", "mode": mode})
 
     async def start_game(self, genre_ids: list[int]):
         if self.state != self.LOBBY:
@@ -439,7 +618,7 @@ class RoomState:
         if remaining <= 0:
             self.resumed_at = None
             self.state = self.ROUND_END
-            await self.broadcast(self._round_lost_msg())
+            await self._broadcast_round_end(self._round_lost_msg())
             return
 
         msg["offset"] = self.listened_seconds
@@ -460,6 +639,7 @@ class RoomState:
             self.resumed_at = None
         self.state = self.THINKING
         self.stopper_id = user_id
+        self.think_started_at = time.time()
         pc.has_stopped = True
 
         # Notify everyone that someone stopped
@@ -497,7 +677,7 @@ class RoomState:
         self.stopper_id = None
         self.state = self.ROUND_END
         logger.info("room=%s user_id=%s answered right (score=%d)", self.room_id, user_id, pc.score)
-        await self.broadcast({
+        await self._broadcast_round_end({
             "type": "round_won",
             "song": self._song_info(),
             "winnerId": pc.user_id,
@@ -532,7 +712,7 @@ class RoomState:
             return
 
         self.state = self.ROUND_END
-        await self.broadcast(self._round_lost_msg(userId=user_id, username=username, reason=reason))
+        await self._broadcast_round_end(self._round_lost_msg(userId=user_id, username=username, reason=reason))
 
     async def player_keep_listening(self, user_id: int):
         if self.state != self.THINKING or self.stopper_id != user_id:
@@ -580,10 +760,18 @@ class RoomState:
         self.resumed_at = None
         self.current_options = []
         self.correct_option_id = None
+        self.last_round_msg = None
         for pc in self.players.values():
             pc.can_stop = True
             pc.has_stopped = False
         await self.broadcast({"type": "back_to_lobby"})
+        # In the lobby there is no grace period: whoever is still waiting to
+        # reconnect leaves now, so they don't show up or join the next game.
+        for uid in [pc.user_id for pc in self.players.values() if not pc.connected]:
+            pc = self.players.get(uid)
+            # Re-check: they may have reconnected while a previous drop awaited.
+            if pc and not pc.connected:
+                await self._drop_player(uid)
         await self.broadcast_player_list()
 
     # ── Timers ──
@@ -613,7 +801,7 @@ class RoomState:
 
         self.resumed_at = None
         self.state = self.ROUND_END
-        await self.broadcast(self._round_lost_msg())
+        await self._broadcast_round_end(self._round_lost_msg())
 
     def _cancel_think_timer(self):
         if self._think_timer and not self._think_timer.done():
@@ -632,6 +820,7 @@ class RoomState:
         self.current_song = None
         self.current_options = []
         self.correct_option_id = None
+        self.last_round_msg = None
 
     def _song_info(self) -> dict:
         if not self.current_song:
@@ -642,6 +831,10 @@ class RoomState:
             "album": self.current_song["album"],
             "cover": self.current_song["cover"],
         }
+
+    async def _broadcast_round_end(self, msg: dict):
+        self.last_round_msg = msg
+        await self.broadcast(msg)
 
     def _round_lost_msg(self, **extra) -> dict:
         return {
@@ -662,6 +855,9 @@ class RoomState:
     def _reset(self):
         self._cancel_think_timer()
         self._cancel_play_timer()
+        for pc in self.players.values():
+            if pc.grace_task and not pc.grace_task.done():
+                pc.grace_task.cancel()
         self.state = self.LOBBY
         self.players.clear()
         self.current_song = None
@@ -675,6 +871,8 @@ class RoomState:
 
 # Multi-room store
 rooms: dict[str, RoomState] = {}
+# Strong references to fire-and-forget tasks (asyncio only keeps weak ones)
+_background_tasks: set[asyncio.Task] = set()
 
 
 def _cleanup_rooms():
@@ -757,20 +955,31 @@ async def close_room(room_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Solo el creador puede cerrar la sala")
 
     # Notify and disconnect all players
-    await current_room.broadcast({"type": "room_closed", "message": "El creador cerró la sala"})
-    current_room._reset()
-    rooms.pop(room_id, None)
     logger.info("room=%s closed by creator user_id=%s", room_id, user["id"])
+    await current_room.close()
     return {"message": "Sala cerrada"}
 
 
 # ── WebSocket endpoint (per room) ──
 
-async def _reject_ws(ws: WebSocket, message: str):
-    """Send an error and close. The client may already be gone, so ignore send failures."""
+async def _close_quietly(ws: WebSocket, code: int):
     try:
-        await ws.send_json({"type": "error", "message": message})
-        await ws.close()
+        await ws.close(code=code)
+    except Exception:
+        pass
+
+
+async def _reject_ws(ws: WebSocket, message: str, fatal: bool = False):
+    """Send an error and close. The client may already be gone, so ignore send failures.
+
+    fatal=True marks rejections that retrying won't fix, so the client stops reconnecting.
+    """
+    try:
+        msg = {"type": "error", "message": message}
+        if fatal:
+            msg["fatal"] = True
+        await ws.send_json(msg)
+        await ws.close(code=WS_CLOSE_FATAL if fatal else 1000)
     except Exception:
         pass
 
@@ -794,31 +1003,29 @@ async def game_ws(ws: WebSocket, room_id: str):
 
     user = _authenticate_ws(token)
     if not user:
-        await _reject_ws(ws, "Token inválido o expirado")
+        await _reject_ws(ws, "Token inválido o expirado", fatal=True)
         return
 
     # Find the room
     current_room = rooms.get(room_id)
     if not current_room:
-        await _reject_ws(ws, "Sala no encontrada")
+        await _reject_ws(ws, "Sala no encontrada", fatal=True)
         return
 
     # Validate user is creator or invited
     if user["id"] != current_room.creator_id and user["id"] not in current_room.invited_ids:
-        await _reject_ws(ws, "No tenés acceso a esta sala")
+        await _reject_ws(ws, "No tenés acceso a esta sala", fatal=True)
         return
 
     pc = PlayerConnection(ws, user["id"], user["username"], user["role"])
-    added = False
 
     try:
         # The client may disconnect right away (fast reload, StrictMode), so the
-        # initial sends live inside the try too.
-        await ws.send_json({"type": "state", "state": current_room.state})
-
-        added = await current_room.add_player(pc)
-        if not added:
+        # initial sends live inside the try too. add_player sends the state sync.
+        joined = await current_room.add_player(pc)
+        if not joined:
             return
+        pc = joined
 
         while True:
             data = await ws.receive_json()
@@ -828,8 +1035,17 @@ async def game_ws(ws: WebSocket, room_id: str):
                 if pc.user_id != current_room.creator_id:
                     await ws.send_json({"type": "error", "message": "Solo el creador puede iniciar la partida"})
                     continue
-                genres = data.get("genres", [])
+                genres = data.get("genres")
+                genres = [g for g in genres if isinstance(g, int) and g > 0][:MAX_GENRES] if isinstance(genres, list) else []
                 await current_room.start_game(genres)
+
+            elif msg_type == "set_mode":
+                if pc.user_id != current_room.creator_id:
+                    await ws.send_json({"type": "error", "message": "Solo el creador puede elegir el tipo de partida"})
+                    continue
+                mode = data.get("mode")
+                if isinstance(mode, str):
+                    await current_room.set_mode(mode)
 
             elif msg_type == "stop":
                 await current_room.player_stop(pc.user_id)
@@ -851,6 +1067,10 @@ async def game_ws(ws: WebSocket, room_id: str):
                     continue
                 await current_room.next_round()
 
+            elif msg_type == "leave":
+                await current_room.player_leave(pc.user_id)
+                break
+
             elif msg_type == "back_to_lobby":
                 if pc.user_id != current_room.creator_id:
                     await ws.send_json({"type": "error", "message": "Solo el creador puede volver al lobby"})
@@ -862,5 +1082,5 @@ async def game_ws(ws: WebSocket, room_id: str):
     except Exception:
         logger.exception("room=%s user_id=%s websocket error", room_id, pc.user_id)
     finally:
-        if added:
-            await current_room.remove_player(pc.user_id, ws)
+        # No-op unless this socket is the one registered for the player
+        await current_room.remove_player(pc.user_id, ws)

@@ -27,6 +27,10 @@ from game import router as game_router
 from social import router as social_router
 import recognition
 from profile_extras import router as profile_router
+from posts import router as posts_router
+from top_songs import router as top_songs_router
+from post_comments import router as post_comments_router
+from reports import router as reports_router, admin_router as admin_reports_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -78,6 +82,11 @@ app.include_router(admin_router)
 app.include_router(game_router)
 app.include_router(social_router)
 app.include_router(profile_router)
+app.include_router(posts_router)
+app.include_router(top_songs_router)
+app.include_router(post_comments_router)
+app.include_router(reports_router)
+app.include_router(admin_reports_router)
 
 
 MAX_AUDIO_BYTES = 5 * 1024 * 1024  # 5 MB
@@ -123,11 +132,16 @@ async def recognize_audio(audio: UploadFile = File(...), user: dict = Depends(ge
     try:
         conn = get_connection()
         cursor = conn.cursor()
-        for s in songs:
+        # search_id groups the rows of this search; match_rank 0 is its best match.
+        search_id = uuid.uuid4().hex
+        by_score = sorted(range(len(songs)), key=lambda i: songs[i]["score"], reverse=True)
+        rank = {i: r for r, i in enumerate(by_score)}
+        for i, s in enumerate(songs):
             cursor.execute(
-                "INSERT INTO search_log (user_id, title, artist, album, spotify_url, youtube_url, score) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                (user["id"], s["title"], s["artist"], s["album"], s["spotifyUrl"], s["youtubeUrl"], s["score"]),
+                "INSERT INTO search_log (user_id, title, artist, album, spotify_url, youtube_url, score, search_id, match_rank) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (user["id"], s["title"], s["artist"], s["album"], s["spotifyUrl"], s["youtubeUrl"], s["score"],
+                 search_id, min(rank[i], 127)),
             )
         conn.commit()
         cursor.close()

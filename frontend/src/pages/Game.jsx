@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { closeRoom } from "../utils/gameRooms";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const WS_BASE = API_URL.replace(/^http/, "ws");
@@ -28,6 +29,10 @@ const PHASES = {
 
 const PREVIEW_MS = 30000;
 const THINK_MS = 10000;
+const RECONNECT_MS = 2000;
+const NOTICE_MS = 4000;
+// Close codes >= 4000 are rejections the server says retrying won't fix
+const WS_CLOSE_FATAL = 4000;
 
 function wrongAnswerText(reason, name, isMe) {
   if (isMe) {
@@ -39,6 +44,51 @@ function wrongAnswerText(reason, name, isMe) {
   if (reason === "give_up") return `${name} se rindio`;
   if (reason === "disconnect") return `${name} se desconecto`;
   return `${name} se equivoco`;
+}
+
+// Shown in the lobby to every player until the creator starts the game
+const GAME_RULES = [
+  "Suena un fragmento de una canción (hasta 30 segundos).",
+  "Si sabés cuál es, apretá PARAR: la canción se pausa para todos.",
+  "Tenés 10 segundos para elegir la canción correcta entre las opciones.",
+  "Si acertás, sumás 1 punto y termina la ronda.",
+  "Si te equivocás, se te acaba el tiempo o te rendís, perdés tu PARAR en esa ronda y la canción sigue para los demás.",
+  "\"Seguir escuchando\" retoma la canción, pero también gasta tu PARAR de esa ronda.",
+  "Si nadie adivina, se muestra la canción. Gana quien sume más puntos.",
+];
+
+// Game modes the creator picks in the lobby (server values: "in_person" | "online")
+const MODES = [
+  {
+    id: "in_person",
+    emoji: "🔊",
+    label: "En persona",
+    description: "Están todos juntos en el mismo lugar. La música suena solo en el dispositivo del creador y el resto juega sin sonido.",
+  },
+  {
+    id: "online",
+    emoji: "🎧",
+    label: "En línea",
+    description: "Cada uno juega desde su casa. La música suena en el dispositivo de cada jugador.",
+  },
+];
+
+function modeNotice(mode, creatorName, amCreator) {
+  if (mode === "in_person") {
+    return amCreator
+      ? "La música va a sonar solo en tu dispositivo: subí el volumen para que todos escuchen."
+      : `La música va a sonar solo en el dispositivo de ${creatorName}. El tuyo queda en silencio.`;
+  }
+  return "La música va a sonar en el dispositivo de cada jugador.";
+}
+
+// Temporary notification when another player joins, leaves, drops or comes back
+function playerEventText(event, name) {
+  if (event === "joined") return `${name} entró a la sala`;
+  if (event === "disconnected") return `${name} se desconectó`;
+  if (event === "reconnected") return `${name} volvió a la sala`;
+  // "left", and "timeout" (didn't come back within the reconnect grace period)
+  return `${name} salió de la sala`;
 }
 
 function getToken() {
@@ -69,14 +119,29 @@ export default function Game() {
   const [chosenOptionId, setChosenOptionId] = useState(null);
   const [correctOptionId, setCorrectOptionId] = useState(null);
   const [roundNotice, setRoundNotice] = useState(null);    // "X se equivoco", etc.
+  const [revealPlaying, setRevealPlaying] = useState(false); // round-end song playing
+  const [mode, setMode] = useState("online");             // "in_person" | "online", picked by the creator
+  const [toasts, setToasts] = useState([]);                // [{ id, text, good }] player join/leave notices
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
   const progressIntervalRef = useRef(null);
   const thinkIntervalRef = useRef(null);
   const reconnectTimeoutRef = useRef(null);
+  const fatalRef = useRef(false); // set when the server rejected us for good: stop reconnecting
+  const toastIdRef = useRef(0);
+  const toastTimersRef = useRef(new Set());
   const userRef = useRef(user);
   useEffect(() => { userRef.current = user; }, [user]);
+  const modeRef = useRef("online");
+  const creatorIdRef = useRef(null);
+
+  // In person, the song only plays on the creator's device
+  const canHearAudio = useCallback(() => {
+    if (modeRef.current !== "in_person") return true;
+    const u = userRef.current;
+    return !!u && u.id === creatorIdRef.current;
+  }, []);
 
   // ── Audio helpers ──
 
@@ -105,6 +170,27 @@ export default function Game() {
     setProgress(Math.min((offsetMs / PREVIEW_MS) * 100, 100));
     if (offsetMs >= PREVIEW_MS) return;
 
+    const runProgress = (audio) => {
+      const startTime = Date.now();
+      if (progressIntervalRef.current) clearInterval(progressIntervalRef.current);
+      progressIntervalRef.current = setInterval(() => {
+        const listened = offsetMs + (Date.now() - startTime);
+        setProgress(Math.min((listened / PREVIEW_MS) * 100, 100));
+
+        if (listened >= PREVIEW_MS) {
+          clearInterval(progressIntervalRef.current);
+          progressIntervalRef.current = null;
+          if (audio) audio.pause();
+        }
+      }, 100);
+    };
+
+    // In person, devices other than the creator's only show the progress bar
+    if (!canHearAudio()) {
+      runProgress(null);
+      return;
+    }
+
     const audio = new Audio(url);
     audioRef.current = audio;
     _activeAudio = audio;
@@ -114,19 +200,7 @@ export default function Game() {
       if (_activeAudio !== audio) return;
       if (offsetMs > 0) audio.currentTime = offsetMs / 1000;
       audio.play().catch(() => {});
-      const startTime = Date.now();
-
-      if (progressIntervalRef.current) clearInterval(progressIntervalRef.current);
-      progressIntervalRef.current = setInterval(() => {
-        const listened = offsetMs + (Date.now() - startTime);
-        setProgress(Math.min((listened / PREVIEW_MS) * 100, 100));
-
-        if (listened >= PREVIEW_MS) {
-          clearInterval(progressIntervalRef.current);
-          progressIntervalRef.current = null;
-          audio.pause();
-        }
-      }, 100);
+      runProgress(audio);
     }, { once: true });
 
     audio.addEventListener("error", () => {
@@ -134,15 +208,53 @@ export default function Game() {
     }, { once: true });
 
     audio.load();
-  }, [clearAllTimers]);
+  }, [clearAllTimers, canHearAudio]);
 
+  // Countdown bar for the THINKING phase. `remainingMs` < THINK_MS when
+  // syncing after a reconnect.
+  const startThinkCountdown = useCallback((remainingMs = THINK_MS) => {
+    if (thinkIntervalRef.current) clearInterval(thinkIntervalRef.current);
+    const startTime = Date.now();
+    setThinkTime(Math.max((remainingMs / THINK_MS) * 100, 0));
+    thinkIntervalRef.current = setInterval(() => {
+      const left = remainingMs - (Date.now() - startTime);
+      setThinkTime(Math.max((left / THINK_MS) * 100, 0));
+      if (left <= 0) {
+        clearInterval(thinkIntervalRef.current);
+        thinkIntervalRef.current = null;
+      }
+    }, 100);
+  }, []);
+
+  // Round end: the song plays in a loop until the next round (pausable)
   const playSongLoop = useCallback((url) => {
     stopGameAudio();
+    setRevealPlaying(false);
+    if (!canHearAudio()) return;
     const audio = new Audio(url);
     audio.loop = true;
+    audio.addEventListener("play", () => setRevealPlaying(true));
+    audio.addEventListener("pause", () => setRevealPlaying(false));
     audioRef.current = audio;
     _activeAudio = audio;
-    audio.play().catch(() => {});
+    audio.play().catch(() => setRevealPlaying(false));
+  }, [canHearAudio]);
+
+  const toggleReveal = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.paused) audio.play().catch(() => {});
+    else audio.pause();
+  };
+
+  const showToast = useCallback((text, good) => {
+    const id = ++toastIdRef.current;
+    setToasts((prev) => [...prev, { id, text, good }]);
+    const timer = setTimeout(() => {
+      toastTimersRef.current.delete(timer);
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, NOTICE_MS);
+    toastTimersRef.current.add(timer);
   }, []);
 
   // ── Fetch genres for lobby ──
@@ -184,8 +296,94 @@ export default function Game() {
     }
 
     let previewUrlRef = null;
+    let pageHidden = false;
+    // Set once the server accepted me in the room during this mount, so the
+    // StrictMode dev re-mount (socket still CONNECTING) never closes the room.
+    let joined = false;
+    let amCreator = false;
+    const toastTimers = toastTimersRef.current;
+
+    function applyPlayers(list) {
+      setPlayers(list);
+      const creator = list.find((p) => p.isCreator);
+      if (creator) {
+        creatorIdRef.current = creator.id;
+        setCreatorId(creator.id);
+      }
+      amCreator = !!creator && !!userRef.current && creator.id === userRef.current.id;
+      const u = userRef.current;
+      if (u) {
+        const me = list.find((p) => p.id === u.id);
+        if (me) setCanStop(me.canStop);
+      }
+    }
+
+    function applyRoundEnd(data) {
+      const u = userRef.current;
+      setPhase(PHASES.ROUND_END);
+      setSongInfo(data.song);
+      setScores(data.scores);
+      setCorrectOptionId(data.correctOptionId || null);
+      if (data.type === "round_won") {
+        setRoundResult("won");
+        setWinnerName(data.winnerName);
+        setRoundNotice(null);
+      } else {
+        setRoundResult("lost");
+        setWinnerName(null);
+        setRoundNotice(data.reason
+          ? wrongAnswerText(data.reason, data.username, !!u && data.userId === u.id)
+          : null);
+      }
+    }
+
+    // Full snapshot from the server on (re)connect: render whatever phase
+    // the room is in right now.
+    function applyStateSync(data) {
+      const u = userRef.current;
+      clearAllTimers();
+      stopAudio();
+      if (data.players) applyPlayers(data.players);
+      if (data.mode) {
+        modeRef.current = data.mode;
+        setMode(data.mode);
+      }
+      setError(null);
+      setStopperName(null);
+      setRoundNotice(null);
+      setOptions([]);
+      setChosenOptionId(null);
+      setCorrectOptionId(null);
+      if (data.previewUrl) previewUrlRef = data.previewUrl;
+
+      if (data.state === "PLAYING") {
+        setPhase(PHASES.PLAYING);
+        setSongInfo(null);
+        setRoundResult(null);
+        setWinnerName(null);
+        if (data.previewUrl) playPreview(data.previewUrl, data.offset || 0);
+        else setProgress(0);
+      } else if (data.state === "THINKING") {
+        const isMe = !!u && data.stopperId === u.id;
+        setPhase(isMe ? PHASES.THINKING : PHASES.WATCHING);
+        setStopperName(data.stopperName);
+        if (isMe) setOptions(data.options || []);
+        startThinkCountdown((data.thinkRemaining ?? THINK_MS / 1000) * 1000);
+      } else if (data.state === "ROUND_END") {
+        if (data.round) applyRoundEnd(data.round);
+        else setPhase(PHASES.ROUND_END);
+        if (previewUrlRef) playSongLoop(previewUrlRef);
+      } else {
+        setPhase(PHASES.LOBBY);
+        setSongInfo(null);
+        setProgress(0);
+        setThinkTime(100);
+        setRoundResult(null);
+      }
+    }
 
     function connect() {
+      if (fatalRef.current) return;
       setPhase(PHASES.CONNECTING);
       // The token goes in the first message, not in the URL, so it never
       // ends up in server access logs.
@@ -207,24 +405,25 @@ export default function Game() {
 
         switch (data.type) {
           case "state":
-            // Sync phase with server state on connect/reconnect
-            if (data.state === "LOBBY") setPhase(PHASES.LOBBY);
-            else if (data.state === "PLAYING") setPhase(PHASES.PLAYING);
-            else if (data.state === "THINKING") setPhase(PHASES.WATCHING);
-            else if (data.state === "ROUND_END") setPhase(PHASES.ROUND_END);
+            // Sync with the server on connect/reconnect
+            joined = true;
+            applyStateSync(data);
             break;
 
           case "players":
-            setPlayers(data.players);
-            {
-              const creator = data.players.find((p) => p.isCreator);
-              if (creator) setCreatorId(creator.id);
-              const u = userRef.current;
-              if (u) {
-                const me = data.players.find((p) => p.id === u.id);
-                if (me) setCanStop(me.canStop);
-              }
-            }
+            applyPlayers(data.players);
+            break;
+
+          case "mode":
+            modeRef.current = data.mode;
+            setMode(data.mode);
+            break;
+
+          case "player_event":
+            showToast(
+              playerEventText(data.event, data.username),
+              data.event === "joined" || data.event === "reconnected",
+            );
             break;
 
           case "game_start":
@@ -252,37 +451,13 @@ export default function Game() {
             if (u && data.userId === u.id) {
               // I stopped — enter THINKING phase
               setPhase(PHASES.THINKING);
-              setThinkTime(100);
-              // Start 10s countdown locally
-              const startTime = Date.now();
-              const duration = THINK_MS;
-              thinkIntervalRef.current = setInterval(() => {
-                const elapsed = Date.now() - startTime;
-                const pct = Math.max(100 - (elapsed / duration) * 100, 0);
-                setThinkTime(pct);
-                if (elapsed >= duration) {
-                  clearInterval(thinkIntervalRef.current);
-                  thinkIntervalRef.current = null;
-                }
-              }, 100);
             } else {
               // Someone else stopped — WATCHING
               setPhase(PHASES.WATCHING);
               setStopperName(data.username);
-              setThinkTime(100);
-              // Show countdown visually
-              const startTime = Date.now();
-              const duration = THINK_MS;
-              thinkIntervalRef.current = setInterval(() => {
-                const elapsed = Date.now() - startTime;
-                const pct = Math.max(100 - (elapsed / duration) * 100, 0);
-                setThinkTime(pct);
-                if (elapsed >= duration) {
-                  clearInterval(thinkIntervalRef.current);
-                  thinkIntervalRef.current = null;
-                }
-              }, 100);
             }
+            // Start 10s countdown locally
+            startThinkCountdown();
             break;
           }
 
@@ -323,33 +498,10 @@ export default function Game() {
           }
 
           case "round_won":
-            clearAllTimers();
-            stopAudio();
-            setPhase(PHASES.ROUND_END);
-            setSongInfo(data.song);
-            setScores(data.scores);
-            setRoundResult("won");
-            setWinnerName(data.winnerName);
-            setCorrectOptionId(data.correctOptionId || null);
-            setRoundNotice(null);
-            if (previewUrlRef) playSongLoop(previewUrlRef);
-            break;
-
           case "round_lost":
             clearAllTimers();
             stopAudio();
-            setPhase(PHASES.ROUND_END);
-            setSongInfo(data.song);
-            setScores(data.scores);
-            setRoundResult("lost");
-            setWinnerName(null);
-            setCorrectOptionId(data.correctOptionId || null);
-            {
-              const u = userRef.current;
-              setRoundNotice(data.reason
-                ? wrongAnswerText(data.reason, data.username, !!u && data.userId === u.id)
-                : null);
-            }
+            applyRoundEnd(data);
             if (previewUrlRef) playSongLoop(previewUrlRef);
             break;
 
@@ -369,6 +521,7 @@ export default function Game() {
             break;
 
           case "room_closed":
+            fatalRef.current = true;
             clearAllTimers();
             stopAudio();
             setError(data.message || "La sala fue cerrada");
@@ -377,18 +530,27 @@ export default function Game() {
 
           case "error":
             setError(data.message);
+            if (data.fatal) {
+              // Room gone, no access, game already started, ... retrying won't help
+              fatalRef.current = true;
+              clearAllTimers();
+              stopAudio();
+              setPhase(PHASES.ERROR);
+            }
             break;
         }
       };
 
-      ws.onclose = () => {
-        wsRef.current = null;
+      ws.onclose = (event) => {
+        if (wsRef.current === ws) wsRef.current = null;
         clearAllTimers();
         stopAudio();
+        if (event.code >= WS_CLOSE_FATAL) fatalRef.current = true;
+        if (fatalRef.current || pageHidden) return;
         // Try reconnecting after 2s
         reconnectTimeoutRef.current = setTimeout(() => {
           connect();
-        }, 2000);
+        }, RECONNECT_MS);
       };
 
       ws.onerror = () => {
@@ -396,20 +558,65 @@ export default function Game() {
       };
     }
 
-    connect();
-    fetchGenres();
-
-    return () => {
+    // Chrome's back/forward cache can keep the socket alive after a full
+    // page navigation away: close it on pagehide, reconnect if restored.
+    function closeSocket() {
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
       }
       if (wsRef.current) {
-        wsRef.current.onclose = null; // prevent reconnect on unmount
+        wsRef.current.onclose = null;
         wsRef.current.close();
         wsRef.current = null;
       }
       clearAllTimers();
       stopAudio();
+    }
+
+    function onPageHide() {
+      pageHidden = true;
+      closeSocket();
+    }
+
+    function onPageShow(event) {
+      pageHidden = false;
+      if (event.persisted && !wsRef.current) connect();
+    }
+
+    fatalRef.current = false;
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
+    connect();
+    fetchGenres();
+
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+      }
+      // Leaving the room screen in-app ("Volver a salas", nav links) is an
+      // explicit leave: no grace period, and the room closes if I'm the creator.
+      // (Reloads and closing the tab don't unmount, so they get the grace period.)
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "leave" }));
+      } else if (joined && amCreator && !fatalRef.current) {
+        // Mid-reconnect there is no open socket to send "leave": close the room
+        // through the API instead, so the others don't wait for the grace period.
+        closeRoom(roomId).catch(() => {});
+      }
+      if (ws) {
+        ws.onclose = null; // prevent reconnect on unmount
+        ws.close();
+        wsRef.current = null;
+      }
+      clearAllTimers();
+      stopAudio();
+      toastTimers.forEach(clearTimeout);
+      toastTimers.clear();
+      setToasts([]);
     };
   }, [roomId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -422,6 +629,10 @@ export default function Game() {
       else next.add(id);
       return next;
     });
+  };
+
+  const handleSetMode = (m) => {
+    if (m !== mode) wsSend({ type: "set_mode", mode: m });
   };
 
   const handleStart = () => {
@@ -458,6 +669,8 @@ export default function Game() {
 
   // ── Render ──
 
+  const creatorName = players.find((p) => p.isCreator)?.username || "el creador";
+
   return (
     <div className="game-page">
       <div className="game-card game-card-multi">
@@ -483,23 +696,54 @@ export default function Game() {
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
 
+            {/* Rules, visible to everyone until the game starts */}
+            <div className="game-rules">
+              <p className="game-rules-title">Cómo se juega</p>
+              <ul className="game-rules-list">
+                {GAME_RULES.map((rule) => <li key={rule}>{rule}</li>)}
+              </ul>
+            </div>
+
             {/* Player list */}
             <div className="game-players-section">
               <p className="game-players-title">Jugadores conectados ({players.length})</p>
               <div className="game-players-list">
                 {players.map((p) => (
-                  <div key={p.id} className={`game-player-chip${p.isCreator ? " admin" : ""}`}>
+                  <div key={p.id} className={`game-player-chip${p.isCreator ? " admin" : ""}${p.connected === false ? " disconnected" : ""}`}>
                     <span className="game-player-name">{p.username}</span>
                     {p.isCreator && <span className="game-admin-badge">Admin</span>}
+                    {p.connected === false && <span className="game-player-offline">(desconectado)</span>}
                   </div>
                 ))}
               </div>
             </div>
 
+            {/* Game mode: the creator picks, everyone sees it */}
+            <div className="game-mode-section">
+              <p className="game-genres-label">Tipo de partida:</p>
+              <div className="game-mode-options">
+                {MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`game-mode-card${mode === m.id ? " game-mode-selected" : ""}${isAdmin ? "" : " readonly"}`}
+                    onClick={() => handleSetMode(m.id)}
+                    disabled={!isAdmin}
+                    aria-pressed={mode === m.id}
+                  >
+                    <span className="game-mode-emoji" aria-hidden="true">{m.emoji}</span>
+                    <span className="game-mode-label">{m.label}</span>
+                    <span className="game-mode-desc">{m.description}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="game-mode-notice">{modeNotice(mode, creatorName, isAdmin)}</p>
+            </div>
+
             {/* Genre selection — admin only */}
             {isAdmin && (
               <>
-                <p className="game-genres-label">Seleccioná categorías:</p>
+                <p className="game-genres-label">Elegí una o más categorías:</p>
                 {loadingGenres ? (
                   <div className="game-loading-spinner"></div>
                 ) : (
@@ -548,6 +792,9 @@ export default function Game() {
               <div className="game-wave-bar"></div>
             </div>
             <p className="game-prompt">Escuchando... presioná PARAR cuando sepas la canción</p>
+            {mode === "in_person" && !isAdmin && (
+              <p className="game-mode-hint">🔊 La música suena en el dispositivo de {creatorName}</p>
+            )}
             {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
             <div className="game-replay">
               <div className="game-progress-bar">
@@ -560,10 +807,12 @@ export default function Game() {
               {players.map((p) => (
                 <div
                   key={p.id}
-                  className={`game-player-chip mini${!p.canStop ? " eliminated" : ""}`}
+                  className={`game-player-chip mini${!p.canStop ? " eliminated" : ""}${p.connected === false ? " disconnected" : ""}`}
+                  title={p.connected === false ? "Desconectado, esperando que vuelva" : undefined}
                 >
                   {p.username}
                   {!p.canStop && <span className="game-status-dot red"></span>}
+                  {p.connected === false && <span className="game-player-offline">(desconectado)</span>}
                 </div>
               ))}
             </div>
@@ -685,14 +934,21 @@ export default function Game() {
               </div>
             )}
 
-            {/* Sound wave */}
-            <div className="game-sound-wave">
+            {/* Sound wave + pause control (in person, only the creator's device plays it) */}
+            <div className={`game-sound-wave${revealPlaying || (mode === "in_person" && !isAdmin) ? "" : " paused"}`}>
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
+            {mode === "in_person" && !isAdmin ? (
+              <p className="game-mode-hint">🔊 La canción suena en el dispositivo de {creatorName}</p>
+            ) : (
+              <button type="button" className="btn game-reveal-toggle" onClick={toggleReveal}>
+                {revealPlaying ? "⏸ Pausar canción" : "▶ Escuchar canción"}
+              </button>
+            )}
 
             {/* Scoreboard */}
             {scores.length > 0 && (
@@ -730,6 +986,15 @@ export default function Game() {
               <Link to="/game" className="btn game-btn-rindo" style={{ textDecoration: "none", textAlign: "center" }}>Volver a salas</Link>
             </div>
           </>
+        )}
+
+        {/* Player join/leave notices */}
+        {toasts.length > 0 && (
+          <div className="game-toasts" role="status" aria-live="polite">
+            {toasts.map((t) => (
+              <p key={t.id} className={`game-toast${t.good ? " good" : ""}`}>{t.text}</p>
+            ))}
+          </div>
         )}
 
         {/* Floating error toast */}

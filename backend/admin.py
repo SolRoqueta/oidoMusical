@@ -6,6 +6,7 @@ from typing import Optional
 
 from database import get_connection
 from auth import require_admin, normalize_username, normalize_email, validated_or_400
+from moderation import ensure_clean
 
 logger = logging.getLogger("oido.admin")
 
@@ -66,6 +67,7 @@ def update_user(user_id: int, body: UpdateUserBody, admin: dict = Depends(requir
         # The admin panel always sends the current username/email; only validate fields that change.
         if body.username is not None and body.username != target["username"]:
             username = validated_or_400(normalize_username, body.username)
+            ensure_clean(username, "username")
             cursor.execute("SELECT id FROM users WHERE username = %s AND id != %s", (username, user_id))
             if cursor.fetchone():
                 raise HTTPException(status_code=409, detail="Ese nombre de usuario ya está en uso")
