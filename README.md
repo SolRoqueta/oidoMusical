@@ -84,7 +84,7 @@ Las variables reales del entorno tienen prioridad sobre el archivo `.env`.
 - El login es solo con **Google**. El frontend obtiene un ID token de Google y lo envía a `POST /auth/google`. El backend lo verifica y devuelve un JWT propio, que dura 24 horas.
 - **Primer login:** se crea el usuario. El username sale del nombre de la cuenta de Google; si ya existe o es muy largo, se ajusta automáticamente (`Juan Pérez-2`).
 - **Cuenta existente:** si ya hay un usuario con ese email, se le vincula la cuenta de Google.
-- **Uso del token:** el JWT va en `Authorization: Bearer <token>` y, en el WebSocket, como query param `?token=`.
+- **Uso del token:** el JWT va en `Authorization: Bearer <token>`. En el WebSocket va en el primer mensaje, `{"type": "auth", "token": "<jwt>"}`, y no en la URL, para que no quede en los logs de acceso. Si no llega en 5 segundos, se cierra la conexión.
 
 ### Administradores
 - **Crear admins:** en una base nueva, el primer admin se crea poniendo su email en `ADMIN_EMAILS`. Al loguearse con Google (con el email verificado), el usuario queda como `admin`. Sacar un email de la lista **no** le quita el rol.
@@ -166,12 +166,13 @@ Todas las rutas, salvo `/health` y `/auth/google`, requieren `Authorization: Bea
 | POST | `/game/rooms` | Crear una sala: `{ invited_ids }`, que tienen que ser amigos |
 | GET | `/game/rooms` | Salas que creaste o a las que te invitaron |
 | DELETE | `/game/rooms/{room_id}` | Cerrar una sala (solo el creador) |
-| WS | `/game/ws/{room_id}?token=` | Conexión de juego |
+| WS | `/game/ws/{room_id}` | Conexión de juego. El primer mensaje autentica: `{"type": "auth", "token": "<jwt>"}` |
 
 **Mensajes del cliente al servidor:**
 
 | Mensaje | Descripción |
 |---------|-------------|
+| `auth` (con `token`) | Autenticarse. Tiene que ser el primer mensaje, dentro de los 5 segundos |
 | `start` (con `genres`) | Iniciar la partida (solo el creador) |
 | `stop` | Presionar PARAR |
 | `answer` (con `optionId`) | Responder |
