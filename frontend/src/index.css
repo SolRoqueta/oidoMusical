@@ -10,10 +10,10 @@
   /* Light mode (default) */
   --bg: linear-gradient(135deg, #faf0ff 0%, #eef0fb 50%, #f5f0ff 100%);
   --text: #2d2640;
-  --text-secondary: #8a7a9e;
+  --text-secondary: #6e5a8a;
   --text-heading: #5b4a72;
-  --accent: #b48ee0;
-  --accent-hover: #9b6dd7;
+  --accent: #70549a;
+  --accent-hover: #5c4483;
   --card-bg: #fff;
   --card-border: #e8ddf2;
   --card-shadow: rgba(180, 142, 224, 0.08);
@@ -28,13 +28,26 @@
   --btn-clear-border: #d4c4e8;
   --btn-clear-hover-bg: #fdf0f2;
   --song-title-color: #3d2e56;
-  --date-color: #a898b8;
+  --date-color: #6e5a8a;
+  /* AA-safe accent: text, borders, focus. --accent-soft is decorative only. */
+  --accent-soft: #b48ee0;
+  --accent-solid: #70549a;
+  --on-gradient: #2d2640;
+  --error: #b04a5e;
+  --error-solid: #b04a5e;
+  --danger: #c53030;
+  --danger-hover: #9b2c2c;
+  --danger-text: #c53030;
+  --success: #237a48;
+  --success-solid: #237a48;
+  --warning: #b45309;
+  --title-gradient: linear-gradient(135deg, #70549a, #a8467c, #3f6e9e);
 }
 
 [data-theme="dark"] {
   --bg: linear-gradient(135deg, #1a1525 0%, #1e1a2e 50%, #1a1528 100%);
   --text: #e0d8ee;
-  --text-secondary: #8a7a9e;
+  --text-secondary: #a090b8;
   --text-heading: #c4b0e0;
   --accent: #b48ee0;
   --accent-hover: #c9a8f0;
@@ -52,7 +65,19 @@
   --btn-clear-border: #3a3050;
   --btn-clear-hover-bg: #3a2030;
   --song-title-color: #e8e0f5;
-  --date-color: #6a5a80;
+  --date-color: #a090b8;
+  --accent-soft: #b48ee0;
+  --accent-solid: #70549a;
+  --on-gradient: #2d2640;
+  --error: #d47a8a;
+  --error-solid: #b04a5e;
+  --danger: #c53030;
+  --danger-hover: #9b2c2c;
+  --danger-text: #fc8181;
+  --success: #4ade80;
+  --success-solid: #237a48;
+  --warning: #fbbf24;
+  --title-gradient: linear-gradient(135deg, #b48ee0, #e893b8, #89b8e0);
 }
 
 :root {

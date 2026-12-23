@@ -23,7 +23,7 @@
 .navbar-logo {
   display: flex;
   align-items: center;
-  color: var(--accent);
+  color: var(--accent-soft);
 }
 
 .navbar-title {
@@ -118,7 +118,7 @@
 h1 {
   font-size: 2.5rem;
   margin-bottom: 0;
-  background: linear-gradient(135deg, #b48ee0, #e893b8, #89b8e0);
+  background: var(--title-gradient);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -159,13 +159,13 @@ h1 {
 
 .btn-record {
   background: linear-gradient(135deg, #c4a0e8, #e8a0c4);
-  color: #fff;
+  color: var(--on-gradient);
   box-shadow: 0 4px 18px rgba(180, 142, 224, 0.35);
 }
 
 .btn-stop {
   background: linear-gradient(135deg, #f0a0a0, #e8b0c0);
-  color: #fff;
+  color: var(--on-gradient);
   box-shadow: 0 4px 18px rgba(240, 160, 160, 0.35);
   animation: pulse 1.5s infinite;
 }
@@ -212,7 +212,7 @@ h1 {
   border-radius: 50%;
   border: none;
   background: linear-gradient(135deg, #c4a0e8, #e8a0c4);
-  color: #fff;
+  color: var(--on-gradient);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -250,7 +250,7 @@ h1 {
 }
 
 .wf-bar-played {
-  background: var(--accent);
+  background: var(--accent-soft);
 }
 
 .wf-bar-loading {
@@ -276,7 +276,7 @@ h1 {
 }
 
 .status.recording {
-  color: #e88a9e;
+  color: var(--error);
   font-weight: 600;
 }
 
@@ -285,7 +285,7 @@ h1 {
 }
 
 .status.error {
-  color: #d47a8a;
+  color: var(--error);
 }
 
 /* === Results === */
@@ -365,13 +365,13 @@ h1 {
 
 .spotify-link {
   background: #d4f5e0;
-  color: #1db954;
+  color: #13733a;
   box-shadow: 0 2px 8px rgba(29, 185, 84, 0.15);
 }
 
 .youtube-link {
   background: #fde0e0;
-  color: #ff0000;
+  color: #cc0000;
   box-shadow: 0 2px 8px rgba(255, 0, 0, 0.12);
 }
 
@@ -402,15 +402,15 @@ h1 {
 }
 
 .btn-save:hover:not(:disabled) {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
   color: #fff;
 }
 
 .btn-saved {
   background: #d4f5e0;
   border-color: #a8e6c0;
-  color: #2d8a54;
+  color: var(--success);
   cursor: default;
 }
 
@@ -470,8 +470,8 @@ h1 {
 }
 
 .btn-clear:hover {
-  color: #d47a8a;
-  border-color: #d47a8a;
+  color: var(--error);
+  border-color: var(--error-solid);
   background: var(--btn-clear-hover-bg);
 }
 
@@ -503,7 +503,7 @@ h1 {
 }
 
 .auth-logo {
-  color: var(--accent);
+  color: var(--accent-soft);
   margin-bottom: 0.5rem;
 }
 
@@ -550,7 +550,7 @@ h1 {
   cursor: pointer;
   font-weight: 600;
   background: linear-gradient(135deg, #c4a0e8, #e8a0c4);
-  color: #fff;
+  color: var(--on-gradient);
   box-shadow: 0 4px 18px rgba(180, 142, 224, 0.35);
   transition: transform 0.15s, box-shadow 0.15s;
 }
@@ -565,7 +565,7 @@ h1 {
 }
 
 .auth-error {
-  color: #d47a8a;
+  color: var(--error);
   font-size: 0.85rem;
   margin: 0;
 }
@@ -629,8 +629,8 @@ h1 {
 }
 
 .btn-logout:hover {
-  color: #d47a8a;
-  border-color: #d47a8a;
+  color: var(--error);
+  border-color: var(--error-solid);
   background: var(--btn-clear-hover-bg);
 }
 
@@ -688,8 +688,8 @@ h1 {
 
 .btn-admin:hover {
   color: #fff;
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
 }
 
 /* === Admin Page === */
@@ -789,12 +789,12 @@ h1 {
 
 .admin-role.user {
   background: #e8ddf2;
-  color: #7a5fa0;
+  color: var(--accent);
 }
 
 .admin-role.admin {
   background: #d4f5e0;
-  color: #2d8a54;
+  color: var(--success);
 }
 
 [data-theme="dark"] .admin-role.user {
@@ -832,29 +832,29 @@ h1 {
 }
 
 .admin-btn-edit:hover {
-  background: var(--accent);
+  background: var(--accent-solid);
   color: #fff;
-  border-color: var(--accent);
+  border-color: var(--accent-solid);
 }
 
 .admin-btn-delete {
-  color: #d47a8a;
+  color: var(--error);
 }
 
 .admin-btn-delete:hover {
-  background: #d47a8a;
+  background: var(--error-solid);
   color: #fff;
-  border-color: #d47a8a;
+  border-color: var(--error-solid);
 }
 
 .admin-btn-save {
-  color: #2d8a54;
+  color: var(--success);
 }
 
 .admin-btn-save:hover {
-  background: #2d8a54;
+  background: var(--success-solid);
   color: #fff;
-  border-color: #2d8a54;
+  border-color: var(--success-solid);
 }
 
 .admin-btn-cancel {
@@ -863,7 +863,7 @@ h1 {
 
 .admin-btn-cancel:hover {
   background: var(--text-secondary);
-  color: #fff;
+  color: var(--card-bg);
   border-color: var(--text-secondary);
 }
 
@@ -888,9 +888,9 @@ h1 {
 
 .admin-btn-history:hover,
 .admin-btn-history-active {
-  background: var(--accent);
+  background: var(--accent-solid);
   color: #fff;
-  border-color: var(--accent);
+  border-color: var(--accent-solid);
 }
 
 /* === Admin Selected Row === */
@@ -942,8 +942,8 @@ h1 {
 }
 
 .admin-tab.active {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
   color: #fff;
 }
 
@@ -1056,7 +1056,7 @@ h1 {
 }
 
 .user-detail-avatar {
-  color: var(--accent);
+  color: var(--accent-soft);
   background: var(--btn-save-bg);
   width: 80px;
   height: 80px;
@@ -1207,7 +1207,7 @@ h1 {
 }
 
 .profile-success {
-  color: #2d8a54;
+  color: var(--success);
   font-size: 0.85rem;
   margin: 0;
 }
@@ -1262,8 +1262,8 @@ h1 {
 }
 
 .btn-profile-cancel:hover {
-  color: #d47a8a;
-  border-color: #d47a8a;
+  color: var(--error);
+  border-color: var(--error-solid);
 }
 
 /* === Share profile (invite link) === */
@@ -1285,7 +1285,7 @@ h1 {
   border: 1px solid #c4a0e8;
   border-radius: 50px;
   background: transparent;
-  color: #9b6fcf;
+  color: var(--accent);
   cursor: pointer;
   font-weight: 600;
   font-family: inherit;
@@ -1294,16 +1294,12 @@ h1 {
 
 .btn-profile-share:hover:not(:disabled) {
   background: linear-gradient(135deg, #c4a0e8, #e8a0c4);
-  color: #fff;
+  color: var(--on-gradient);
 }
 
 .btn-profile-share:disabled {
   opacity: 0.6;
   cursor: wait;
-}
-
-[data-theme="dark"] .btn-profile-share {
-  color: #d4b8f0;
 }
 
 .profile-share-hint {
@@ -1323,11 +1319,7 @@ h1 {
   margin: 0 0 1rem;
   font-size: 0.95rem;
   font-weight: 600;
-  color: #9b6fcf;
-}
-
-[data-theme="dark"] .auth-invite-hint {
-  color: #d4b8f0;
+  color: var(--accent);
 }
 
 /* === Invite page === */
@@ -1397,7 +1389,7 @@ h1 {
 }
 
 .game-icon-big {
-  color: var(--accent);
+  color: var(--accent-soft);
   margin-bottom: 0.5rem;
 }
 
@@ -1413,7 +1405,7 @@ h1 {
   width: 48px;
   height: 48px;
   border: 4px solid var(--card-border);
-  border-top-color: var(--accent);
+  border-top-color: var(--accent-soft);
   border-radius: 50%;
   animation: game-spin 0.8s linear infinite;
 }
@@ -1435,7 +1427,7 @@ h1 {
 .game-wave-bar {
   width: 6px;
   height: 12px;
-  background: var(--accent);
+  background: var(--accent-soft);
   border-radius: 3px;
   animation: game-wave 0.8s ease-in-out infinite;
 }
@@ -1482,12 +1474,12 @@ h1 {
 
 .game-result-icon.correct {
   background: rgba(72, 187, 120, 0.15);
-  color: #48bb78;
+  color: var(--success);
 }
 
 .game-result-icon.reveal {
   background: rgba(237, 137, 54, 0.15);
-  color: #ed8936;
+  color: var(--warning);
 }
 
 .game-congrats {
@@ -1564,7 +1556,7 @@ h1 {
 
 .game-progress-fill {
   height: 100%;
-  background: var(--accent);
+  background: var(--accent-soft);
   border-radius: 3px;
   transition: width 0.1s linear;
 }
@@ -1575,7 +1567,7 @@ h1 {
   flex-direction: column;
   align-items: center;
   gap: 0.25rem;
-  color: #e53e3e;
+  color: var(--danger-text);
   margin-bottom: 0.5rem;
 }
 
@@ -1588,7 +1580,7 @@ h1 {
 
 /* PARAR button */
 .game-btn-parar {
-  background: #e53e3e !important;
+  background: var(--danger) !important;
   color: #fff !important;
   font-weight: 700;
   font-size: 1rem;
@@ -1601,7 +1593,7 @@ h1 {
 }
 
 .game-btn-parar:hover {
-  background: #c53030 !important;
+  background: var(--danger-hover) !important;
 }
 
 /* Dark mode overrides */
@@ -1636,13 +1628,13 @@ h1 {
 }
 
 .game-btn-rindo:hover {
-  color: #e53e3e !important;
-  border-color: #e53e3e !important;
+  color: var(--danger-text) !important;
+  border-color: var(--danger-text) !important;
 }
 
 /* Countdown progress bar (orange) */
 .game-progress-countdown .game-progress-fill {
-  background: #ed8936;
+  background: var(--warning);
   transition: width 0.1s linear;
 }
 
@@ -1772,7 +1764,7 @@ h1 {
 }
 
 .game-player-chip.stopped {
-  border-color: #e53e3e;
+  border-color: var(--danger-text);
   background: rgba(229, 62, 62, 0.08);
 }
 
@@ -1789,7 +1781,7 @@ h1 {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  color: #d69e2e;
+  color: var(--warning);
   background: rgba(236, 201, 75, 0.15);
   padding: 0.1rem 0.4rem;
   border-radius: 6px;
@@ -1810,11 +1802,11 @@ h1 {
 }
 
 .game-status-dot.green {
-  background: #48bb78;
+  background: var(--success-solid);
 }
 
 .game-status-dot.red {
-  background: #e53e3e;
+  background: var(--danger);
 }
 
 /* Waiting text (pulsing) */
@@ -1912,7 +1904,7 @@ h1 {
   bottom: 2rem;
   left: 50%;
   transform: translateX(-50%);
-  background: #e53e3e;
+  background: var(--danger);
   color: #fff;
   padding: 0.6rem 1.2rem;
   border-radius: 10px;
@@ -2046,7 +2038,7 @@ h1 {
 }
 
 .btn-friend-add:hover {
-  background: var(--accent);
+  background: var(--accent-solid);
   color: #fff;
 }
 
@@ -2056,9 +2048,9 @@ h1 {
   gap: 0.3rem;
   padding: 0.35rem 0.75rem;
   border-radius: 20px;
-  border: 1px solid #48bb78;
+  border: 1px solid var(--success);
   background: transparent;
-  color: #48bb78;
+  color: var(--success);
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
@@ -2067,7 +2059,7 @@ h1 {
 }
 
 .btn-friend-accept:hover {
-  background: #48bb78;
+  background: var(--success-solid);
   color: #fff;
 }
 
@@ -2077,9 +2069,9 @@ h1 {
   gap: 0.3rem;
   padding: 0.35rem 0.75rem;
   border-radius: 20px;
-  border: 1px solid #d47a8a;
+  border: 1px solid var(--error);
   background: transparent;
-  color: #d47a8a;
+  color: var(--error);
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
@@ -2088,7 +2080,7 @@ h1 {
 }
 
 .btn-friend-reject:hover {
-  background: #d47a8a;
+  background: var(--error-solid);
   color: #fff;
 }
 
@@ -2101,16 +2093,16 @@ h1 {
   border-radius: 8px;
   border: 1px solid var(--card-border);
   background: transparent;
-  color: #d47a8a;
+  color: var(--error);
   cursor: pointer;
   padding: 0;
   transition: all 0.2s;
 }
 
 .btn-friend-remove:hover {
-  background: #d47a8a;
+  background: var(--error-solid);
   color: #fff;
-  border-color: #d47a8a;
+  border-color: var(--error-solid);
 }
 
 .btn-friend-status {
@@ -2124,7 +2116,7 @@ h1 {
 
 .btn-friend-status.accepted {
   background: #d4f5e0;
-  color: #2d8a54;
+  color: var(--success);
   border: 1px solid #a8e6c0;
 }
 
@@ -2155,7 +2147,7 @@ h1 {
   height: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  background: #e53e3e;
+  background: var(--danger);
   color: #fff;
   font-size: 0.7rem;
   font-weight: 700;
@@ -2243,7 +2235,7 @@ h1 {
   border-radius: 50px;
   border: none;
   background: linear-gradient(135deg, #c4a0e8, #e8a0c4);
-  color: #fff;
+  color: var(--on-gradient);
   font-size: 0.95rem;
   font-weight: 600;
   cursor: pointer;
@@ -2267,9 +2259,9 @@ h1 {
   gap: 0.5rem;
   padding: 0.65rem 1.5rem;
   border-radius: 50px;
-  border: 1px solid #d47a8a;
+  border: 1px solid var(--error);
   background: transparent;
-  color: #d47a8a;
+  color: var(--error);
   font-size: 0.95rem;
   font-weight: 600;
   cursor: pointer;
@@ -2278,7 +2270,7 @@ h1 {
 }
 
 .btn-friend-remove-lg:hover:not(:disabled) {
-  background: #d47a8a;
+  background: var(--error-solid);
   color: #fff;
 }
 
@@ -2723,13 +2715,13 @@ h1 {
 
 .game-room-status.lobby {
   background: #e8ddf2;
-  color: #7a5fa0;
+  color: var(--accent);
 }
 
 .game-room-status.playing,
 .game-room-status.thinking {
   background: #d4f5e0;
-  color: #2d8a54;
+  color: var(--success);
 }
 
 .game-room-status.round_end {
@@ -2855,27 +2847,27 @@ button.game-option.game-option-chosen:disabled {
 }
 
 .game-option-correct {
-  border-color: #48bb78;
+  border-color: var(--success);
   background: rgba(72, 187, 120, 0.15);
-  color: #2f855a;
+  color: var(--success);
 }
 
 .game-option-wrong {
-  border-color: #e53e3e;
+  border-color: var(--danger-text);
   background: rgba(229, 62, 62, 0.12);
-  color: #c53030;
+  color: var(--danger-text);
 }
 
 .game-result-icon.wrong {
   background: rgba(229, 62, 62, 0.15);
-  color: #e53e3e;
+  color: var(--danger-text);
 }
 
-/* "X se equivoco", "Se te acabo el tiempo", ... */
+/* "X se equivocó", "Se te acabó el tiempo", ... */
 .game-round-notice {
   font-size: 0.9rem;
   font-weight: 600;
-  color: #ed8936;
+  color: var(--warning);
   margin: 0;
   text-align: center;
 }
