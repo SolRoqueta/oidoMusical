@@ -3059,3 +3059,62 @@ button.game-option.game-option-chosen:disabled {
   }
   .music-loading-note { opacity: 1; }
 }
+
+/* ── Publish a recognized song ── */
+.publish-prompt {
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--card-border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.publish-question {
+  font-size: 0.85rem;
+  color: var(--text-heading);
+  font-weight: 600;
+}
+
+.publish-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.btn-publish-cancel {
+  padding: 0.35rem 0.85rem;
+  border-radius: 20px;
+  border: 1px solid var(--card-border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.publish-comment {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 0.5rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.publish-counter {
+  align-self: flex-end;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.publish-done {
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--accent);
+  font-weight: 600;
+}

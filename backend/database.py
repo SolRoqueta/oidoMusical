@@ -156,6 +156,21 @@ def init_db():
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             )
         """)
+        # Posts in the friends feed. `type` is 'song' (or 'game', #54); `payload` holds the
+        # song or game data as JSON (see posts.py). New table, so CREATE TABLE is enough.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS posts (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                type VARCHAR(10) NOT NULL,
+                payload JSON NOT NULL,
+                comment VARCHAR(280) DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                INDEX idx_posts_user_created (user_id, created_at),
+                INDEX idx_posts_created (created_at)
+            )
+        """)
         conn.commit()
         cursor.close()
     finally:

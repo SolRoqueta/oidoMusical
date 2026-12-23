@@ -1,0 +1,235 @@
+"""Posts that friends see in their feed: songs the user hummed (and, later, game results).
+
+A post has a type and a JSON payload. Only "song" exists for now; "game" (#54) adds
+its own validator to POST_TYPES. The song payload is copied from the user's own
+search_log row, never from the request, so a post can only show a song that
+ACRCloud recognized for that user (and its links can't point anywhere else).
+
+Visibility: the author and their accepted friends. can_view_post() is the single
+place that rule lives, for the feed and for anything attached to a post.
+"""
+
+import json
+import logging
+from datetime import datetime
+
+import httpx
+from fastapi import APIRouter, HTTPException, Depends, Query
+from pydantic import BaseModel
+
+from auth import get_current_user
+from database import get_connection
+from moderation import ensure_clean
+
+router = APIRouter(prefix="/posts", tags=["posts"])
+logger = logging.getLogger("oido.posts")
+
+COMMENT_MAX_LENGTH = 280
+FEED_DEFAULT_LIMIT = 20
+FEED_MAX_LIMIT = 50
+# A song can be posted while its recognition is recent.
+SONG_POST_WINDOW_HOURS = 24
+DEEZER_SEARCH_URL = "https://api.deezer.com/search/track"
+DEEZER_TIMEOUT = 5
+
+
+class SongRef(BaseModel):
+    title: str
+    artist: str
+
+
+class CreatePostBody(BaseModel):
+    type: str
+    song: SongRef | None = None
+    comment: str | None = None
+
+
+# Accepted friends of a user, as a subquery with two %s for the user id.
+FRIEND_IDS_SQL = (
+    "SELECT CASE WHEN sender_id = %s THEN receiver_id ELSE sender_id END"
+    " FROM friendships WHERE (sender_id = %s OR receiver_id = %s) AND status = 'accepted'"
+)
+
+
+def _normalize_comment(value: str | None) -> str | None:
+    comment = (value or "").strip()
+    if not comment:
+        return None
+    if len(comment) > COMMENT_MAX_LENGTH:
+        raise HTTPException(status_code=400, detail=f"El comentario no puede superar los {COMMENT_MAX_LENGTH} caracteres")
+    ensure_clean(comment, "comment")
+    return comment
+
+
+async def _deezer_match(title: str, artist: str) -> dict:
+    """Best-effort Deezer id and cover for a recognized song ({} when not found)."""
+    try:
+        async with httpx.AsyncClient(timeout=DEEZER_TIMEOUT) as client:
+            resp = await client.get(DEEZER_SEARCH_URL, params={"q": f'artist:"{artist}" track:"{title}"', "limit": 1})
+            resp.raise_for_status()
+            tracks = resp.json().get("data") or []
+    except Exception as e:
+        logger.info("Deezer lookup for a post failed: %s", e)
+        return {}
+    if not tracks:
+        return {}
+    album = tracks[0].get("album") or {}
+    return {"deezerId": tracks[0].get("id"), "cover": album.get("cover_medium") or album.get("cover") or ""}
+
+
+async def _song_payload(cursor, user_id: int, song: SongRef | None) -> dict:
+    if song is None:
+        raise HTTPException(status_code=400, detail="Falta la canción")
+    cursor.execute(
+        "SELECT title, artist, album, spotify_url, youtube_url FROM search_log"
+        " WHERE user_id = %s AND title = %s AND artist = %s"
+        " AND created_at >= NOW() - INTERVAL %s HOUR ORDER BY id DESC LIMIT 1",
+        (user_id, song.title, song.artist, SONG_POST_WINDOW_HOURS),
+    )
+    row = cursor.fetchone()
+    if not row:
+        raise HTTPException(status_code=400, detail="Solo podés publicar canciones que tarareaste hace poco")
+    payload = {
+        "title": row["title"],
+        "artist": row["artist"],
+        "album": row["album"] or "",
+        "spotifyUrl": row["spotify_url"] or "",
+        "youtubeUrl": row["youtube_url"] or "",
+        "deezerId": None,
+        "cover": "",
+    }
+    payload.update(await _deezer_match(row["title"], row["artist"]))
+    return payload
+
+
+# type -> async builder(cursor, user_id, body) returning the payload to store.
+POST_TYPES = {
+    "song": lambda cursor, user_id, body: _song_payload(cursor, user_id, body.song),
+}
+
+
+def _json(value) -> dict:
+    if isinstance(value, (bytes, bytearray)):
+        value = value.decode("utf-8")
+    if isinstance(value, str):
+        value = json.loads(value)
+    return value if isinstance(value, dict) else {}
+
+
+def serialize_post(row: dict, viewer_id: int) -> dict:
+    """Post row (joined with users as username/avatar) -> API shape."""
+    return {
+        "id": row["id"],
+        "type": row["type"],
+        "author": {"id": row["user_id"], "username": row["username"], "avatar": row.get("avatar") or "default"},
+        "payload": _json(row["payload"]),
+        "comment": row["comment"] or "",
+        "createdAt": row["created_at"].isoformat() if row["created_at"] else None,
+        "isOwn": row["user_id"] == viewer_id,
+    }
+
+
+def can_view_post(cursor, viewer_id: int, post_id: int) -> dict | None:
+    """The post row when the viewer is its author or an accepted friend of the author.
+
+    `cursor` must be a dictionary cursor. Returns None both when the post doesn't exist
+    and when it can't be seen, so callers answer 404 and don't reveal which.
+    """
+    cursor.execute(
+        "SELECT p.id, p.user_id, p.type FROM posts p WHERE p.id = %s"
+        f" AND (p.user_id = %s OR p.user_id IN ({FRIEND_IDS_SQL}))",
+        (post_id, viewer_id, viewer_id, viewer_id, viewer_id),
+    )
+    return cursor.fetchone()
+
+
+def _parse_cursor(value: str) -> tuple[datetime, int]:
+    try:
+        stamp, _, post_id = value.rpartition("_")
+        return datetime.fromisoformat(stamp), int(post_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Cursor inválido")
+
+
+@router.post("")
+async def create_post(body: CreatePostBody, user: dict = Depends(get_current_user)):
+    builder = POST_TYPES.get(body.type)
+    if builder is None:
+        raise HTTPException(status_code=400, detail="Tipo de publicación inválido")
+    comment = _normalize_comment(body.comment)
+
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        payload = await builder(cursor, user["id"], body)
+        cursor.execute(
+            "INSERT INTO posts (user_id, type, payload, comment) VALUES (%s, %s, %s, %s)",
+            (user["id"], body.type, json.dumps(payload, ensure_ascii=False), comment),
+        )
+        conn.commit()
+        cursor.execute(
+            "SELECT p.*, u.username, u.avatar FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = %s",
+            (cursor.lastrowid,),
+        )
+        return serialize_post(cursor.fetchone(), user["id"])
+    finally:
+        cursor.close()
+        conn.close()
+
+
+@router.delete("/{post_id}")
+def delete_post(post_id: int, user: dict = Depends(get_current_user)):
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT user_id FROM posts WHERE id = %s", (post_id,))
+        post = cursor.fetchone()
+        if not post:
+            raise HTTPException(status_code=404, detail="Publicación no encontrada")
+        if post["user_id"] != user["id"]:
+            raise HTTPException(status_code=403, detail="Solo podés borrar tus publicaciones")
+        cursor.execute("DELETE FROM posts WHERE id = %s", (post_id,))
+        conn.commit()
+        return {"message": "Publicación borrada"}
+    finally:
+        cursor.close()
+        conn.close()
+
+
+@router.get("/feed")
+def get_feed(
+    cursor_param: str | None = Query(None, alias="cursor"),
+    limit: int = Query(FEED_DEFAULT_LIMIT, ge=1, le=FEED_MAX_LIMIT),
+    user: dict = Depends(get_current_user),
+):
+    """Posts by the user and their accepted friends, newest first.
+
+    Pass the previous page's nextCursor as ?cursor= to get the next page
+    (keyset pagination, so new posts don't shift pages).
+    """
+    where = [f"(p.user_id = %s OR p.user_id IN ({FRIEND_IDS_SQL}))"]
+    params: list = [user["id"]] * 4
+    if cursor_param:
+        stamp, last_id = _parse_cursor(cursor_param)
+        where.append("(p.created_at < %s OR (p.created_at = %s AND p.id < %s))")
+        params += [stamp, stamp, last_id]
+
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            "SELECT p.*, u.username, u.avatar FROM posts p JOIN users u ON u.id = p.user_id"
+            f" WHERE {' AND '.join(where)} ORDER BY p.created_at DESC, p.id DESC LIMIT %s",
+            params + [limit + 1],
+        )
+        rows = cursor.fetchall()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        next_cursor = None
+        if has_more:
+            last = rows[-1]
+            next_cursor = f"{last['created_at'].isoformat()}_{last['id']}"
+        return {"posts": [serialize_post(r, user["id"]) for r in rows], "nextCursor": next_cursor}
+    finally:
+        cursor.close()
+        conn.close()
