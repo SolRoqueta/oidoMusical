@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { getAvatarEmoji } from "../pages/Profile";
 import { deletePost, describeGameResult, formatPostDate, gameModeText, reportPost } from "../utils/posts";
 import SongLinks from "./SongLinks";
 import PostReactions from "./PostReactions";
 import PostComments from "./PostComments";
 import ReportButton from "./ReportButton";
+import { createRoom } from "../utils/gameRooms";
 
 function SongBody({ song }) {
   return (
@@ -20,6 +21,37 @@ function SongBody({ song }) {
         <span className="song-artist">{song.artist}</span>
       </div>
       <SongLinks spotifyUrl={song.spotifyUrl} youtubeUrl={song.youtubeUrl} />
+    </div>
+  );
+}
+
+// Play a song post's song (#58): a solo round, or a room that invites the author.
+// Hidden when Deezer had no match for the song (nothing to play).
+function SongChallenge({ post, onError }) {
+  const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
+  if (!post.payload.deezerId) return null;
+
+  const handleChallenge = async () => {
+    setCreating(true);
+    onError(null);
+    try {
+      const { roomId } = await createRoom([post.author.id], post.id);
+      navigate(`/game/${roomId}`);
+    } catch (err) {
+      onError(err.message);
+      setCreating(false);
+    }
+  };
+
+  return (
+    <div className="post-play">
+      <Link to={`/game/solo?post=${post.id}`} className="btn-save post-play-btn">🎵 Jugar esta canción</Link>
+      {!post.isOwn && (
+        <button className="btn-save post-play-btn" onClick={handleChallenge} disabled={creating}>
+          {creating ? "Creando sala..." : `🎤 Retar a ${post.author.username}`}
+        </button>
+      )}
     </div>
   );
 }
@@ -79,6 +111,7 @@ export default function PostCard({ post, onDeleted }) {
         )}
       </header>
       {post.type === "song" && <SongBody song={post.payload} />}
+      {post.type === "song" && <SongChallenge post={post} onError={setError} />}
       {post.type === "game" && <GameBody result={post.payload} />}
       {post.comment && <p className="post-comment">{post.comment}</p>}
       <div className="post-footer">

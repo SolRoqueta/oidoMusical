@@ -131,6 +131,7 @@ export default function Game() {
   const [mode, setMode] = useState("online");             // "in_person" | "online", picked by the creator
   const [toasts, setToasts] = useState([]);                // [{ id, text, good }] player join/leave notices
   const [gameResult, setGameResult] = useState(null);      // my result when the game ended (game_result)
+  const [challenge, setChallenge] = useState(false);       // the first round is a post's song (#58)
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
@@ -361,6 +362,7 @@ export default function Game() {
         modeRef.current = data.mode;
         setMode(data.mode);
       }
+      setChallenge(!!data.challenge);
       setError(null);
       setStopperName(null);
       setRoundNotice(null);
@@ -447,6 +449,7 @@ export default function Game() {
 
           case "game_start":
             setGameResult(null);
+            setChallenge(false);
             setPhase(PHASES.PLAYING);
             setSongInfo(null);
             setProgress(0);
@@ -783,6 +786,10 @@ export default function Game() {
             <Link to="/game" className="game-back-link">Volver a salas</Link>
 
             {gameResult && <GameResultPrompt key={gameResult.resultId} result={gameResult} />}
+
+            {challenge && (
+              <p className="game-challenge-notice">🎵 Es un reto: la primera ronda es la canción de la publicación.</p>
+            )}
 
             {/* Rules, visible to everyone until the game starts */}
             <div className="game-rules">

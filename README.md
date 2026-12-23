@@ -117,6 +117,11 @@ En el **modo solo** PARAR no tiene límite: podés parar y seguir escuchando las
 - **Si el creador sale de la sala, se cierra para todos.** Si recarga la página o pierde la conexión, tiene 30 segundos para volver antes de que se cierre.
 - Las salas viven **en la memoria del servidor**: se pierden si el backend se reinicia, y por eso Render corre con un solo worker.
 
+### Jugar o retar con una publicación
+- En una publicación de canción (si Deezer la encontró) hay dos botones: **"Jugar esta canción"** abre el modo solo con esa canción como primera ronda, y **"Retar a <autor>"** crea una sala que invita al autor con esa canción como primera ronda de la primera partida.
+- Solo se puede jugar una publicación que podés ver (la tuya o la de un amigo, y que no esté oculta por reportes). No podés retarte con tu propia publicación.
+- El cliente nunca recibe la respuesta: igual que siempre, recibe solo el preview y el servidor valida lo que respondas. Si a la hora de empezar Deezer ya no tiene la canción, la sala sigue con una al azar.
+
 ### Resultados y publicaciones
 - El servidor guarda cómo le fue a cada jugador en la tabla `game_results`, con lo que contó él mismo (las respuestas las valida el servidor), así nadie puede publicar un puntaje inventado.
 - **Salas:** se guarda el resultado de cada jugador (puntos, puesto entre los que estaban en la sala, cantidad de jugadores y rondas) cuando el creador vuelve al lobby, cuando la sala se cierra o cuando el jugador sale a mitad de partida (con "Salir de la sala" o porque no volvió a tiempo). Solo si se terminó al menos una ronda. A cada jugador conectado le llega `game_result`.
@@ -168,7 +173,7 @@ Todas las rutas, salvo `/health` y `/auth/google`, requieren `Authorization: Bea
 | Método | Ruta | Descripción |
 |--------|------|-------------|
 | GET | `/game/genres` | Géneros de Deezer |
-| GET | `/game/song?genre_ids=&genre_ids=&new_run=` | Canción nueva de alguno de los géneros (sin géneros = todos; `genre_id` sigue andando): `{ sessionToken, previewUrl, humEnabled }`. `new_run=true` empieza una partida nueva (guarda la anterior si había); si no, la canción suma a la partida actual |
+| GET | `/game/song?genre_ids=&genre_ids=&new_run=` | Canción nueva de alguno de los géneros (sin géneros = todos; `genre_id` sigue andando): `{ sessionToken, previewUrl, humEnabled }`. `new_run=true` empieza una partida nueva (guarda la anterior si había); si no, la canción suma a la partida actual. `post_id` juega la canción de esa publicación (tenés que poder verla) |
 | GET | `/game/search?q=` | Sugerencias mientras se escribe la respuesta (Deezer, tolera errores de tipeo): `{ results: [{ id, title, artist, cover }] }` |
 | POST | `/game/answer` | Responder escribiendo: `{ sessionToken, trackId }` (la sugerencia elegida) → `{ correct, song, guess }` |
 | POST | `/game/hum` | Responder tarareando (multipart: `sessionToken`, `audio`) → `{ correct, song, heard }`. Si ACRCloud falla no cuenta como respuesta |
@@ -178,7 +183,7 @@ Todas las rutas, salvo `/health` y `/auth/google`, requieren `Authorization: Bea
 ### Juego (salas)
 | Método | Ruta | Descripción |
 |--------|------|-------------|
-| POST | `/game/rooms` | Crear una sala: `{ invited_ids }`, que tienen que ser amigos |
+| POST | `/game/rooms` | Crear una sala: `{ invited_ids }`, que tienen que ser amigos. Con `post_id` es un reto: la primera ronda es la canción de esa publicación y su autor tiene que estar invitado |
 | GET | `/game/rooms` | Salas que creaste o a las que te invitaron |
 | DELETE | `/game/rooms/{room_id}` | Cerrar una sala (solo el creador) |
 | POST | `/game/rooms/{room_id}/hum` | Responder tarareando (multipart `audio`, solo quien paró). El resultado llega por el WebSocket |
@@ -203,7 +208,7 @@ Todas las rutas, salvo `/health` y `/auth/google`, requieren `Authorization: Bea
 
 | Mensaje | Descripción |
 |---------|-------------|
-| `state` | Estado actual de la sala al conectarse (incluye `mode`) |
+| `state` | Estado actual de la sala al conectarse (incluye `mode`, y `challenge` si la primera ronda todavía va a ser la canción de una publicación) |
 | `players` | Lista de jugadores |
 | `player_event` | Otro jugador entró, salió, se desconectó, volvió o no volvió a tiempo. Trae `event` (`joined`, `left`, `disconnected`, `reconnected`, `timeout`), `userId` y `username`. No lo recibe el jugador del evento |
 | `mode` | El creador cambió el tipo de partida |

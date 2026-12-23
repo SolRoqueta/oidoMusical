@@ -17,6 +17,7 @@ from auth import get_current_user, decode_login_token
 from database import get_connection
 import game_results
 import recognition
+from posts import can_view_post, parse_json_object
 
 load_dotenv()
 
@@ -337,6 +338,52 @@ async def _lookup_track(track_id: int) -> dict | None:
     return track
 
 
+async def _fetch_track(track_id: int) -> dict | None:
+    """A Deezer track in the chart-track shape, with a fresh preview URL. None if it can't be played."""
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.get(f"https://api.deezer.com/track/{track_id}")
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception as e:
+        logger.warning("Deezer track %s request failed: %s", track_id, e)
+        return None
+    if not isinstance(data, dict) or data.get("error") or not data.get("id") or not data.get("preview"):
+        return None
+    album = data.get("album") or {}
+    return {
+        "id": data["id"],
+        "title": data.get("title", ""),
+        "artist": (data.get("artist") or {}).get("name", ""),
+        "album": album.get("title", ""),
+        "cover": album.get("cover_big", "") or album.get("cover_medium", ""),
+        "preview_url": data["preview"],
+    }
+
+
+def _post_song(user_id: int, post_id: int) -> tuple[int, int]:
+    """(Deezer id, author id) of a song post the user can see, to play it (#58).
+
+    404 if the post doesn't exist or they can't see it (can_view_post), 400 if it
+    isn't a song or Deezer had no match for it.
+    """
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        post = can_view_post(cursor, user_id, post_id)
+        if not post:
+            raise HTTPException(status_code=404, detail="Publicación no encontrada")
+        cursor.execute("SELECT payload FROM posts WHERE id = %s", (post_id,))
+        row = cursor.fetchone()
+    finally:
+        cursor.close()
+        conn.close()
+    deezer_id = parse_json_object(row["payload"]).get("deezerId") if row and post["type"] == "song" else None
+    if not isinstance(deezer_id, int) or isinstance(deezer_id, bool) or deezer_id <= 0:
+        raise HTTPException(status_code=400, detail="Esta canción no se puede jugar")
+    return deezer_id, post["user_id"]
+
+
 async def _read_hum(audio: UploadFile) -> bytes:
     content = await audio.read(HUM_MAX_BYTES + 1)
     if len(content) > HUM_MAX_BYTES:
@@ -372,6 +419,7 @@ async def get_song(
     genre_ids: list[int] = Query([], max_length=MAX_GENRES),
     genre_id: int = Query(0),
     new_run: bool = Query(False),
+    post_id: int | None = Query(None),
     user: dict = Depends(get_current_user),
 ):
     """Random song from one of the chosen genres (`genre_ids` can be repeated).
@@ -379,6 +427,7 @@ async def get_song(
     No genres (or only 0) means all genres. `genre_id` is the old single-genre
     parameter, still accepted for older clients. `new_run` starts a new solo run
     (the previous one, if any, is saved); otherwise the song joins the current run.
+    `post_id` plays the song of a post the user can see instead (#58).
     """
     _cleanup_sessions()
     if new_run:
@@ -389,13 +438,18 @@ async def get_song(
             logger.exception("could not save the previous solo run of user_id=%s", user["id"])
             _solo_runs.pop(user["id"], None)
 
-    chosen = [g for g in genre_ids if g] or ([genre_id] if genre_id else [])
-    genre = random.choice(chosen) if chosen else 0
-    tracks = await _fetch_chart_tracks(genre)
-    if not tracks:
-        raise HTTPException(status_code=503, detail="No hay canciones disponibles")
-
-    track = random.choice(tracks)
+    if post_id is not None:
+        deezer_id, _ = await asyncio.to_thread(_post_song, user["id"], post_id)
+        track = await _fetch_track(deezer_id)
+        if track is None:
+            raise HTTPException(status_code=502, detail="No se pudo cargar la canción de la publicación")
+    else:
+        chosen = [g for g in genre_ids if g] or ([genre_id] if genre_id else [])
+        genre = random.choice(chosen) if chosen else 0
+        tracks = await _fetch_chart_tracks(genre)
+        if not tracks:
+            raise HTTPException(status_code=503, detail="No hay canciones disponibles")
+        track = random.choice(tracks)
 
     token = secrets.token_urlsafe(32)
     _sessions[token] = {
@@ -540,7 +594,10 @@ class RoomState:
     THINKING = "THINKING"
     ROUND_END = "ROUND_END"
 
-    def __init__(self, room_id: str, creator_id: int, creator_username: str, invited_ids: set[int]):
+    def __init__(
+        self, room_id: str, creator_id: int, creator_username: str, invited_ids: set[int],
+        first_track_id: int | None = None,
+    ):
         self.room_id = room_id
         self.creator_id = creator_id
         self.creator_username = creator_username
@@ -572,6 +629,9 @@ class RoomState:
         # None in the lobby or once the results were recorded.
         self.game_key: str | None = None
         self.rounds_played: int = 0
+        # Deezer id of a post's song to play as the first round (a challenge, #58).
+        # Used once, by the first song of the first game.
+        self.first_track_id: int | None = first_track_id
 
     # ── Player management ──
 
@@ -756,7 +816,10 @@ class RoomState:
 
     def _state_msg(self, pc: PlayerConnection) -> dict:
         """Full snapshot sent on (re)join, so the client can render the current phase."""
-        msg = {"type": "state", "state": self.state, "players": self._players_data(), "mode": self.mode}
+        msg = {
+            "type": "state", "state": self.state, "players": self._players_data(), "mode": self.mode,
+            "challenge": self.first_track_id is not None,
+        }
         now = time.time()
         if self.state in (self.PLAYING, self.THINKING, self.ROUND_END) and self.current_song:
             msg["previewUrl"] = self.current_song["preview_url"]
@@ -804,12 +867,21 @@ class RoomState:
         await self._load_and_send_song()
 
     async def _load_and_send_song(self):
-        """Load a random song from selected genres and broadcast to all players."""
+        """Load a random song from selected genres (or the challenge's song) and broadcast to all players."""
         genre_id = random.choice(self.selected_genres) if self.selected_genres else 0
-        try:
-            tracks = await _fetch_chart_tracks(genre_id)
-        except HTTPException:
-            tracks = []
+        first = None
+        if self.first_track_id is not None:
+            first_id, self.first_track_id = self.first_track_id, None
+            first = await _fetch_track(first_id)
+            if first is None:
+                logger.warning("room=%s challenge track %s unavailable, playing a random one", self.room_id, first_id)
+        if first is not None:
+            tracks = [first]
+        else:
+            try:
+                tracks = await _fetch_chart_tracks(genre_id)
+            except HTTPException:
+                tracks = []
         # back_to_lobby may have run while waiting for Deezer
         if self.state != self.PLAYING:
             return
@@ -1258,6 +1330,8 @@ def _cleanup_rooms():
 
 class CreateRoomBody(BaseModel):
     invited_ids: list[int]
+    # Challenge (#58): play this song post's song as the first round. Its author must be invited.
+    post_id: int | None = None
 
 
 @router.post("/rooms")
@@ -1266,6 +1340,14 @@ def create_room(body: CreateRoomBody, user: dict = Depends(get_current_user)):
 
     if not body.invited_ids:
         raise HTTPException(status_code=400, detail="Debes invitar al menos un amigo")
+
+    first_track_id = None
+    if body.post_id is not None:
+        first_track_id, author_id = _post_song(user["id"], body.post_id)
+        if author_id == user["id"]:
+            raise HTTPException(status_code=400, detail="No podés retarte con tu propia publicación")
+        if author_id not in body.invited_ids:
+            raise HTTPException(status_code=400, detail="Tenés que invitar al autor de la publicación")
 
     # Validate all invited_ids are accepted friends
     conn = get_connection()
@@ -1293,9 +1375,12 @@ def create_room(body: CreateRoomBody, user: dict = Depends(get_current_user)):
         room_id = secrets.token_urlsafe(6)
 
     invited_set = set(body.invited_ids)
-    new_room = RoomState(room_id, user["id"], user["username"], invited_set)
+    new_room = RoomState(room_id, user["id"], user["username"], invited_set, first_track_id)
     rooms[room_id] = new_room
-    logger.info("room=%s created by user_id=%s, invited=%s", room_id, user["id"], sorted(invited_set))
+    logger.info(
+        "room=%s created by user_id=%s, invited=%s, challenge_post=%s",
+        room_id, user["id"], sorted(invited_set), body.post_id,
+    )
 
     return {"roomId": room_id, "invitedCount": len(invited_set)}
 

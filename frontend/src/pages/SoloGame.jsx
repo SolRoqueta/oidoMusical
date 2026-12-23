@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { stopGameAudio } from "./Game";
 import AnswerInput from "../components/AnswerInput";
 import GameResultPrompt from "../components/GameResultPrompt";
@@ -25,6 +25,9 @@ const PHASES = {
 let _activeAudio = null;
 
 export default function SoloGame() {
+  // ?post=<id>: "Jugar esta canción" from a song post, its song is the first round (#58)
+  const [searchParams, setSearchParams] = useSearchParams();
+  const challengePostId = searchParams.get("post");
   const [phase, setPhase] = useState(PHASES.GENRE_SELECT);
   const [genres, setGenres] = useState(null);
   const [loadingGenres, setLoadingGenres] = useState(true);
@@ -254,10 +257,11 @@ export default function SoloGame() {
   };
 
   // `newRun` starts a new run on the server (the first song after "Jugar")
-  const songUrl = (newRun = false) => {
+  const songUrl = (newRun = false, postId = null) => {
     const params = new URLSearchParams();
     selectedGenres.forEach((id) => params.append("genre_ids", id));
     if (newRun) params.append("new_run", "true");
+    if (postId) params.append("post_id", postId);
     const qs = params.toString();
     return `${API_URL}/game/song${qs ? `?${qs}` : ""}`;
   };
@@ -267,11 +271,16 @@ export default function SoloGame() {
     setError(null);
     try {
       const token = getToken();
-      const url = songUrl(!runActiveRef.current);
+      const url = songUrl(!runActiveRef.current, challengePostId);
       const res = await fetch(url, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
-      if (!res.ok) throw new Error("No hay canciones disponibles");
+      // The post's song is only for the first round (and isn't retried if it failed)
+      if (challengePostId) setSearchParams({}, { replace: true });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(challengePostId && typeof errData.detail === "string" ? errData.detail : "No hay canciones disponibles");
+      }
       const data = await res.json();
       runActiveRef.current = true;
       setRunActive(true);
@@ -482,6 +491,10 @@ export default function SoloGame() {
             <p className="subtitle">Escucha y adivina la cancion</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
+
+            {challengePostId && (
+              <p className="game-challenge-notice">🎵 La primera canción es la de la publicación. Después siguen las de los géneros que elijas.</p>
+            )}
 
             {runActive && (
               <button className="btn game-btn-rindo" onClick={handleFinish} disabled={finishing}>
