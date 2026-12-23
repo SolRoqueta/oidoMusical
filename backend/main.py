@@ -1,17 +1,27 @@
 import os
-import json
+import re
 import time
+import uuid
 import hashlib
 import hmac
 import base64
-import tempfile
-from pathlib import Path
+import logging
 from urllib.parse import quote_plus
 
-import httpx
-from fastapi import FastAPI, UploadFile, File, HTTPException, Depends
-from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
+
+# Load .env once, before importing modules that read env vars at import time.
+# Real environment variables (e.g. Render) take precedence over .env.
+load_dotenv()
+
+import httpx  # noqa: E402  (imports after load_dotenv/setup_logging on purpose)
+from fastapi import FastAPI, UploadFile, File, HTTPException, Depends, Request
+from fastapi.middleware.cors import CORSMiddleware
+
+from logging_config import setup_logging, request_id_var
+
+setup_logging()
+logger = logging.getLogger("oido.main")
 
 from database import init_db, get_connection
 from auth import router as auth_router, get_current_user
@@ -19,8 +29,6 @@ from history import router as history_router
 from admin import router as admin_router
 from game import router as game_router
 from social import router as social_router
-
-load_dotenv(override=True)
 
 app = FastAPI(title="OidoMusical API")
 
@@ -33,7 +41,32 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Request-ID"],
 )
+
+_REQUEST_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+@app.middleware("http")
+async def request_context(request: Request, call_next):
+    request_id = request.headers.get("X-Request-ID", "")
+    if not _REQUEST_ID_RE.fullmatch(request_id):
+        request_id = uuid.uuid4().hex[:12]
+    token = request_id_var.set(request_id)
+    start = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        duration_ms = (time.perf_counter() - start) * 1000
+        logger.exception("%s %s -> 500 (%.0f ms)", request.method, request.url.path, duration_ms)
+        raise
+    else:
+        duration_ms = (time.perf_counter() - start) * 1000
+        logger.info("%s %s -> %s (%.0f ms)", request.method, request.url.path, response.status_code, duration_ms)
+        response.headers["X-Request-ID"] = request_id
+        return response
+    finally:
+        request_id_var.reset(token)
+
 
 app.include_router(auth_router)
 app.include_router(history_router)
@@ -70,6 +103,10 @@ def health():
 
 @app.post("/recognize")
 async def recognize_audio(audio: UploadFile = File(...), user: dict = Depends(get_current_user)):
+    if not ACR_ACCESS_KEY or not ACR_ACCESS_SECRET:
+        logger.error("ACR_ACCESS_KEY / ACR_ACCESS_SECRET are not configured")
+        raise HTTPException(status_code=503, detail="El reconocimiento de canciones no está configurado en el servidor")
+
     content = await audio.read()
     if len(content) == 0:
         raise HTTPException(status_code=400, detail="El archivo de audio está vacío")
@@ -99,10 +136,12 @@ async def recognize_audio(audio: UploadFile = File(...), user: dict = Depends(ge
             )
         result = response.json()
     except Exception as e:
+        logger.exception("ACRCloud request failed")
         raise HTTPException(status_code=500, detail=f"Error al contactar ACRCloud: {str(e)}")
 
     status = result.get("status", {})
     if status.get("code") != 0:
+        logger.info("ACRCloud returned no match: code=%s msg=%s", status.get("code"), status.get("msg"))
         return {
             "found": False,
             "message": status.get("msg", "No se pudo identificar la canción"),
@@ -145,6 +184,7 @@ async def recognize_audio(audio: UploadFile = File(...), user: dict = Depends(ge
         })
 
     # Log all results to search_log
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -156,9 +196,11 @@ async def recognize_audio(audio: UploadFile = File(...), user: dict = Depends(ge
             )
         conn.commit()
         cursor.close()
-        conn.close()
     except Exception:
-        pass
+        logger.exception("search_log insert failed for user_id=%s", user["id"])
+    finally:
+        if conn is not None:
+            conn.close()
 
     return {
         "found": True,

@@ -1,5 +1,7 @@
 import os
-from mysql.connector import pooling
+import logging
+
+from mysql.connector import pooling, errors as mysql_errors
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -22,6 +24,11 @@ if os.getenv("DB_SSL", "").lower() in ("true", "1", "yes"):
     db_config["ssl_verify_cert"] = True
     db_config["ssl_verify_identity"] = True
 
+logger = logging.getLogger("oido.database")
+
+# MySQL error 1060: "Duplicate column name" (the migration already ran).
+ER_DUP_FIELDNAME = 1060
+
 pool = pooling.MySQLConnectionPool(**db_config)
 
 
@@ -29,86 +36,105 @@ def get_connection():
     return pool.get_connection()
 
 
+def _add_column(conn, cursor, table: str, column: str, definition: str) -> bool:
+    """ALTER TABLE ... ADD COLUMN unless the column already exists. Returns True if it was added."""
+    try:
+        # TiDB rejects some ADD COLUMN definitions (e.g. UNIQUE) before checking for 1060,
+        # so look the column up first.
+        cursor.execute(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS"
+            " WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = %s",
+            (table, column),
+        )
+        if cursor.fetchone()[0]:
+            return False
+        cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        conn.commit()
+        logger.info("Migration: added column %s.%s", table, column)
+        return True
+    except mysql_errors.Error as e:
+        if e.errno == ER_DUP_FIELDNAME:
+            return False
+        logger.exception("Migration failed: add column %s.%s", table, column)
+        raise
+
+
 def init_db():
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            username VARCHAR(50) UNIQUE NOT NULL,
-            email VARCHAR(100) UNIQUE NOT NULL,
-            password_hash VARCHAR(255) DEFAULT NULL,
-            google_id VARCHAR(255) UNIQUE,
-            role VARCHAR(20) NOT NULL DEFAULT 'user',
-            avatar VARCHAR(20) NOT NULL DEFAULT 'default',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    """)
-    # Add columns / migrate if table already exists
-    for col, definition in [
-        ("role", "VARCHAR(20) NOT NULL DEFAULT 'user'"),
-        ("avatar", "VARCHAR(20) NOT NULL DEFAULT 'default'"),
-        ("google_id", "VARCHAR(255) UNIQUE"),
-    ]:
-        try:
-            cursor.execute(f"ALTER TABLE users ADD COLUMN {col} {definition}")
+    try:
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                username VARCHAR(50) UNIQUE NOT NULL,
+                email VARCHAR(100) UNIQUE NOT NULL,
+                password_hash VARCHAR(255) DEFAULT NULL,
+                google_id VARCHAR(255) UNIQUE,
+                role VARCHAR(20) NOT NULL DEFAULT 'user',
+                avatar VARCHAR(20) NOT NULL DEFAULT 'default',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        # Add columns / migrate if table already exists
+        for col, definition in [
+            ("role", "VARCHAR(20) NOT NULL DEFAULT 'user'"),
+            ("avatar", "VARCHAR(20) NOT NULL DEFAULT 'default'"),
+        ]:
+            _add_column(conn, cursor, "users", col, definition)
+        if _add_column(conn, cursor, "users", "google_id", "VARCHAR(255)"):
+            cursor.execute("CREATE UNIQUE INDEX google_id ON users (google_id)")
             conn.commit()
-        except Exception:
-            pass
-    # Make password_hash nullable for existing tables
-    try:
-        cursor.execute("ALTER TABLE users MODIFY COLUMN password_hash VARCHAR(255) DEFAULT NULL")
+        # Make password_hash nullable for existing tables
+        try:
+            cursor.execute("ALTER TABLE users MODIFY COLUMN password_hash VARCHAR(255) DEFAULT NULL")
+            conn.commit()
+        except mysql_errors.Error:
+            logger.warning("Migration: could not make users.password_hash nullable", exc_info=True)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS search_history (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                title VARCHAR(255) NOT NULL,
+                artist VARCHAR(255) NOT NULL,
+                album VARCHAR(255) DEFAULT '',
+                spotify_url VARCHAR(500) DEFAULT '',
+                youtube_url VARCHAR(500) DEFAULT '',
+                hidden TINYINT(1) NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                UNIQUE KEY unique_user_song (user_id, title, artist)
+            )
+        """)
+        # Add hidden column if table already exists without it
+        _add_column(conn, cursor, "search_history", "hidden", "TINYINT(1) NOT NULL DEFAULT 0")
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS search_log (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                title VARCHAR(255) NOT NULL,
+                artist VARCHAR(255) NOT NULL,
+                album VARCHAR(255) DEFAULT '',
+                spotify_url VARCHAR(500) DEFAULT '',
+                youtube_url VARCHAR(500) DEFAULT '',
+                score FLOAT DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS friendships (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                sender_id INT NOT NULL,
+                receiver_id INT NOT NULL,
+                status ENUM('pending', 'accepted') NOT NULL DEFAULT 'pending',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
+                FOREIGN KEY (receiver_id) REFERENCES users(id) ON DELETE CASCADE,
+                UNIQUE KEY unique_friendship (sender_id, receiver_id)
+            )
+        """)
         conn.commit()
-    except Exception:
-        pass
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS search_history (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            user_id INT NOT NULL,
-            title VARCHAR(255) NOT NULL,
-            artist VARCHAR(255) NOT NULL,
-            album VARCHAR(255) DEFAULT '',
-            spotify_url VARCHAR(500) DEFAULT '',
-            youtube_url VARCHAR(500) DEFAULT '',
-            hidden TINYINT(1) NOT NULL DEFAULT 0,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-            UNIQUE KEY unique_user_song (user_id, title, artist)
-        )
-    """)
-    # Add hidden column if table already exists without it
-    try:
-        cursor.execute("ALTER TABLE search_history ADD COLUMN hidden TINYINT(1) NOT NULL DEFAULT 0")
-        conn.commit()
-    except Exception:
-        pass
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS search_log (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            user_id INT NOT NULL,
-            title VARCHAR(255) NOT NULL,
-            artist VARCHAR(255) NOT NULL,
-            album VARCHAR(255) DEFAULT '',
-            spotify_url VARCHAR(500) DEFAULT '',
-            youtube_url VARCHAR(500) DEFAULT '',
-            score FLOAT DEFAULT 0,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-        )
-    """)
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS friendships (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            sender_id INT NOT NULL,
-            receiver_id INT NOT NULL,
-            status ENUM('pending', 'accepted') NOT NULL DEFAULT 'pending',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
-            FOREIGN KEY (receiver_id) REFERENCES users(id) ON DELETE CASCADE,
-            UNIQUE KEY unique_friendship (sender_id, receiver_id)
-        )
-    """)
-    conn.commit()
-    cursor.close()
-    conn.close()
+        cursor.close()
+    finally:
+        conn.close()
