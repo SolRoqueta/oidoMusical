@@ -58,7 +58,11 @@ export default function PostCard({ post, onDeleted }) {
       </header>
       {post.type === "song" && <SongBody song={post.payload} />}
       {post.comment && <p className="post-comment">{post.comment}</p>}
-      <PostReactions postId={post.id} initial={post.reactions} />
+      <PostReactions
+        key={JSON.stringify(post.reactions)}
+        postId={post.id}
+        initial={post.reactions}
+      />
       {error && <p className="status error">{error}</p>}
     </article>
   );
