@@ -164,6 +164,23 @@ def attach_reactions(cursor, posts: list[dict], viewer_id: int) -> list[dict]:
     return posts
 
 
+def attach_comment_counts(cursor, posts: list[dict]) -> list[dict]:
+    """Add "commentCount" to serialized posts (comments are loaded on demand)."""
+    for post in posts:
+        post["commentCount"] = 0
+    if not posts:
+        return posts
+    by_id = {post["id"]: post for post in posts}
+    placeholders = ",".join(["%s"] * len(by_id))
+    cursor.execute(
+        f"SELECT post_id, COUNT(*) AS n FROM post_comments WHERE post_id IN ({placeholders}) GROUP BY post_id",
+        list(by_id),
+    )
+    for row in cursor.fetchall():
+        by_id[row["post_id"]]["commentCount"] = row["n"]
+    return posts
+
+
 def can_view_post(cursor, viewer_id: int, post_id: int) -> dict | None:
     """The post row when the viewer is its author or an accepted friend of the author.
 
@@ -206,7 +223,9 @@ async def create_post(body: CreatePostBody, user: dict = Depends(get_current_use
             "SELECT p.*, u.username, u.avatar FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = %s",
             (cursor.lastrowid,),
         )
-        return attach_reactions(cursor, [serialize_post(cursor.fetchone(), user["id"])], user["id"])[0]
+        post = attach_reactions(cursor, [serialize_post(cursor.fetchone(), user["id"])], user["id"])[0]
+        post["commentCount"] = 0
+        return post
     finally:
         cursor.close()
         conn.close()
@@ -265,6 +284,7 @@ def get_feed(
             last = rows[-1]
             next_cursor = f"{last['created_at'].isoformat()}_{last['id']}"
         posts = attach_reactions(cursor, [serialize_post(r, user["id"]) for r in rows], user["id"])
+        attach_comment_counts(cursor, posts)
         return {"posts": posts, "nextCursor": next_cursor}
     finally:
         cursor.close()
