@@ -1266,6 +1266,111 @@ h1 {
   border-color: #d47a8a;
 }
 
+/* === Share profile (invite link) === */
+.profile-share {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+  text-align: center;
+}
+
+.btn-profile-share {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.7rem 2rem;
+  font-size: 1rem;
+  border: 1px solid #c4a0e8;
+  border-radius: 50px;
+  background: transparent;
+  color: #9b6fcf;
+  cursor: pointer;
+  font-weight: 600;
+  font-family: inherit;
+  transition: background 0.2s, color 0.2s;
+}
+
+.btn-profile-share:hover:not(:disabled) {
+  background: linear-gradient(135deg, #c4a0e8, #e8a0c4);
+  color: #fff;
+}
+
+.btn-profile-share:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+[data-theme="dark"] .btn-profile-share {
+  color: #d4b8f0;
+}
+
+.profile-share-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.profile-share-manual {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  text-align: left;
+}
+
+.auth-invite-hint {
+  margin: 0 0 1rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #9b6fcf;
+}
+
+[data-theme="dark"] .auth-invite-hint {
+  color: #d4b8f0;
+}
+
+/* === Invite page === */
+.invite-card {
+  text-align: center;
+}
+
+.invite-card .user-detail-back {
+  display: flex;
+  width: fit-content;
+}
+
+.invite-kicker {
+  margin: 1rem 0 0;
+  font-size: 0.95rem;
+  color: var(--text-secondary);
+}
+
+.invite-icon {
+  font-size: 3rem;
+  margin: 1.5rem 0 0.5rem;
+}
+
+.invite-message {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+}
+
+.invite-card .auth-error {
+  margin: 1rem 0;
+}
+
+.invite-action {
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.invite-action .btn-friend-add-lg {
+  text-decoration: none;
+}
+
 /* === Game Page === */
 .game-page {
   display: flex;
