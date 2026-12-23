@@ -1,5 +1,6 @@
 import os
 import logging
+import secrets
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -8,6 +9,7 @@ from pydantic import BaseModel
 from dotenv import load_dotenv
 from google.oauth2 import id_token
 from google.auth.transport import requests as google_requests
+from mysql.connector import errors as mysql_errors
 
 from database import get_connection
 
@@ -34,6 +36,14 @@ JWT_EXPIRATION_HOURS = 24
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+# users.username is VARCHAR(50) UNIQUE.
+USERNAME_MAX_LENGTH = 50
+# Leave room for a "-N" suffix when the name is already taken.
+USERNAME_BASE_MAX_LENGTH = 46
+USERNAME_MAX_ATTEMPTS = 1000
+
+USER_COLUMNS = "id, username, email, role, avatar, google_id"
 
 
 class GoogleAuthBody(BaseModel):
@@ -75,6 +85,76 @@ def require_admin(user: dict = Depends(get_current_user)) -> dict:
     return user
 
 
+def _username_taken(cursor, username: str) -> bool:
+    cursor.execute("SELECT id FROM users WHERE username = %s", (username,))
+    return cursor.fetchone() is not None
+
+
+def _unique_username(cursor, base: str, fallback: str = "") -> str:
+    """Return a free username derived from `base`, at most USERNAME_MAX_LENGTH chars.
+
+    Empty names fall back to `fallback` (the local part of the email). If the name
+    is taken, tries "base-2", "base-3", ... trimming the base so the suffix fits.
+    """
+    base = " ".join((base or "").split())
+    if not base:
+        base = (fallback or "").strip() or "usuario"
+    base = base[:USERNAME_BASE_MAX_LENGTH].rstrip()
+
+    if not _username_taken(cursor, base):
+        return base
+
+    for n in range(2, USERNAME_MAX_ATTEMPTS + 1):
+        suffix = f"-{n}"
+        candidate = base[: USERNAME_MAX_LENGTH - len(suffix)].rstrip() + suffix
+        if not _username_taken(cursor, candidate):
+            return candidate
+
+    # Extremely unlikely: fall back to a random suffix.
+    suffix = f"-{secrets.token_hex(3)}"
+    return base[: USERNAME_MAX_LENGTH - len(suffix)].rstrip() + suffix
+
+
+def _find_user(cursor, google_id: str, email: str) -> tuple[dict | None, bool]:
+    """Find a user by google_id, then by email. Returns (user, found_by_google_id)."""
+    cursor.execute(f"SELECT {USER_COLUMNS} FROM users WHERE google_id = %s", (google_id,))
+    user = cursor.fetchone()
+    if user:
+        return user, True
+    cursor.execute(f"SELECT {USER_COLUMNS} FROM users WHERE email = %s", (email,))
+    return cursor.fetchone(), False
+
+
+def _link_google_account(conn, cursor, user: dict, google_id: str) -> None:
+    cursor.execute("UPDATE users SET google_id = %s WHERE id = %s", (google_id, user["id"]))
+    conn.commit()
+    user["google_id"] = google_id
+    logger.info("Linked Google account to existing user_id=%s", user["id"])
+
+
+def _register_google_user(conn, cursor, name: str, email: str, google_id: str) -> dict:
+    fallback = email.split("@")[0]
+    username = _unique_username(cursor, name, fallback)
+    cursor.execute(
+        "INSERT INTO users (username, email, google_id) VALUES (%s, %s, %s)",
+        (username, email, google_id),
+    )
+    conn.commit()
+    user = {
+        "id": cursor.lastrowid,
+        "username": username,
+        "email": email,
+        "role": "user",
+        "avatar": "default",
+        "google_id": google_id,
+    }
+    logger.info("Registered new user_id=%s via Google", user["id"])
+    if username != " ".join((name or "").split()):
+        # Don't log the original Google name: only the public username we assigned.
+        logger.info("Adjusted username for user_id=%s to %r (Google name taken, empty or too long)", user["id"], username)
+    return user
+
+
 @router.post("/google")
 def google_auth(body: GoogleAuthBody):
     if not GOOGLE_CLIENT_ID:
@@ -107,46 +187,26 @@ def google_auth(body: GoogleAuthBody):
 
     cursor = conn.cursor(dictionary=True)
     try:
-        # Try to find user by google_id
-        cursor.execute(
-            "SELECT id, username, email, role, avatar, google_id FROM users WHERE google_id = %s",
-            (google_id,),
-        )
-        user = cursor.fetchone()
+        user, by_google_id = _find_user(cursor, google_id, email)
 
-        if not user:
-            # Try to find by email (link existing account or admin placeholder)
-            cursor.execute(
-                "SELECT id, username, email, role, avatar, google_id FROM users WHERE email = %s",
-                (email,),
-            )
-            user = cursor.fetchone()
-
-            if user:
-                # Link Google account to existing user
-                cursor.execute(
-                    "UPDATE users SET google_id = %s WHERE id = %s",
-                    (google_id, user["id"]),
-                )
-                conn.commit()
-                user["google_id"] = google_id
-                logger.info("Linked Google account to existing user_id=%s", user["id"])
-            else:
-                # Auto-register new user
-                cursor.execute(
-                    "INSERT INTO users (username, email, google_id) VALUES (%s, %s, %s)",
-                    (name, email, google_id),
-                )
-                conn.commit()
-                user = {
-                    "id": cursor.lastrowid,
-                    "username": name,
-                    "email": email,
-                    "role": "user",
-                    "avatar": "default",
-                    "google_id": google_id,
-                }
-                logger.info("Registered new user_id=%s via Google", user["id"])
+        if user and not by_google_id:
+            # Link Google account to an existing user with the same email
+            _link_google_account(conn, cursor, user, google_id)
+        elif not user:
+            try:
+                user = _register_google_user(conn, cursor, name, email, google_id)
+            except mysql_errors.IntegrityError:
+                # Another request may have inserted the same user (same email or
+                # google_id) or taken the same username at the same time.
+                conn.rollback()
+                user, by_google_id = _find_user(cursor, google_id, email)
+                if user:
+                    logger.info("Concurrent Google login: reusing user_id=%s", user["id"])
+                    if not by_google_id:
+                        _link_google_account(conn, cursor, user, google_id)
+                else:
+                    logger.info("Username collision while registering Google user, retrying once")
+                    user = _register_google_user(conn, cursor, name, email, google_id)
 
         token = create_token(user["id"], user["username"], user["role"])
         return {
