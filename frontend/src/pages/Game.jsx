@@ -3,6 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { closeRoom } from "../utils/gameRooms";
 import AnswerInput from "../components/AnswerInput";
+import GameResultPrompt from "../components/GameResultPrompt";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const WS_BASE = API_URL.replace(/^http/, "ws");
@@ -25,6 +26,7 @@ const PHASES = {
   THINKING: "THINKING",
   WATCHING: "WATCHING",
   ROUND_END: "ROUND_END",
+  LEFT: "LEFT", // I left the room with "Salir de la sala"
   ERROR: "ERROR",
 };
 
@@ -128,6 +130,7 @@ export default function Game() {
   const [revealPlaying, setRevealPlaying] = useState(false); // round-end song playing
   const [mode, setMode] = useState("online");             // "in_person" | "online", picked by the creator
   const [toasts, setToasts] = useState([]);                // [{ id, text, good }] player join/leave notices
+  const [gameResult, setGameResult] = useState(null);      // my result when the game ended (game_result)
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
@@ -135,6 +138,7 @@ export default function Game() {
   const thinkIntervalRef = useRef(null);
   const reconnectTimeoutRef = useRef(null);
   const fatalRef = useRef(false); // set when the server rejected us for good: stop reconnecting
+  const leftRef = useRef(false);  // I pressed "Salir de la sala": ignore the room closing after it
   const toastIdRef = useRef(0);
   const toastTimersRef = useRef(new Set());
   const userRef = useRef(user);
@@ -442,6 +446,7 @@ export default function Game() {
             break;
 
           case "game_start":
+            setGameResult(null);
             setPhase(PHASES.PLAYING);
             setSongInfo(null);
             setProgress(0);
@@ -549,15 +554,22 @@ export default function Game() {
             setRoundNotice(null);
             break;
 
+          case "game_result":
+            // The game ended for me (back to the lobby, room closed or I left): offer to publish it
+            setGameResult(data.result);
+            break;
+
           case "room_closed":
             fatalRef.current = true;
             clearAllTimers();
             stopAudio();
+            if (leftRef.current) break;
             setError(data.message || "La sala fue cerrada");
             setPhase(PHASES.ERROR);
             break;
 
           case "error":
+            if (leftRef.current) break;
             setError(data.message);
             setAnswerBusy(false);
             if (data.fatal) {
@@ -723,6 +735,24 @@ export default function Game() {
     wsSend({ type: "back_to_lobby" });
   };
 
+  // Leave mid-game but stay on this screen, so the server's game_result (sent
+  // before it closes the socket) can be offered for publishing. If I'm the
+  // creator the room closes for everyone.
+  const handleLeave = () => {
+    leftRef.current = true;
+    fatalRef.current = true; // the server closes the socket: don't reconnect
+    clearAllTimers();
+    stopAudio();
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsSend({ type: "leave" });
+    } else if (isAdmin) {
+      // Mid-reconnect: close the room through the API so the others aren't left waiting
+      closeRoom(roomId).catch(() => {});
+    }
+    setError(null);
+    setPhase(PHASES.LEFT);
+  };
+
   // ── Render ──
 
   const creatorName = players.find((p) => p.isCreator)?.username || "el creador";
@@ -751,6 +781,8 @@ export default function Game() {
             <p className="subtitle">Sala de {players.find((p) => p.isCreator)?.username || "..."}</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
+
+            {gameResult && <GameResultPrompt key={gameResult.resultId} result={gameResult} />}
 
             {/* Rules, visible to everyone until the game starts */}
             <div className="game-rules">
@@ -878,6 +910,9 @@ export default function Game() {
             ) : (
               <p className="game-hint">Ya usaste tu PARAR en esta ronda</p>
             )}
+            <button type="button" className="game-leave-btn" onClick={handleLeave}>
+              {isAdmin ? "Cerrar la sala" : "Salir de la sala"}
+            </button>
           </>
         )}
 
@@ -1011,6 +1046,20 @@ export default function Game() {
             {!isAdmin && (
               <p className="game-waiting-text">Esperando al creador...</p>
             )}
+            <button type="button" className="game-leave-btn" onClick={handleLeave}>
+              {isAdmin ? "Cerrar la sala" : "Salir de la sala"}
+            </button>
+          </>
+        )}
+
+        {/* LEFT: I left the room */}
+        {phase === PHASES.LEFT && (
+          <>
+            <h1>Saliste de la sala</h1>
+            {gameResult && <GameResultPrompt key={gameResult.resultId} result={gameResult} />}
+            <div className="game-round-end-buttons">
+              <Link to="/game" className="btn btn-record" style={{ textDecoration: "none", textAlign: "center" }}>Volver a salas</Link>
+            </div>
           </>
         )}
 
@@ -1018,6 +1067,7 @@ export default function Game() {
         {phase === PHASES.ERROR && (
           <>
             <p className="status error">{error}</p>
+            {gameResult && <GameResultPrompt key={gameResult.resultId} result={gameResult} />}
             <div className="game-round-end-buttons">
               <button className="btn btn-record" onClick={() => window.location.reload()}>Reintentar</button>
               <Link to="/game" className="btn game-btn-rindo" style={{ textDecoration: "none", textAlign: "center" }}>Volver a salas</Link>

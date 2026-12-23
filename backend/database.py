@@ -222,6 +222,29 @@ def init_db():
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             )
         """)
+        # How each player did in a finished game, recorded by the server (see game.py), so
+        # a "game" post (#54) can't show a made-up result. One row per player per game:
+        # solo (score = songs guessed, best_streak) or a room (score = points, place among
+        # `players`). `game_key` groups the rows of one room game. `posted` marks a row that
+        # was already published, so each result is posted at most once.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS game_results (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                mode VARCHAR(10) NOT NULL,
+                game_key VARCHAR(32) DEFAULT NULL,
+                score INT NOT NULL DEFAULT 0,
+                rounds INT NOT NULL DEFAULT 0,
+                place INT DEFAULT NULL,
+                players INT NOT NULL DEFAULT 1,
+                best_streak INT DEFAULT NULL,
+                posted TINYINT(1) NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                INDEX idx_game_results_user_created (user_id, created_at),
+                INDEX idx_game_results_game (game_key)
+            )
+        """)
         conn.commit()
         cursor.close()
     finally:

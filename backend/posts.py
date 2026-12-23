@@ -1,9 +1,11 @@
-"""Posts that friends see in their feed: songs the user hummed (and, later, game results).
+"""Posts that friends see in their feed: songs the user hummed and game results.
 
-A post has a type and a JSON payload. Only "song" exists for now; "game" (#54) adds
-its own validator to POST_TYPES. The song payload is copied from the user's own
-search_log row, never from the request, so a post can only show a song that
-ACRCloud recognized for that user (and its links can't point anywhere else).
+A post has a type and a JSON payload, built server-side by the type's builder in
+POST_TYPES, never taken from the request:
+- "song": copied from the user's own search_log row, so a post can only show a song
+  that ACRCloud recognized for that user (and its links can't point anywhere else).
+- "game" (#54): copied from the user's own game_results row, which the game server
+  recorded when the game ended, so nobody can post a made-up score.
 
 Visibility: the author and their accepted friends. can_view_post() is the single
 place that rule lives, for the feed and for anything attached to a post.
@@ -20,6 +22,7 @@ from pydantic import BaseModel
 from auth import get_current_user
 from database import get_connection
 from moderation import ensure_clean
+import game_results
 
 router = APIRouter(prefix="/posts", tags=["posts"])
 logger = logging.getLogger("oido.posts")
@@ -27,8 +30,9 @@ logger = logging.getLogger("oido.posts")
 COMMENT_MAX_LENGTH = 280
 FEED_DEFAULT_LIMIT = 20
 FEED_MAX_LIMIT = 50
-# A song can be posted while its recognition is recent.
+# A song can be posted while its recognition is recent; a game result, while the game is.
 SONG_POST_WINDOW_HOURS = 24
+GAME_POST_WINDOW_HOURS = 24
 DEEZER_SEARCH_URL = "https://api.deezer.com/search/track"
 DEEZER_TIMEOUT = 5
 
@@ -41,6 +45,7 @@ class SongRef(BaseModel):
 class CreatePostBody(BaseModel):
     type: str
     song: SongRef | None = None
+    resultId: int | None = None
     comment: str | None = None
 
 
@@ -127,9 +132,26 @@ async def _song_payload(cursor, user_id: int, song: SongRef | None) -> dict:
     return payload
 
 
+async def _game_payload(cursor, user_id: int, result_id: int | None) -> dict:
+    """The user's own recent game result, marked as posted (in the same transaction as
+    the post, so two requests can't publish it twice)."""
+    if result_id is None:
+        raise HTTPException(status_code=400, detail="Falta el resultado de la partida")
+    cursor.execute(
+        "UPDATE game_results SET posted = 1 WHERE id = %s AND user_id = %s AND posted = 0"
+        " AND created_at >= NOW() - INTERVAL %s HOUR",
+        (result_id, user_id, GAME_POST_WINDOW_HOURS),
+    )
+    if cursor.rowcount != 1:
+        raise HTTPException(status_code=400, detail="Ese resultado no se puede publicar (ya lo publicaste o es viejo)")
+    cursor.execute("SELECT * FROM game_results WHERE id = %s", (result_id,))
+    return game_results.result_info(cursor.fetchone())
+
+
 # type -> async builder(cursor, user_id, body) returning the payload to store.
 POST_TYPES = {
     "song": lambda cursor, user_id, body: _song_payload(cursor, user_id, body.song),
+    "game": lambda cursor, user_id, body: _game_payload(cursor, user_id, body.resultId),
 }
 
 

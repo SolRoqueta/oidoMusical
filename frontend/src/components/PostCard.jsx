@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { getAvatarEmoji } from "../pages/Profile";
-import { deletePost, formatPostDate, reportPost } from "../utils/posts";
+import { deletePost, describeGameResult, formatPostDate, gameModeText, reportPost } from "../utils/posts";
 import SongLinks from "./SongLinks";
 import PostReactions from "./PostReactions";
 import PostComments from "./PostComments";
@@ -22,6 +22,26 @@ function SongBody({ song }) {
       <SongLinks spotifyUrl={song.spotifyUrl} youtubeUrl={song.youtubeUrl} />
     </div>
   );
+}
+
+// A game result: solo (songs guessed, best streak) or a room game (place, points).
+function GameBody({ result }) {
+  const { headline, detail } = describeGameResult(result);
+  return (
+    <div className="post-song post-game">
+      <span className="post-cover post-cover-empty" aria-hidden="true">{result.mode === "solo" ? "🎧" : "🎤"}</span>
+      <div className="post-song-info">
+        <span className="song-title">{headline}</span>
+        {detail && <span className="song-artist">{detail}</span>}
+      </div>
+    </div>
+  );
+}
+
+function actionText(post) {
+  if (post.type === "song") return "tarareó";
+  if (post.type === "game") return gameModeText(post.payload.mode);
+  return "publicó";
 }
 
 export default function PostCard({ post, onDeleted }) {
@@ -49,7 +69,7 @@ export default function PostCard({ post, onDeleted }) {
           <span className="post-username">{post.author.username}</span>
         </Link>
         <span className="post-action">
-          {post.type === "song" ? "tarareó" : "publicó"}
+          {actionText(post)}
         </span>
         <time className="post-date" dateTime={post.createdAt}>{formatPostDate(post.createdAt)}</time>
         {post.isOwn && (
@@ -59,6 +79,7 @@ export default function PostCard({ post, onDeleted }) {
         )}
       </header>
       {post.type === "song" && <SongBody song={post.payload} />}
+      {post.type === "game" && <GameBody result={post.payload} />}
       {post.comment && <p className="post-comment">{post.comment}</p>}
       <div className="post-footer">
         <PostReactions
