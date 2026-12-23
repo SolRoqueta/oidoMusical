@@ -138,6 +138,9 @@ export default function SoloGame() {
 
     audio.addEventListener("error", () => {
       clearAllTimers();
+      // Drop the failed audio so "Seguir escuchando" loads the preview again
+      if (audioRef.current === audio) audioRef.current = null;
+      if (_activeAudio === audio) _activeAudio = null;
     }, { once: true });
 
     audio.load();
