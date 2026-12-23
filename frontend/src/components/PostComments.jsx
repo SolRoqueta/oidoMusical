@@ -19,7 +19,7 @@ export default function PostComments({ postId, initialCount }) {
       try {
         const data = await getComments(postId);
         setComments(data);
-        setCount(data.length);
+        setError(null);
       } catch (err) {
         setError(err.message);
       }
@@ -33,7 +33,7 @@ export default function PostComments({ postId, initialCount }) {
     setError(null);
     try {
       const comment = await addComment(postId, text.trim());
-      setComments((prev) => [...(prev || []), comment]);
+      setComments((prev) => [...prev, comment]);
       setCount((c) => c + 1);
       setText("");
     } catch (err) {
@@ -84,20 +84,22 @@ export default function PostComments({ postId, initialCount }) {
               ))}
             </ul>
           )}
-          <form className="post-comment-form" onSubmit={handleSubmit}>
-            <input
-              className="post-comment-input"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              maxLength={COMMENT_MAX_LENGTH}
-              placeholder="Escribí un comentario..."
-              disabled={sending}
-              aria-label="Comentario"
-            />
-            <button className="btn-save" type="submit" disabled={sending || !text.trim()}>
-              {sending ? "..." : "Enviar"}
-            </button>
-          </form>
+          {comments !== null && (
+            <form className="post-comment-form" onSubmit={handleSubmit}>
+              <input
+                className="post-comment-input"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                maxLength={COMMENT_MAX_LENGTH}
+                placeholder="Escribí un comentario..."
+                disabled={sending}
+                aria-label="Comentario"
+              />
+              <button className="btn-save" type="submit" disabled={sending || !text.trim()}>
+                {sending ? "..." : "Enviar"}
+              </button>
+            </form>
+          )}
         </>
       )}
       {error && <p className="status error">{error}</p>}
