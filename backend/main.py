@@ -85,6 +85,7 @@ app.include_router(social_router)
 ACR_ACCESS_KEY = os.getenv("ACR_ACCESS_KEY", "")
 ACR_ACCESS_SECRET = os.getenv("ACR_ACCESS_SECRET", "")
 ACR_HOST = os.getenv("ACR_HOST", "identify-us-west-2.acrcloud.com")
+MAX_AUDIO_BYTES = 5 * 1024 * 1024  # 5 MB
 
 
 def build_signature(method, uri, access_key, data_type, signature_version, timestamp, access_secret):
@@ -110,9 +111,15 @@ async def recognize_audio(audio: UploadFile = File(...), user: dict = Depends(ge
         logger.error("ACR_ACCESS_KEY / ACR_ACCESS_SECRET are not configured")
         raise HTTPException(status_code=503, detail="El reconocimiento de canciones no está configurado en el servidor")
 
-    content = await audio.read()
+    # Read at most one byte past the limit so an oversized upload is not loaded entirely.
+    content = await audio.read(MAX_AUDIO_BYTES + 1)
+    if len(content) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="El archivo de audio es demasiado grande (máximo 5 MB)")
     if len(content) == 0:
         raise HTTPException(status_code=400, detail="El archivo de audio está vacío")
+
+    content_type = audio.content_type or "application/octet-stream"
+    logger.debug("Audio received: %d bytes, content_type=%s, filename=%s", len(content), content_type, audio.filename)
 
     timestamp = str(int(time.time()))
     signature = build_signature(
@@ -128,7 +135,7 @@ async def recognize_audio(audio: UploadFile = File(...), user: dict = Depends(ge
         "timestamp": timestamp,
     }
 
-    files = {"sample": ("audio.webm", content, "audio/webm")}
+    files = {"sample": (audio.filename or "audio", content, content_type)}
 
     try:
         async with httpx.AsyncClient(timeout=15) as client:

@@ -1,8 +1,23 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { addToHistory } from "../utils/history";
 import WaveformPlayer from "./WaveformPlayer";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+
+// Ordered by preference. Safari (iOS/macOS) records audio/mp4 and may not support WebM.
+const PREFERRED_MIME_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac"];
+
+function pickMimeType() {
+  if (typeof MediaRecorder.isTypeSupported !== "function") return undefined;
+  return PREFERRED_MIME_TYPES.find((t) => MediaRecorder.isTypeSupported(t));
+}
+
+function extensionFor(mimeType) {
+  const base = (mimeType || "").split(";")[0].trim().toLowerCase();
+  if (base === "audio/mp4" || base === "video/mp4" || base === "audio/x-m4a") return "m4a";
+  if (base === "audio/aac") return "aac";
+  return "webm";
+}
 
 export default function AudioRecorder({ onHistoryUpdate }) {
   const [recording, setRecording] = useState(false);
@@ -11,10 +26,28 @@ export default function AudioRecorder({ onHistoryUpdate }) {
   const [error, setError] = useState(null);
   const [audioUrl, setAudioUrl] = useState(null);
   const [saved, setSaved] = useState({});
+  const [starting, setStarting] = useState(false);
   const mediaRecorder = useRef(null);
   const chunks = useRef([]);
+  const streamRef = useRef(null);
+  const startingRef = useRef(false);
+  const unmounted = useRef(false);
+
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+      const r = mediaRecorder.current;
+      if (r) {
+        r.onstop = null;
+        if (r.state !== "inactive") r.stop();
+      }
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
 
   const startRecording = async () => {
+    if (startingRef.current || mediaRecorder.current?.state === "recording") return;
     setResults(null);
     setError(null);
     setSaved({});
@@ -22,9 +55,39 @@ export default function AudioRecorder({ onHistoryUpdate }) {
       URL.revokeObjectURL(audioUrl);
       setAudioUrl(null);
     }
+    if (typeof window.MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setError("Tu navegador no soporta la grabación de audio.");
+      return;
+    }
+    let stream = null;
+    startingRef.current = true;
+    setStarting(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mediaRecorder.current = new MediaRecorder(stream, { mimeType: "audio/webm" });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+      startingRef.current = false;
+      setStarting(false);
+      if (err?.name === "NotAllowedError" || err?.name === "SecurityError") {
+        setError("No se pudo acceder al micrófono. Revisá los permisos del navegador.");
+      } else if (err?.name === "NotFoundError") {
+        setError("No se encontró ningún micrófono en este dispositivo.");
+      } else {
+        setError("No se pudo acceder al micrófono.");
+      }
+      return;
+    }
+    startingRef.current = false;
+    if (unmounted.current) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    setStarting(false);
+    streamRef.current = stream;
+    try {
+      const mimeType = pickMimeType();
+      mediaRecorder.current = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
       chunks.current = [];
 
       mediaRecorder.current.ondataavailable = (e) => {
@@ -39,7 +102,9 @@ export default function AudioRecorder({ onHistoryUpdate }) {
       mediaRecorder.current.start();
       setRecording(true);
     } catch {
-      setError("No se pudo acceder al micrófono. Verifica los permisos.");
+      stream?.getTracks().forEach((t) => t.stop());
+      mediaRecorder.current = null;
+      setError("Tu navegador no soporta la grabación de audio.");
     }
   };
 
@@ -52,10 +117,12 @@ export default function AudioRecorder({ onHistoryUpdate }) {
 
   const sendAudio = async () => {
     setLoading(true);
-    const blob = new Blob(chunks.current, { type: "audio/webm" });
+    const mimeType =
+      mediaRecorder.current?.mimeType || chunks.current[0]?.type || "audio/webm";
+    const blob = new Blob(chunks.current, { type: mimeType });
     setAudioUrl(URL.createObjectURL(blob));
     const formData = new FormData();
-    formData.append("audio", blob, "recording.webm");
+    formData.append("audio", blob, `recording.${extensionFor(mimeType)}`);
 
     try {
       const token = localStorage.getItem("oidoMusical_token");
@@ -64,7 +131,11 @@ export default function AudioRecorder({ onHistoryUpdate }) {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: formData,
       });
-      if (!res.ok) throw new Error("Error del servidor");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setError(typeof errData.detail === "string" ? errData.detail : "Error del servidor. Intentá de nuevo.");
+        return;
+      }
       const data = await res.json();
       setResults(data);
     } catch {
@@ -85,7 +156,7 @@ export default function AudioRecorder({ onHistoryUpdate }) {
     <div className="recorder">
       <div className="recorder-controls">
         {!recording ? (
-          <button className="btn btn-record" onClick={startRecording} disabled={loading}>
+          <button className="btn btn-record" onClick={startRecording} disabled={loading || starting}>
             Tararear
           </button>
         ) : (
