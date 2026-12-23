@@ -103,6 +103,41 @@ export async function removeFriend(friendshipId) {
   return await res.json();
 }
 
+async function readJson(res, fallback) {
+  let data = {};
+  try {
+    data = await res.json();
+  } catch {
+    // Non-JSON error page
+  }
+  if (!res.ok) throw new Error(parseError(data, fallback));
+  return data;
+}
+
+// Invite links (Compartir perfil). The returned path is relative to the app origin.
+export async function createInvite() {
+  const res = await fetch(`${API_URL}/social/invite`, {
+    method: "POST",
+    headers: authHeaders(),
+  });
+  return readJson(res, "No se pudo generar el link para compartir");
+}
+
+export async function getInvite(token) {
+  const res = await fetch(`${API_URL}/social/invite/${encodeURIComponent(token)}`, {
+    headers: authHeaders(),
+  });
+  return readJson(res, "No se pudo cargar la invitación");
+}
+
+export async function requestFromInvite(token) {
+  const res = await fetch(`${API_URL}/social/invite/${encodeURIComponent(token)}/request`, {
+    method: "POST",
+    headers: authHeaders(),
+  });
+  return readJson(res, "No se pudo enviar la solicitud de amistad");
+}
+
 export async function getPublicProfile(userId) {
   const res = await fetch(`${API_URL}/social/users/${userId}`, {
     headers: authHeaders(),

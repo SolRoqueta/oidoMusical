@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import AdminReports from "../components/AdminReports";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -201,6 +202,8 @@ export default function Admin() {
           </tbody>
         </table>
       </div>
+
+      <AdminReports token={token} />
     </div>
   );
 }

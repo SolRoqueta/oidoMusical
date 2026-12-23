@@ -3,9 +3,9 @@
 Aplicación web para reconocer canciones por tarareo y jugar a adivinar canciones, solo o con amigos.
 
 - **Reconocimiento:** tarareás o grabás un fragmento y la app te dice qué canción es (ACRCloud), con links a Spotify y YouTube.
-- **Juego solo:** elegís un género, escuchás un preview de 30 s y adivinás entre 4 opciones.
+- **Juego solo:** elegís uno o más géneros, escuchás un preview de 30 s y respondés escribiendo el nombre (con sugerencias) o tarareando.
 - **Multijugador:** creás una sala, invitás amigos y compiten en tiempo real por WebSocket.
-- **Social:** buscar usuarios, solicitudes de amistad y perfiles públicos.
+- **Social:** buscar usuarios, solicitudes de amistad y perfiles públicos con bio, géneros, canciones y artistas favoritos y links a Spotify / YouTube Music.
 - **Administración:** gestión de usuarios y roles, y el historial de búsquedas de cada usuario.
 
 ## Tecnologías
@@ -84,7 +84,7 @@ Las variables reales del entorno tienen prioridad sobre el archivo `.env`.
 - El login es solo con **Google**. El frontend obtiene un ID token de Google y lo envía a `POST /auth/google`. El backend lo verifica y devuelve un JWT propio, que dura 24 horas.
 - **Primer login:** se crea el usuario. El username sale del nombre de la cuenta de Google; si ya existe o es muy largo, se ajusta automáticamente (`Juan Pérez-2`).
 - **Cuenta existente:** si ya hay un usuario con ese email, se le vincula la cuenta de Google.
-- **Uso del token:** el JWT va en `Authorization: Bearer <token>` y, en el WebSocket, como query param `?token=`.
+- **Uso del token:** el JWT va en `Authorization: Bearer <token>`. En el WebSocket va en el primer mensaje, `{"type": "auth", "token": "<jwt>"}`, y no en la URL, para que no quede en los logs de acceso. Si no llega en 5 segundos, se cierra la conexión.
 
 ### Administradores
 - **Crear admins:** en una base nueva, el primer admin se crea poniendo su email en `ADMIN_EMAILS`. Al loguearse con Google (con el email verificado), el usuario queda como `admin`. Sacar un email de la lista **no** le quita el rol.
@@ -102,9 +102,9 @@ Los previews de 30 s y los géneros vienen de los charts de Deezer.
 
 ### Reglas
 1. Suena una canción. Cualquier jugador puede presionar **PARAR** (una vez por ronda).
-2. Quien para tiene **10 s** para elegir la canción entre **4 opciones**. Las opciones son "Título — Artista"; los 3 distractores salen del mismo chart.
+2. Quien para tiene **30 s** para responder: **escribe el nombre** y elige la canción entre las sugerencias (búsqueda en Deezer, tolera errores de tipeo), o **la tararea** y ACRCloud decide si es la canción que sonaba. El servidor valida la respuesta; cuenta como correcta otra versión de la misma canción (por ejemplo "Remastered" o "Live"). Mientras se analiza el tarareo el tiempo se pausa, y si el reconocimiento falla no cuenta como respuesta.
 3. **Si acierta:** +1 punto y termina la ronda.
-4. **Si se equivoca, se le acaba el tiempo o elige "Me rindo":** pierde su PARAR en esa ronda y la canción **sigue desde donde se pausó** para el resto.
+4. **Si elige otra canción, su tarareo no coincide, se le acaba el tiempo o elige "Me rindo":** pierde su PARAR en esa ronda y la canción **sigue desde donde se pausó** para el resto.
 5. **"Seguir escuchando":** el que paró renuncia a responder, pierde su PARAR y la canción sigue hasta completar los 30 s, aunque ya nadie más pueda parar.
 6. **Fin de la ronda sin ganador:** cuando se cumplen 30 s de escucha en total, la canción se revela. También se revela en el momento si alguien falla (se equivoca, se le acaba el tiempo, elige "Me rindo" o se desconecta) y ya nadie más puede parar.
 7. El tiempo de pensar **no** descuenta de los 30 s de escucha.
@@ -114,6 +114,7 @@ En el **modo solo** PARAR no tiene límite: podés parar y seguir escuchando las
 ### Salas multijugador
 - El creador elige a quién invitar entre sus amigos. Los invitados ven la sala en `/game`.
 - El creador elige los géneros, inicia la partida, avanza de ronda y puede volver al lobby o cerrar la sala.
+- **Si el creador sale de la sala, se cierra para todos.** Si recarga la página o pierde la conexión, tiene 30 segundos para volver antes de que se cierre.
 - Las salas viven **en la memoria del servidor**: se pierden si el backend se reinicia, y por eso Render corre con un solo worker.
 
 ## API
@@ -126,6 +127,11 @@ Todas las rutas, salvo `/health` y `/auth/google`, requieren `Authorization: Bea
 | POST | `/auth/google` | Login con un ID token de Google: `{ credential }` → `{ token, user }` |
 | GET | `/auth/me` | Usuario actual |
 | PUT | `/auth/profile` | Cambiar `username` (de 3 a 50 caracteres) y/o `avatar`. Devuelve un token nuevo |
+| GET | `/profile/extras` | Bio, favoritos y links del usuario actual |
+| PUT | `/profile/extras` | Cambiar `bio` (máx. 160), `genre_ids`, `song_ids`, `artist_ids` (máx. 5 cada uno, ids de Deezer), `spotify_url` (`https://open.spotify.com/...`) y/o `youtube_music_url` (`https://music.youtube.com/...`). Los campos que no se mandan no cambian; `""` o `[]` los borran |
+| GET | `/profile/search/tracks?q=` | Buscar canciones en Deezer para los favoritos |
+| GET | `/profile/search/artists?q=` | Buscar artistas en Deezer para los favoritos |
+| GET | `/profile/tracks/{id}/preview` | URL de preview nueva de una canción (las de Deezer vencen, por eso no se guardan) |
 
 ### Reconocimiento
 | Método | Ruta | Descripción |
@@ -150,15 +156,17 @@ Todas las rutas, salvo `/health` y `/auth/google`, requieren `Authorization: Bea
 | PUT | `/social/friends/requests/{id}/reject` | Rechazar una solicitud |
 | GET | `/social/friends` | Lista de amigos |
 | DELETE | `/social/friends/{friendship_id}` | Eliminar un amigo |
-| GET | `/social/users/{id}` | Perfil público |
+| GET | `/social/users/{id}` | Perfil público, con los mismos campos que `/profile/extras` |
 
 ### Juego (solo)
 | Método | Ruta | Descripción |
 |--------|------|-------------|
 | GET | `/game/genres` | Géneros de Deezer |
-| GET | `/game/song?genre_id=` | Canción nueva: `{ sessionToken, previewUrl, options }` |
-| POST | `/game/answer` | Responder: `{ sessionToken, optionId }` → `{ correct, correctOptionId, song }` |
-| POST | `/game/reveal?sessionToken=` | Revelar sin responder → `{ song, correctOptionId }` |
+| GET | `/game/song?genre_ids=&genre_ids=` | Canción nueva de alguno de los géneros (sin géneros = todos; `genre_id` sigue andando): `{ sessionToken, previewUrl, humEnabled }` |
+| GET | `/game/search?q=` | Sugerencias mientras se escribe la respuesta (Deezer, tolera errores de tipeo): `{ results: [{ id, title, artist, cover }] }` |
+| POST | `/game/answer` | Responder escribiendo: `{ sessionToken, trackId }` (la sugerencia elegida) → `{ correct, song, guess }` |
+| POST | `/game/hum` | Responder tarareando (multipart: `sessionToken`, `audio`) → `{ correct, song, heard }`. Si ACRCloud falla no cuenta como respuesta |
+| POST | `/game/reveal?sessionToken=` | Revelar sin responder → `{ song }` |
 
 ### Juego (salas)
 | Método | Ruta | Descripción |
@@ -166,33 +174,40 @@ Todas las rutas, salvo `/health` y `/auth/google`, requieren `Authorization: Bea
 | POST | `/game/rooms` | Crear una sala: `{ invited_ids }`, que tienen que ser amigos |
 | GET | `/game/rooms` | Salas que creaste o a las que te invitaron |
 | DELETE | `/game/rooms/{room_id}` | Cerrar una sala (solo el creador) |
-| WS | `/game/ws/{room_id}?token=` | Conexión de juego |
+| POST | `/game/rooms/{room_id}/hum` | Responder tarareando (multipart `audio`, solo quien paró). El resultado llega por el WebSocket |
+| WS | `/game/ws/{room_id}` | Conexión de juego. El primer mensaje autentica: `{"type": "auth", "token": "<jwt>"}` |
 
 **Mensajes del cliente al servidor:**
 
 | Mensaje | Descripción |
 |---------|-------------|
+| `auth` (con `token`) | Autenticarse. Tiene que ser el primer mensaje, dentro de los 5 segundos |
+| `set_mode` (con `mode`: `in_person` u `online`) | Elegir el tipo de partida en el lobby (solo el creador) |
 | `start` (con `genres`) | Iniciar la partida (solo el creador) |
 | `stop` | Presionar PARAR |
-| `answer` (con `optionId`) | Responder |
+| `answer` (con `trackId`) | Responder con la sugerencia elegida |
 | `keep_listening` | Renunciar a responder y seguir escuchando |
 | `give_up` | "Me rindo" |
 | `next_round` | Pasar a la ronda siguiente (solo el creador) |
 | `back_to_lobby` | Volver al lobby (solo el creador) |
+| `leave` | Salir de la sala sin período de gracia; si es el creador, la sala se cierra |
 
 **Mensajes del servidor al cliente:**
 
 | Mensaje | Descripción |
 |---------|-------------|
-| `state` | Estado actual de la sala al conectarse |
+| `state` | Estado actual de la sala al conectarse (incluye `mode`) |
 | `players` | Lista de jugadores |
+| `player_event` | Otro jugador entró, salió, se desconectó, volvió o no volvió a tiempo. Trae `event` (`joined`, `left`, `disconnected`, `reconnected`, `timeout`), `userId` y `username`. No lo recibe el jugador del evento |
+| `mode` | El creador cambió el tipo de partida |
 | `game_start` | Empieza una canción, con `previewUrl` |
-| `player_stopped` | Alguien presionó PARAR |
-| `options` | Las 4 opciones; solo las recibe quien paró |
-| `answer_wrong` | Alguien se equivocó o se le acabó el tiempo. Trae `offset` para seguir la canción desde donde se pausó |
+| `player_stopped` | Alguien presionó PARAR. Trae `thinkSeconds` y `humEnabled` |
+| `answer_checking` | Se está analizando el tarareo de quien paró (el tiempo se pausa) |
+| `answer_resume` | No se pudo analizar el tarareo: no cuenta y sigue el tiempo (`thinkRemaining`) |
+| `answer_wrong` | Alguien se equivocó, se le acabó el tiempo o se rindió (`reason`, `guess`). Trae `offset` para seguir la canción desde donde se pausó |
 | `keep_listening` | Alguien eligió seguir escuchando. Trae `offset` |
-| `round_won` | Alguien acertó. Trae `song`, `scores` y `correctOptionId` |
-| `round_lost` | Nadie acertó. Trae `song`, `scores` y `correctOptionId` |
+| `round_won` | Alguien acertó. Trae `song`, `scores` y `method` (`typed` o `hum`) |
+| `round_lost` | Nadie acertó. Trae `song` y `scores` |
 | `back_to_lobby` | La sala volvió al lobby |
 | `room_closed` | El creador cerró la sala |
 | `error` | Error, con `message` |
@@ -242,6 +257,7 @@ oidoMusical/
 │   ├── admin.py           # Gestión de usuarios y roles
 │   ├── history.py         # Historial guardado del usuario
 │   ├── social.py          # Búsqueda de usuarios, amistades, perfil público
+│   ├── profile_extras.py  # Bio, favoritos y links del perfil; búsqueda en Deezer
 │   ├── game.py            # Juego: modo solo (REST) y salas multijugador (WebSocket)
 │   ├── database.py        # Pool de MySQL, creación y migración de tablas
 │   ├── logging_config.py  # Logger centralizado con request ID
@@ -257,10 +273,12 @@ oidoMusical/
 │   │   │   ├── AudioRecorder.jsx     # Grabación y resultados del reconocimiento
 │   │   │   ├── WaveformPlayer.jsx    # Reproductor con forma de onda
 │   │   │   ├── SearchHistory.jsx     # Historial guardado
+│   │   │   ├── ProfileExtras.jsx     # Bio, favoritos y links (vista)
+│   │   │   ├── ProfileExtrasEditor.jsx # Bio, favoritos y links (edición)
 │   │   │   └── ProtectedRoute.jsx    # Rutas que requieren login
 │   │   ├── pages/
 │   │   │   ├── Login.jsx             # Login con Google
-│   │   │   ├── Profile.jsx           # Mi perfil (username y avatar)
+│   │   │   ├── Profile.jsx           # Mi perfil (username, avatar, bio y favoritos)
 │   │   │   ├── PublicProfile.jsx     # Perfil de otro usuario
 │   │   │   ├── Friends.jsx           # Amigos y solicitudes
 │   │   │   ├── GameRooms.jsx         # Salas: crear, unirse, cerrar
@@ -268,7 +286,7 @@ oidoMusical/
 │   │   │   ├── SoloGame.jsx          # Modo solo
 │   │   │   ├── Admin.jsx             # Panel de administración
 │   │   │   └── UserDetail.jsx        # Detalle de usuario (admin)
-│   │   └── utils/                    # Llamadas a la API (history, social, gameRooms)
+│   │   └── utils/                    # Llamadas a la API (history, social, gameRooms, profile)
 │   ├── vercel.json
 │   └── .env.example
 ├── render.yaml

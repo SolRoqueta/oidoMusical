@@ -3,6 +3,7 @@ import { useParams, Link, Navigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getAvatarEmoji } from "./Profile";
 import { getPublicProfile, sendFriendRequest, removeFriend } from "../utils/social";
+import ProfileExtras from "../components/ProfileExtras";
 
 export default function PublicProfile() {
   const { userId } = useParams();
@@ -154,6 +155,8 @@ export default function PublicProfile() {
             </button>
           )}
         </div>}
+
+        <ProfileExtras extras={profile} />
 
         {profile.friends.length > 0 && (
           <div className="public-profile-friends">

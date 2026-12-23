@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { stopGameAudio } from "./Game";
+import AnswerInput from "../components/AnswerInput";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -9,7 +10,7 @@ function getToken() {
 }
 
 const PREVIEW_MS = 30000;
-const THINK_MS = 10000;
+const THINK_MS = 30000; // time to type or hum the answer
 
 const PHASES = {
   GENRE_SELECT: "GENRE_SELECT",
@@ -25,7 +26,8 @@ export default function SoloGame() {
   const [phase, setPhase] = useState(PHASES.GENRE_SELECT);
   const [genres, setGenres] = useState(null);
   const [loadingGenres, setLoadingGenres] = useState(true);
-  const [selectedGenre, setSelectedGenre] = useState(0);
+  // Empty set = "Todas"
+  const [selectedGenres, setSelectedGenres] = useState(new Set());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -33,16 +35,21 @@ export default function SoloGame() {
   const [progress, setProgress] = useState(0);
   const [thinkTime, setThinkTime] = useState(100);
   const [songInfo, setSongInfo] = useState(null);
-  const [options, setOptions] = useState([]);
-  const [chosenOptionId, setChosenOptionId] = useState(null);
-  const [correctOptionId, setCorrectOptionId] = useState(null);
+  const [humEnabled, setHumEnabled] = useState(false);
+  const [answerBusy, setAnswerBusy] = useState(null); // "typed" | "hum" while the server checks it
+  const [answerMethod, setAnswerMethod] = useState(null); // how the player answered: "typed" | "hum"
+  const [guess, setGuess] = useState(null); // { title, artist } answered (or heard in the hum)
   // "correct" | "wrong" | "timeout" | "give_up" | null (30s ended without stopping)
   const [answerResult, setAnswerResult] = useState(null);
+  const [revealPlaying, setRevealPlaying] = useState(false); // the song plays on the reveal screen
 
   const audioRef = useRef(null);
   const progressIntervalRef = useRef(null);
   const thinkIntervalRef = useRef(null);
+  const thinkEndRef = useRef(0);        // Date.now() when the think time runs out
+  const answerBusyRef = useRef(false);
   const sessionTokenRef = useRef(null);
+  const previewUrlRef = useRef(null);
   // Listening time accumulated across "Seguir escuchando" resumes
   const listenedMsRef = useRef(0);
   const segmentStartRef = useRef(null); // Date.now() of the current listening segment, null when paused
@@ -81,12 +88,27 @@ export default function SoloGame() {
     }
   }, []);
 
+  // Plays the whole preview in a loop on the reveal screen, so the player
+  // hears the song they were guessing. It can be paused with toggleReveal.
+  const playReveal = useCallback(() => {
+    stopAudio();
+    const url = previewUrlRef.current;
+    if (!url) return;
+    const audio = new Audio(url);
+    audio.loop = true;
+    audio.addEventListener("play", () => setRevealPlaying(true));
+    audio.addEventListener("pause", () => setRevealPlaying(false));
+    audioRef.current = audio;
+    _activeAudio = audio;
+    audio.play().catch(() => setRevealPlaying(false));
+  }, [stopAudio]);
+
   // Reveals the song without an answer. `result` says why (see answerResult).
   const autoReveal = useCallback(async (result = null) => {
     if (resolvedRef.current) return;
     resolvedRef.current = true;
     clearAllTimers();
-    stopAudio();
+    playReveal();
     setAnswerResult(result);
     setPhase(PHASES.REVEAL);
     const token = getToken();
@@ -100,11 +122,26 @@ export default function SoloGame() {
       if (!res.ok) throw new Error("Error al revelar la canción");
       const data = await res.json();
       setSongInfo(data.song);
-      setCorrectOptionId(data.correctOptionId || null);
     } catch (err) {
       setError(err.message);
     }
-  }, [clearAllTimers, stopAudio]);
+  }, [clearAllTimers, playReveal]);
+
+  // Think countdown; when it runs out the song is revealed as a timeout
+  const startThinkCountdown = useCallback((remainingMs) => {
+    if (thinkIntervalRef.current) clearInterval(thinkIntervalRef.current);
+    thinkEndRef.current = Date.now() + remainingMs;
+    setThinkTime(Math.max((remainingMs / THINK_MS) * 100, 0));
+    thinkIntervalRef.current = setInterval(() => {
+      const left = thinkEndRef.current - Date.now();
+      setThinkTime(Math.max((left / THINK_MS) * 100, 0));
+      if (left <= 0) {
+        clearInterval(thinkIntervalRef.current);
+        thinkIntervalRef.current = null;
+        autoReveal("timeout");
+      }
+    }, 100);
+  }, [autoReveal]);
 
   // Starts (or resumes) a listening segment on the given audio. The song is
   // revealed automatically once the accumulated listening time reaches 30s.
@@ -188,14 +225,30 @@ export default function SoloGame() {
 
   // ── Actions ──
 
+  // Picking a genre deselects "Todas"; picking it again removes it; with
+  // none left, "Todas" is selected again.
+  const toggleGenre = (id) => {
+    setSelectedGenres((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const songUrl = () => {
+    const params = new URLSearchParams();
+    selectedGenres.forEach((id) => params.append("genre_ids", id));
+    const qs = params.toString();
+    return `${API_URL}/game/song${qs ? `?${qs}` : ""}`;
+  };
+
   const handlePlay = async () => {
     setLoading(true);
     setError(null);
     try {
       const token = getToken();
-      const url = selectedGenre
-        ? `${API_URL}/game/song?genre_id=${selectedGenre}`
-        : `${API_URL}/game/song`;
+      const url = songUrl();
       const res = await fetch(url, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
@@ -203,10 +256,11 @@ export default function SoloGame() {
       const data = await res.json();
       sessionTokenRef.current = data.sessionToken;
       resolvedRef.current = false;
+      previewUrlRef.current = data.previewUrl;
       setPreviewUrl(data.previewUrl);
-      setOptions(data.options || []);
-      setChosenOptionId(null);
-      setCorrectOptionId(null);
+      setHumEnabled(!!data.humEnabled);
+      setAnswerMethod(null);
+      setGuess(null);
       setAnswerResult(null);
       setProgress(0);
       setThinkTime(100);
@@ -229,21 +283,9 @@ export default function SoloGame() {
       segmentStartRef.current = null;
     }
     if (audioRef.current) audioRef.current.pause();
+    setError(null);
     setPhase(PHASES.THINKING);
-    setThinkTime(100);
-
-    const startTime = Date.now();
-    const duration = THINK_MS;
-    thinkIntervalRef.current = setInterval(() => {
-      const elapsed = Date.now() - startTime;
-      const pct = Math.max(100 - (elapsed / duration) * 100, 0);
-      setThinkTime(pct);
-      if (elapsed >= duration) {
-        clearInterval(thinkIntervalRef.current);
-        thinkIntervalRef.current = null;
-        autoReveal("timeout");
-      }
-    }, 100);
+    startThinkCountdown(THINK_MS);
   };
 
   const handleKeepListening = () => {
@@ -263,32 +305,60 @@ export default function SoloGame() {
     autoReveal("give_up");
   };
 
-  const handleAnswer = async (optionId) => {
-    if (resolvedRef.current) return;
-    resolvedRef.current = true;
+  // Sends an answer for the server to check. The clock pauses meanwhile; if
+  // the check fails (network, ACRCloud down) it isn't counted and resumes.
+  const submitAnswer = async (method, send) => {
+    if (resolvedRef.current || answerBusyRef.current) return;
+    answerBusyRef.current = true;
+    const remaining = Math.max(thinkEndRef.current - Date.now(), 0);
     clearAllTimers();
-    stopAudio();
-    setChosenOptionId(optionId);
-    setPhase(PHASES.REVEAL);
+    setAnswerBusy(method);
+    setError(null);
     try {
-      const token = getToken();
-      const res = await fetch(`${API_URL}/game/answer`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ sessionToken: sessionTokenRef.current, optionId }),
-      });
-      if (!res.ok) throw new Error("Error al validar la respuesta");
+      const res = await send(getToken());
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(typeof errData.detail === "string" ? errData.detail : "Error al validar la respuesta");
+      }
       const data = await res.json();
+      if (resolvedRef.current) return;
+      resolvedRef.current = true;
+      playReveal();
       setAnswerResult(data.correct ? "correct" : "wrong");
-      setCorrectOptionId(data.correctOptionId || null);
+      setAnswerMethod(method);
+      setGuess(data.guess || data.heard || null);
       setSongInfo(data.song);
+      setPhase(PHASES.REVEAL);
     } catch (err) {
+      if (resolvedRef.current) return;
       setError(err.message);
+      startThinkCountdown(remaining);
+    } finally {
+      answerBusyRef.current = false;
+      setAnswerBusy(null);
     }
   };
+
+  const handleAnswer = (track) => submitAnswer("typed", (token) =>
+    fetch(`${API_URL}/game/answer`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ sessionToken: sessionTokenRef.current, trackId: track.id }),
+    }));
+
+  const handleHum = (blob, filename) => submitAnswer("hum", (token) => {
+    const formData = new FormData();
+    formData.append("sessionToken", sessionTokenRef.current);
+    formData.append("audio", blob, filename);
+    return fetch(`${API_URL}/game/hum`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+    });
+  });
 
   const handleNextSong = async () => {
     clearAllTimers();
@@ -297,9 +367,7 @@ export default function SoloGame() {
     setError(null);
     try {
       const token = getToken();
-      const url = selectedGenre
-        ? `${API_URL}/game/song?genre_id=${selectedGenre}`
-        : `${API_URL}/game/song`;
+      const url = songUrl();
       const res = await fetch(url, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
@@ -307,10 +375,11 @@ export default function SoloGame() {
       const data = await res.json();
       sessionTokenRef.current = data.sessionToken;
       resolvedRef.current = false;
+      previewUrlRef.current = data.previewUrl;
       setPreviewUrl(data.previewUrl);
-      setOptions(data.options || []);
-      setChosenOptionId(null);
-      setCorrectOptionId(null);
+      setHumEnabled(!!data.humEnabled);
+      setAnswerMethod(null);
+      setGuess(null);
       setAnswerResult(null);
       setProgress(0);
       setThinkTime(100);
@@ -324,16 +393,23 @@ export default function SoloGame() {
     }
   };
 
+  const toggleReveal = () => {
+    const audio = audioRef.current;
+    if (!audio) playReveal();
+    else if (audio.paused) audio.play().catch(() => {});
+    else audio.pause();
+  };
+
   const handleChangeGenre = () => {
     clearAllTimers();
     stopAudio();
     setPhase(PHASES.GENRE_SELECT);
     setSongInfo(null);
     sessionTokenRef.current = null;
+    previewUrlRef.current = null;
     setPreviewUrl(null);
-    setOptions([]);
-    setChosenOptionId(null);
-    setCorrectOptionId(null);
+    setAnswerMethod(null);
+    setGuess(null);
     setAnswerResult(null);
     setProgress(0);
     setThinkTime(100);
@@ -362,19 +438,19 @@ export default function SoloGame() {
               <div className="game-loading-spinner"></div>
             ) : (
               <>
-                <p className="game-genres-label">Selecciona un genero:</p>
+                <p className="game-genres-label">Elegí uno o más géneros:</p>
                 <div className="game-genres-grid">
                   <button
-                    className={`game-genre-card${selectedGenre === 0 ? " game-genre-selected" : ""}`}
-                    onClick={() => setSelectedGenre(0)}
+                    className={`game-genre-card${selectedGenres.size === 0 ? " game-genre-selected" : ""}`}
+                    onClick={() => setSelectedGenres(new Set())}
                   >
                     Todas
                   </button>
                   {genres && genres.map((g) => (
                     <button
                       key={g.id}
-                      className={`game-genre-card${selectedGenre === g.id ? " game-genre-selected" : ""}`}
-                      onClick={() => setSelectedGenre(g.id)}
+                      className={`game-genre-card${selectedGenres.has(g.id) ? " game-genre-selected" : ""}`}
+                      onClick={() => toggleGenre(g.id)}
                     >
                       {g.name}
                     </button>
@@ -430,16 +506,17 @@ export default function SoloGame() {
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
               </div>
             </div>
-            <div className="game-options">
-              {options.map((o) => (
-                <button key={o.id} className="game-option" onClick={() => handleAnswer(o.id)}>
-                  {o.label}
-                </button>
-              ))}
-            </div>
+            <AnswerInput
+              onPick={handleAnswer}
+              onHum={handleHum}
+              humEnabled={humEnabled}
+              busy={!!answerBusy}
+              busyText={answerBusy === "hum" ? "Analizando tu tarareo..." : "Validando tu respuesta..."}
+            />
+            {error && <p className="auth-error">{error}</p>}
             <div className="game-thinking-buttons">
-              <button className="btn btn-record" onClick={handleKeepListening}>Seguir escuchando</button>
-              <button className="btn game-btn-rindo" onClick={handleGiveUp}>Me rindo</button>
+              <button className="btn btn-record" onClick={handleKeepListening} disabled={!!answerBusy}>Seguir escuchando</button>
+              <button className="btn game-btn-rindo" onClick={handleGiveUp} disabled={!!answerBusy}>Me rindo</button>
             </div>
           </>
         )}
@@ -480,15 +557,15 @@ export default function SoloGame() {
               </p>
             </div>
 
-            {options.length > 0 && correctOptionId && (
-              <div className="game-options game-options-result">
-                {options.map((o) => {
-                  let cls = "game-option";
-                  if (o.id === correctOptionId) cls += " game-option-correct";
-                  else if (o.id === chosenOptionId) cls += " game-option-wrong";
-                  return <div key={o.id} className={cls}>{o.label}</div>;
-                })}
-              </div>
+            {answerResult === "correct" && answerMethod === "hum" && (
+              <p className="game-round-notice">¡Te reconocimos por el tarareo!</p>
+            )}
+            {answerResult === "wrong" && (
+              <p className="game-round-notice">
+                {answerMethod === "hum"
+                  ? (guess ? `Por tu tarareo escuchamos: ${guess.title} — ${guess.artist}` : "No reconocimos tu tarareo")
+                  : guess && `Respondiste: ${guess.title} — ${guess.artist}`}
+              </p>
             )}
 
             {songInfo && (
@@ -502,20 +579,23 @@ export default function SoloGame() {
               </div>
             )}
 
-            <div className="game-sound-wave">
+            <div className={`game-sound-wave${revealPlaying ? "" : " paused"}`}>
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
+            <button type="button" className="btn game-reveal-toggle" onClick={toggleReveal}>
+              {revealPlaying ? "⏸ Pausar canción" : "▶ Escuchar canción"}
+            </button>
 
             <div className="game-solo-actions">
               <button className="btn btn-record" onClick={handleNextSong} disabled={loading}>
                 {loading ? "Cargando..." : "Siguiente canción"}
               </button>
               <button className="btn game-btn-rindo" onClick={handleChangeGenre}>
-                Cambiar género
+                Cambiar géneros
               </button>
             </div>
 

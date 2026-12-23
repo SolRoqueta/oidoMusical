@@ -13,6 +13,7 @@ from google.auth.transport import requests as google_requests
 from mysql.connector import errors as mysql_errors
 
 from database import get_connection
+from moderation import ensure_clean
 
 load_dotenv()
 
@@ -102,14 +103,57 @@ class ProfileUpdateBody(BaseModel):
     avatar: str | None = None
 
 
+# Every token we sign carries a "purpose" claim so a token made for one use
+# (e.g. a profile invite link) can never be accepted as another (a login session).
+# Login tokens issued before this claim existed have no "purpose": treat them as login.
+TOKEN_PURPOSE_LOGIN = "login"
+TOKEN_PURPOSE_INVITE = "invite"
+INVITE_EXPIRATION_DAYS = 7
+
+
 def create_token(user_id: int, username: str, role: str = "user") -> str:
     payload = {
         "sub": user_id,
         "username": username,
         "role": role,
+        "purpose": TOKEN_PURPOSE_LOGIN,
         "exp": datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRATION_HOURS),
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def decode_login_token(token: str) -> dict:
+    """Decode a login (session) token. Raises jwt.InvalidTokenError (or a subclass) if invalid.
+
+    Tokens signed for another purpose, such as invite links, are rejected.
+    """
+    payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    if payload.get("purpose", TOKEN_PURPOSE_LOGIN) != TOKEN_PURPOSE_LOGIN:
+        raise jwt.InvalidTokenError("not a login token")
+    if "sub" not in payload or "username" not in payload:
+        raise jwt.InvalidTokenError("missing claims")
+    return {"id": payload["sub"], "username": payload["username"], "role": payload.get("role", "user")}
+
+
+def create_invite_token(user_id: int) -> tuple[str, datetime]:
+    """Sign a profile invite link for `user_id`. Returns (token, expires_at)."""
+    expires_at = datetime.now(timezone.utc) + timedelta(days=INVITE_EXPIRATION_DAYS)
+    payload = {"sub": user_id, "purpose": TOKEN_PURPOSE_INVITE, "exp": expires_at}
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM), expires_at
+
+
+def decode_invite_token(token: str) -> tuple[int, datetime]:
+    """Return (sharer_id, expires_at) of an invite token.
+
+    Raises jwt.ExpiredSignatureError when it expired and jwt.InvalidTokenError when it was
+    tampered with or is not an invite token (e.g. a login token).
+    """
+    payload = jwt.decode(
+        token, JWT_SECRET, algorithms=[JWT_ALGORITHM], options={"require": ["exp", "sub", "purpose"]}
+    )
+    if payload["purpose"] != TOKEN_PURPOSE_INVITE or not isinstance(payload["sub"], int):
+        raise jwt.InvalidTokenError("not an invite token")
+    return payload["sub"], datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
 
 
 def get_current_user(request: Request) -> dict:
@@ -118,8 +162,7 @@ def get_current_user(request: Request) -> dict:
         raise HTTPException(status_code=401, detail="Token no proporcionado")
     token = auth_header[7:]
     try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        return {"id": payload["sub"], "username": payload["username"], "role": payload.get("role", "user")}
+        return decode_login_token(token)
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expirado")
     except jwt.InvalidTokenError:
@@ -342,7 +385,11 @@ def me(user: dict = Depends(get_current_user)):
         conn.close()
 
 
-VALID_AVATARS = ["default", "cat", "dog", "fox", "panda", "owl", "rabbit", "bear", "koala", "penguin", "music", "headphones"]
+# Keep in sync with AVATARS in frontend/src/pages/Profile.jsx. Music-only: no animals.
+VALID_AVATARS = [
+    "default", "music", "headphones", "guitar", "piano", "drum",
+    "microphone", "saxophone", "trumpet", "violin", "score", "radio", "accordion",
+]
 
 
 @router.put("/profile")
@@ -354,6 +401,7 @@ def update_profile(body: ProfileUpdateBody, user: dict = Depends(get_current_use
         values = []
         if body.username is not None:
             username = validated_or_400(normalize_username, body.username)
+            ensure_clean(username, "username")
             cursor.execute("SELECT id FROM users WHERE username = %s AND id != %s", (username, user["id"]))
             if cursor.fetchone():
                 raise HTTPException(status_code=409, detail="Ese nombre de usuario ya está en uso")

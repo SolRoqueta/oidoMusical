@@ -81,6 +81,12 @@ def init_db():
             ("avatar", "VARCHAR(20) NOT NULL DEFAULT 'default'"),
         ]:
             _add_column(conn, cursor, "users", col, definition)
+        # Animal avatars were retired (#64): move those users to the default avatar.
+        cursor.execute(
+            "UPDATE users SET avatar = 'default' WHERE avatar IN "
+            "('cat', 'dog', 'fox', 'panda', 'owl', 'rabbit', 'bear', 'koala', 'penguin')"
+        )
+        conn.commit()
         if _add_column(conn, cursor, "users", "google_id", "VARCHAR(255)"):
             cursor.execute("CREATE UNIQUE INDEX google_id ON users (google_id)")
             conn.commit()
@@ -117,10 +123,20 @@ def init_db():
                 spotify_url VARCHAR(500) DEFAULT '',
                 youtube_url VARCHAR(500) DEFAULT '',
                 score FLOAT DEFAULT 0,
+                search_id VARCHAR(32) DEFAULT NULL,
+                match_rank TINYINT DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                INDEX idx_search_log_rank_created (match_rank, created_at)
             )
         """)
+        # One /recognize call writes one row per candidate: search_id groups them and
+        # match_rank orders them by score (0 = best match), for the top songs of the day.
+        # Older rows keep NULL and are left out of the top.
+        _add_column(conn, cursor, "search_log", "search_id", "VARCHAR(32) DEFAULT NULL")
+        if _add_column(conn, cursor, "search_log", "match_rank", "TINYINT DEFAULT NULL"):
+            cursor.execute("CREATE INDEX idx_search_log_rank_created ON search_log (match_rank, created_at)")
+            conn.commit()
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS friendships (
                 id INT AUTO_INCREMENT PRIMARY KEY,
@@ -132,6 +148,78 @@ def init_db():
                 FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
                 FOREIGN KEY (receiver_id) REFERENCES users(id) ON DELETE CASCADE,
                 UNIQUE KEY unique_friendship (sender_id, receiver_id)
+            )
+        """)
+        # Optional profile extras (one row per user, created on first save). Kept out of
+        # `users` so existing databases only need a CREATE TABLE, not an ALTER.
+        # The favorites are JSON arrays of {id, name/title, ...} copied from Deezer.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS user_profiles (
+                user_id INT PRIMARY KEY,
+                bio VARCHAR(160) DEFAULT NULL,
+                favorite_genres JSON DEFAULT NULL,
+                favorite_songs JSON DEFAULT NULL,
+                favorite_artists JSON DEFAULT NULL,
+                spotify_url VARCHAR(255) DEFAULT NULL,
+                youtube_music_url VARCHAR(255) DEFAULT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+        """)
+        # Posts in the friends feed. `type` is 'song' (or 'game', #54); `payload` holds the
+        # song or game data as JSON (see posts.py). New table, so CREATE TABLE is enough.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS posts (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                type VARCHAR(10) NOT NULL,
+                payload JSON NOT NULL,
+                comment VARCHAR(280) DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                INDEX idx_posts_user_created (user_id, created_at),
+                INDEX idx_posts_created (created_at)
+            )
+        """)
+        # Friends' comments on posts (moderated, see post_comments.py).
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS post_comments (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                post_id INT NOT NULL,
+                user_id INT NOT NULL,
+                body VARCHAR(300) NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                INDEX idx_post_comments_post (post_id, created_at)
+            )
+        """)
+        # Reports on posts and comments (target_type + target_id, no FK: two target tables).
+        # status: 'pending' until an admin dismisses them; deleting the content deletes them.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS reports (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                target_type VARCHAR(10) NOT NULL,
+                target_id INT NOT NULL,
+                reason VARCHAR(20) NOT NULL,
+                status VARCHAR(10) NOT NULL DEFAULT 'pending',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                UNIQUE KEY unique_report (user_id, target_type, target_id),
+                INDEX idx_reports_target (target_type, target_id, status)
+            )
+        """)
+        # One reaction per user per post (heart, fire, laugh, note; see posts.REACTIONS).
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS post_reactions (
+                post_id INT NOT NULL,
+                user_id INT NOT NULL,
+                reaction VARCHAR(10) NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (post_id, user_id),
+                FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             )
         """)
         conn.commit()
