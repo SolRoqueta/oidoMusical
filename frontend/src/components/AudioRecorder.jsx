@@ -139,7 +139,7 @@ export default function AudioRecorder({ onHistoryUpdate }) {
       const data = await res.json();
       setResults(data);
     } catch {
-      setError("Error al enviar el audio. Verifica que el backend esté corriendo.");
+      setError("Error al enviar el audio. Verificá que el backend esté corriendo.");
     } finally {
       setLoading(false);
     }
@@ -166,7 +166,7 @@ export default function AudioRecorder({ onHistoryUpdate }) {
         )}
       </div>
 
-      {recording && <p className="status recording">Escuchando... tararea la canción</p>}
+      {recording && <p className="status recording">Escuchando... tarareá la canción</p>}
 
       {audioUrl && (
         <div className="playback">
@@ -244,7 +244,7 @@ export default function AudioRecorder({ onHistoryUpdate }) {
               </ul>
             </>
           ) : (
-            <p className="status">No se encontraron coincidencias. Intenta de nuevo.</p>
+            <p className="status">No se encontraron coincidencias. Intentá de nuevo.</p>
           )}
         </div>
       )}

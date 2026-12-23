@@ -78,7 +78,7 @@ def search_users(q: str = "", user: dict = Depends(get_current_user)):
 @router.post("/friends/request")
 def send_friend_request(body: FriendRequestBody, user: dict = Depends(get_current_user)):
     if body.receiver_id == user["id"]:
-        raise HTTPException(status_code=400, detail="No puedes enviarte una solicitud a ti mismo")
+        raise HTTPException(status_code=400, detail="No podés enviarte una solicitud a vos mismo")
 
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
@@ -165,7 +165,7 @@ def accept_friend_request(request_id: int, user: dict = Depends(get_current_user
         if not req:
             raise HTTPException(status_code=404, detail="Solicitud no encontrada")
         if req["receiver_id"] != user["id"]:
-            raise HTTPException(status_code=403, detail="No tienes permiso para aceptar esta solicitud")
+            raise HTTPException(status_code=403, detail="No tenés permiso para aceptar esta solicitud")
         if req["status"] == "accepted":
             raise HTTPException(status_code=409, detail="La solicitud ya fue aceptada")
 
@@ -193,7 +193,7 @@ def reject_friend_request(request_id: int, user: dict = Depends(get_current_user
         if not req:
             raise HTTPException(status_code=404, detail="Solicitud no encontrada")
         if req["receiver_id"] != user["id"]:
-            raise HTTPException(status_code=403, detail="No tienes permiso para rechazar esta solicitud")
+            raise HTTPException(status_code=403, detail="No tenés permiso para rechazar esta solicitud")
 
         cursor.execute("DELETE FROM friendships WHERE id = %s", (request_id,))
         conn.commit()
@@ -246,7 +246,7 @@ def remove_friend(friendship_id: int, user: dict = Depends(get_current_user)):
         if not friendship:
             raise HTTPException(status_code=404, detail="Amistad no encontrada")
         if friendship["sender_id"] != user["id"] and friendship["receiver_id"] != user["id"]:
-            raise HTTPException(status_code=403, detail="No tienes permiso para eliminar esta amistad")
+            raise HTTPException(status_code=403, detail="No tenés permiso para eliminar esta amistad")
 
         cursor.execute("DELETE FROM friendships WHERE id = %s", (friendship_id,))
         conn.commit()

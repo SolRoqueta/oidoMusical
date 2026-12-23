@@ -321,7 +321,7 @@ class RoomState:
 
     async def add_player(self, pc: PlayerConnection):
         if self.state != self.LOBBY:
-            await pc.ws.send_json({"type": "error", "message": "La partida ya comenzó. Espera a que vuelvan al lobby."})
+            await pc.ws.send_json({"type": "error", "message": "La partida ya comenzó. Esperá a que vuelvan al lobby."})
             await pc.ws.close()
             return False
         self.players[pc.user_id] = pc
@@ -701,7 +701,7 @@ def create_room(body: CreateRoomBody, user: dict = Depends(get_current_user)):
     _cleanup_rooms()
 
     if not body.invited_ids:
-        raise HTTPException(status_code=400, detail="Debes invitar al menos un amigo")
+        raise HTTPException(status_code=400, detail="Tenés que invitar al menos a un amigo")
 
     # Validate all invited_ids are accepted friends
     conn = get_connection()
@@ -801,7 +801,7 @@ async def game_ws(ws: WebSocket, room_id: str):
 
     # Validate user is creator or invited
     if user["id"] != current_room.creator_id and user["id"] not in current_room.invited_ids:
-        await ws.send_json({"type": "error", "message": "No tienes acceso a esta sala"})
+        await ws.send_json({"type": "error", "message": "No tenés acceso a esta sala"})
         await ws.close()
         return
 

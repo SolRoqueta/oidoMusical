@@ -198,7 +198,7 @@ export default function Friends() {
             {tab === "friends" && (
               <div className="friends-list">
                 {friends.length === 0 ? (
-                  <p className="admin-history-empty">No tienes amigos aun. Busca usuarios para agregar.</p>
+                  <p className="admin-history-empty">No tenés amigos aún. Buscá usuarios para agregar.</p>
                 ) : (
                   friends.map((friend) => (
                     <div key={friend.id} className="friends-list-item">
@@ -227,7 +227,7 @@ export default function Friends() {
             {tab === "requests" && (
               <div className="friends-list">
                 {requests.length === 0 ? (
-                  <p className="admin-history-empty">No tienes solicitudes pendientes.</p>
+                  <p className="admin-history-empty">No tenés solicitudes pendientes.</p>
                 ) : (
                   requests.map((req) => (
                     <div key={req.id} className="friends-list-item">

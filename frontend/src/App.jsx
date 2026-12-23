@@ -104,7 +104,7 @@ function App() {
                 <div className="app">
                   <div className="main-panel">
                     <h1>OidoMusical</h1>
-                    <p className="subtitle">Tararea una canción y descubre su nombre</p>
+                    <p className="subtitle">Tarareá una canción y descubrí su nombre</p>
                     <AudioRecorder onHistoryUpdate={handleHistoryUpdate} />
                   </div>
                   <SearchHistory refreshKey={historyVersion} onClear={handleHistoryUpdate} />

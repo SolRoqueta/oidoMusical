@@ -23,7 +23,7 @@ export default function Login() {
   };
 
   const handleGoogleError = () => {
-    setError("Error al iniciar sesión con Google. Intenta de nuevo.");
+    setError("Error al iniciar sesión con Google. Intentá de nuevo.");
   };
 
   return (
@@ -35,7 +35,7 @@ export default function Login() {
           </svg>
         </div>
         <h2 className="auth-title">OidoMusical</h2>
-        <p className="auth-subtitle">Tararea una canción y descubre su nombre</p>
+        <p className="auth-subtitle">Tarareá una canción y descubrí su nombre</p>
 
         {!backendReady && (
           <p className="auth-loading">Conectando con el servidor...</p>
