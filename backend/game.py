@@ -118,7 +118,12 @@ async def _finish_solo_run(user_id: int) -> dict | None:
         "players": 1,
         "best_streak": run["best_streak"],
     }
-    (result_id,) = await asyncio.to_thread(game_results.save_results, [row])
+    try:
+        (result_id,) = await asyncio.to_thread(game_results.save_results, [row])
+    except Exception:
+        # Keep the run so a retry can still save it (unless a new one started meanwhile)
+        _solo_runs.setdefault(user_id, run)
+        raise
     logger.info("solo run saved user_id=%s hits=%d rounds=%d", user_id, run["hits"], run["rounds"])
     return game_results.result_info(row, result_id)
 
@@ -382,6 +387,7 @@ async def get_song(
         except Exception:
             # Losing an unfinished run must not stop the new one
             logger.exception("could not save the previous solo run of user_id=%s", user["id"])
+            _solo_runs.pop(user["id"], None)
 
     chosen = [g for g in genre_ids if g] or ([genre_id] if genre_id else [])
     genre = random.choice(chosen) if chosen else 0
@@ -809,8 +815,11 @@ class RoomState:
             return
         if not tracks:
             logger.error("room=%s no tracks available for genre %s", self.room_id, genre_id)
+            # Take before LOBBY: _take_results records nothing in the lobby
+            pending = self._take_results(list(self.players.values()))
             await self.broadcast({"type": "error", "message": "No hay canciones disponibles"})
             self.state = self.LOBBY
+            await self._save_and_send_results(pending)
             return
 
         track = random.choice(tracks)
