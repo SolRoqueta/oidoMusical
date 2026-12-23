@@ -20,7 +20,7 @@ function extensionFor(mimeType) {
   return "webm";
 }
 
-export default function AudioRecorder({ onHistoryUpdate }) {
+export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecognized }) {
   const [recording, setRecording] = useState(false);
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState(null);
@@ -142,6 +142,8 @@ export default function AudioRecorder({ onHistoryUpdate }) {
       }
       const data = await res.json();
       setResults(data);
+      // /recognize already logged the match, so the top of the day may have changed.
+      if (data.found) onRecognized?.();
     } catch {
       setError("Error al enviar el audio. Verifica que el backend esté corriendo.");
     } finally {
@@ -247,9 +249,10 @@ export default function AudioRecorder({ onHistoryUpdate }) {
                     {publishState[i] === "ask" && (
                       <PublishSongPrompt
                         song={song}
-                        onDone={(published) =>
-                          setPublishState((prev) => ({ ...prev, [i]: published ? "published" : "dismissed" }))
-                        }
+                        onDone={(published) => {
+                          setPublishState((prev) => ({ ...prev, [i]: published ? "published" : "dismissed" }));
+                          if (published) onPublished?.();
+                        }}
                       />
                     )}
                     {publishState[i] === "published" && (
