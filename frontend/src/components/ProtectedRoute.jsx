@@ -1,8 +1,10 @@
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { savePostLoginRedirect } from "../utils/redirect";
 
 export default function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -13,6 +15,10 @@ export default function ProtectedRoute({ children }) {
   }
 
   if (!user) {
+    // An invite link opened while logged out: come back to it after logging in.
+    if (location.pathname.startsWith("/invite/")) {
+      savePostLoginRedirect(location.pathname);
+    }
     return <Navigate to="/login" replace />;
   }
 

@@ -1,27 +1,179 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { getFriends } from "../utils/social";
+import { getFriends, createInvite } from "../utils/social";
+import { getProfileExtras, updateProfileExtras } from "../utils/profile";
+import ProfileExtras from "../components/ProfileExtras";
+import ProfileExtrasEditor from "../components/ProfileExtrasEditor";
+import MusicLoadingOverlay from "../components/MusicLoadingOverlay";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
+// Keep in sync with VALID_AVATARS in backend/auth.py. Music-only: no animals.
 const AVATARS = [
-  { id: "default", emoji: "\ud83d\udc64" },
-  { id: "cat", emoji: "\ud83d\udc31" },
-  { id: "dog", emoji: "\ud83d\udc36" },
-  { id: "fox", emoji: "\ud83e\udd8a" },
-  { id: "panda", emoji: "\ud83d\udc3c" },
-  { id: "owl", emoji: "\ud83e\udd89" },
-  { id: "rabbit", emoji: "\ud83d\udc30" },
-  { id: "bear", emoji: "\ud83d\udc3b" },
-  { id: "koala", emoji: "\ud83d\udc28" },
-  { id: "penguin", emoji: "\ud83d\udc27" },
-  { id: "music", emoji: "\ud83c\udfb5" },
-  { id: "headphones", emoji: "\ud83c\udfa7" },
+  { id: "default", emoji: "🎶" },
+  { id: "music", emoji: "🎵" },
+  { id: "headphones", emoji: "🎧" },
+  { id: "guitar", emoji: "🎸" },
+  { id: "piano", emoji: "🎹" },
+  { id: "drum", emoji: "🥁" },
+  { id: "microphone", emoji: "🎤" },
+  { id: "saxophone", emoji: "🎷" },
+  { id: "trumpet", emoji: "🎺" },
+  { id: "violin", emoji: "🎻" },
+  { id: "score", emoji: "🎼" },
+  { id: "radio", emoji: "📻" },
+  { id: "accordion", emoji: "🪗" },
 ];
 
+const DEFAULT_AVATAR_EMOJI = AVATARS[0].emoji;
+const EMPTY_EXTRAS = {
+  bio: "",
+  favoriteGenres: [],
+  favoriteSongs: [],
+  favoriteArtists: [],
+  spotifyUrl: "",
+  youtubeMusicUrl: "",
+};
+
+const ids = (items) => items.map((i) => i.id);
+
+// Only the fields that changed: the backend keeps the ones we don't send.
+function extrasChanges(draft, saved) {
+  const changes = {};
+  if (draft.bio.trim() !== saved.bio) changes.bio = draft.bio;
+  for (const [field, key] of [
+    ["favoriteGenres", "genre_ids"],
+    ["favoriteSongs", "song_ids"],
+    ["favoriteArtists", "artist_ids"],
+  ]) {
+    if (ids(draft[field]).join() !== ids(saved[field]).join()) changes[key] = ids(draft[field]);
+  }
+  if (draft.spotifyUrl.trim() !== saved.spotifyUrl) changes.spotify_url = draft.spotifyUrl;
+  if (draft.youtubeMusicUrl.trim() !== saved.youtubeMusicUrl) changes.youtube_music_url = draft.youtubeMusicUrl;
+  return changes;
+}
+
 export function getAvatarEmoji(avatarId) {
-  return AVATARS.find((a) => a.id === avatarId)?.emoji || "\ud83d\udc64";
+  return AVATARS.find((a) => a.id === avatarId)?.emoji || DEFAULT_AVATAR_EMOJI;
+}
+
+const SHARE_FEEDBACK_MS = 3000;
+// Some browsers leave clipboard.writeText pending (e.g. waiting on a permission prompt).
+const CLIPBOARD_TIMEOUT_MS = 1500;
+
+function copyToClipboard(text) {
+  if (!navigator.clipboard?.writeText) return Promise.reject(new Error("no clipboard"));
+  return Promise.race([
+    navigator.clipboard.writeText(text),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("clipboard timeout")), CLIPBOARD_TIMEOUT_MS)),
+  ]);
+}
+
+// Native share sheet only on touch devices (phones/tablets); desktops copy the link.
+function canUseNativeShare(data) {
+  if (typeof navigator.share !== "function") return false;
+  if (!window.matchMedia?.("(pointer: coarse)").matches) return false;
+  return typeof navigator.canShare !== "function" || navigator.canShare(data);
+}
+
+function ShareProfile({ username }) {
+  const [inviteUrl, setInviteUrl] = useState(null);
+  const [feedback, setFeedback] = useState(null);
+  const [error, setError] = useState(null);
+  const [showManual, setShowManual] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const feedbackTimer = useRef(null);
+
+  const loadInvite = useCallback(async () => {
+    const data = await createInvite();
+    const url = `${window.location.origin}${data.path}`;
+    setInviteUrl(url);
+    return url;
+  }, []);
+
+  // Generate the link up front so the click can share/copy right away: Safari only
+  // allows share/clipboard while the click is still "fresh".
+  useEffect(() => {
+    loadInvite().catch(() => {
+      // Retried on click.
+    });
+    return () => clearTimeout(feedbackTimer.current);
+  }, [loadInvite]);
+
+  const flash = (msg) => {
+    setFeedback(msg);
+    clearTimeout(feedbackTimer.current);
+    feedbackTimer.current = setTimeout(() => setFeedback(null), SHARE_FEEDBACK_MS);
+  };
+
+  const handleShare = async () => {
+    setError(null);
+    let url = inviteUrl;
+    if (!url) {
+      setBusy(true);
+      try {
+        url = await loadInvite();
+      } catch (err) {
+        setError(err.message);
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    const shareData = {
+      title: "OidoMusical",
+      text: `\ud83c\udfb5 Agregame como amigo en OidoMusical: soy ${username}`,
+      url,
+    };
+    if (canUseNativeShare(shareData)) {
+      try {
+        await navigator.share(shareData);
+        return;
+      } catch (err) {
+        if (err?.name === "AbortError") return; // The user closed the share sheet.
+        // Otherwise fall back to copying.
+      }
+    }
+
+    try {
+      await copyToClipboard(url);
+      setShowManual(false);
+      flash("\u00a1Link copiado!");
+    } catch {
+      // No clipboard access (old browser / not allowed): show the link to copy by hand.
+      setShowManual(true);
+    }
+  };
+
+  return (
+    <div className="profile-share">
+      <button type="button" className="btn-profile-share" onClick={handleShare} disabled={busy}>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+          <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/>
+        </svg>
+        {busy ? "Generando link..." : "Compartir perfil"}
+      </button>
+      <p className="profile-share-hint">
+        Mandale el link a tus amigos para que te agreguen. Vence en 7 días.
+      </p>
+      {feedback && <p className="profile-success" role="status">{feedback}</p>}
+      {error && <p className="auth-error">{error}</p>}
+      {showManual && inviteUrl && (
+        <div className="profile-share-manual">
+          <label className="profile-label" htmlFor="profile-share-link">Copiá este link:</label>
+          <input
+            id="profile-share-link"
+            className="auth-input"
+            value={inviteUrl}
+            readOnly
+            onFocus={(e) => e.target.select()}
+          />
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function Profile() {
@@ -33,13 +185,25 @@ export default function Profile() {
   const [success, setSuccess] = useState(null);
   const [saving, setSaving] = useState(false);
   const [friendsCount, setFriendsCount] = useState(0);
+  const [extras, setExtras] = useState(EMPTY_EXTRAS);
+  const [draftExtras, setDraftExtras] = useState(EMPTY_EXTRAS);
+  const [extrasError, setExtrasError] = useState(null);
+  // Until extras load, the draft is EMPTY_EXTRAS: diffing it would clear every saved field.
+  const [extrasLoaded, setExtrasLoaded] = useState(false);
 
   useEffect(() => {
     getFriends().then((f) => setFriendsCount(f.length));
+    getProfileExtras()
+      .then((data) => {
+        setExtras(data);
+        setExtrasLoaded(true);
+      })
+      .catch((err) => setExtrasError(err.message));
   }, []);
 
   const handleEdit = () => {
     setEditing(true);
+    setDraftExtras(extras);
     setError(null);
     setSuccess(null);
   };
@@ -48,6 +212,7 @@ export default function Profile() {
     setEditing(false);
     setUsername(user.username);
     setSelectedAvatar(user.avatar || "default");
+    setDraftExtras(extras);
     setError(null);
     setSuccess(null);
   };
@@ -62,13 +227,26 @@ export default function Profile() {
     if (username !== user.username) body.username = username;
     if (selectedAvatar !== (user.avatar || "default")) body.avatar = selectedAvatar;
 
-    if (Object.keys(body).length === 0) {
+    const extrasBody = extrasLoaded ? extrasChanges(draftExtras, extras) : {};
+
+    if (Object.keys(body).length === 0 && Object.keys(extrasBody).length === 0) {
       setError("No hay cambios para guardar");
       setSaving(false);
       return;
     }
 
     try {
+      // Extras first: they are the ones most likely to be rejected (links, Deezer).
+      if (Object.keys(extrasBody).length > 0) {
+        const saved = await updateProfileExtras(extrasBody);
+        setExtras(saved);
+        setDraftExtras(saved);
+      }
+      if (Object.keys(body).length === 0) {
+        setSuccess("Perfil actualizado correctamente");
+        setEditing(false);
+        return;
+      }
       const res = await fetch(`${API_URL}/auth/profile`, {
         method: "PUT",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -91,6 +269,7 @@ export default function Profile() {
 
   return (
     <div className="profile-page">
+      {saving && <MusicLoadingOverlay message="Guardando perfil..." />}
       <div className="profile-card">
         <Link to="/" className="user-detail-back">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
@@ -142,6 +321,8 @@ export default function Profile() {
                 />
               </div>
 
+              {extrasLoaded && <ProfileExtrasEditor value={draftExtras} onChange={setDraftExtras} />}
+
               {error && <p className="auth-error">{error}</p>}
               {success && <p className="profile-success">{success}</p>}
 
@@ -178,11 +359,22 @@ export default function Profile() {
               </div>
             </div>
 
+            {extrasError ? (
+              <p className="auth-error">{extrasError}</p>
+            ) : (
+              <ProfileExtras
+                extras={extras}
+                emptyText="Todavía no completaste tu bio, tus géneros, canciones y artistas favoritos. Tocá «Editar perfil» para agregarlos."
+              />
+            )}
+
             {success && <p className="profile-success">{success}</p>}
 
-            <button className="btn btn-auth" onClick={handleEdit}>
+            <button className="btn btn-auth" onClick={handleEdit} disabled={!extrasLoaded && !extrasError}>
               Editar perfil
             </button>
+
+            {user.role !== "admin" && <ShareProfile username={user.username} />}
           </div>
         )}
       </div>

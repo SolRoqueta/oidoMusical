@@ -13,6 +13,7 @@ import SoloGame from "./pages/SoloGame";
 import GameRooms from "./pages/GameRooms";
 import Friends from "./pages/Friends";
 import PublicProfile from "./pages/PublicProfile";
+import Invite from "./pages/Invite";
 import "./App.css";
 
 function App() {
@@ -174,6 +175,14 @@ function App() {
           element={
             <ProtectedRoute>
               <PublicProfile />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/invite/:token"
+          element={
+            <ProtectedRoute>
+              <Invite />
             </ProtectedRoute>
           }
         />
