@@ -3922,6 +3922,22 @@ body {
   }
 }
 
+/* These are width: 100% plus padding with content-box sizing, so on narrow
+   screens they come out wider than the viewport. Desktop is unchanged. */
+@media (max-width: 768px) {
+  .auth-card,
+  .friends-card,
+  .game-card,
+  .game-result-summary,
+  .game-rooms-card,
+  .game-scoreboard,
+  .game-song-card,
+  .profile-card,
+  .waveform-player {
+    box-sizing: border-box;
+  }
+}
+
 /* iOS Safari zooms into any focused field under 16px. */
 @media (max-width: 768px) {
   .auth-input,
