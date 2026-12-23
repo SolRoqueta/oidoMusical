@@ -72,7 +72,7 @@ function App() {
               </button>
             </div>
           ) : (
-            <span className="navbar-title">OidoMusical</span>
+            <span className="navbar-title">Oído Musical</span>
           )}
           <div className="theme-switch" onClick={() => setDark((d) => !d)} title={dark ? "Modo claro" : "Modo oscuro"}>
             <div className={`theme-switch-track ${dark ? "dark" : ""}`}>
@@ -103,7 +103,7 @@ function App() {
               ) : (
                 <div className="app">
                   <div className="main-panel">
-                    <h1>OidoMusical</h1>
+                    <h1>Oído Musical</h1>
                     <p className="subtitle">Tarareá una canción y descubrí su nombre</p>
                     <AudioRecorder onHistoryUpdate={handleHistoryUpdate} />
                   </div>

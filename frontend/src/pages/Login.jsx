@@ -34,7 +34,7 @@ export default function Login() {
             <path d="M12 3v10.55A4 4 0 1014 17V7h4V3h-6z" />
           </svg>
         </div>
-        <h2 className="auth-title">OidoMusical</h2>
+        <h2 className="auth-title">Oído Musical</h2>
         <p className="auth-subtitle">Tarareá una canción y descubrí su nombre</p>
 
         {!backendReady && (
