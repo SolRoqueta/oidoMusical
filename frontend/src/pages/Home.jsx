@@ -20,8 +20,8 @@ export default function Home() {
       <FriendsFeed refreshKey={feedVersion} />
       <aside className="home-side">
         <div className="main-panel">
-          <h1>OidoMusical</h1>
-          <p className="subtitle">Tararea una canción y descubre su nombre</p>
+          <h1>Oído Musical</h1>
+          <p className="subtitle">Tarareá una canción y descubrí su nombre</p>
           <AudioRecorder
             onHistoryUpdate={handleHistoryUpdate}
             onPublished={handlePublished}

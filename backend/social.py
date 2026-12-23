@@ -346,7 +346,7 @@ def get_public_profile(user_id: int, user: dict = Depends(get_current_user)):
 
 INVITE_INVALID = "El link de invitación no es válido. Pedile a tu amigo que te comparta uno nuevo."
 INVITE_EXPIRED = "El link de invitación venció. Pedile a tu amigo que te comparta uno nuevo."
-INVITE_SHARER_GONE = "La persona que te invitó ya no tiene cuenta en OidoMusical."
+INVITE_SHARER_GONE = "La persona que te invitó ya no tiene cuenta en Oído Musical."
 INVITE_SHARER_ADMIN = "Este link no sirve para agregar amigos: es de una cuenta de administrador."
 INVITE_ADMIN_VIEWER = "Las cuentas de administrador no usan amigos."
 INVITE_OWN_LINK = "Este es tu propio link de invitación. Compartilo con tus amigos para que te agreguen."
