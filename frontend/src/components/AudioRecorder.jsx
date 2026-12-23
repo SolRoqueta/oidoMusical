@@ -20,7 +20,7 @@ function extensionFor(mimeType) {
   return "webm";
 }
 
-export default function AudioRecorder({ onHistoryUpdate }) {
+export default function AudioRecorder({ onHistoryUpdate, onPublished }) {
   const [recording, setRecording] = useState(false);
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState(null);
@@ -247,9 +247,10 @@ export default function AudioRecorder({ onHistoryUpdate }) {
                     {publishState[i] === "ask" && (
                       <PublishSongPrompt
                         song={song}
-                        onDone={(published) =>
-                          setPublishState((prev) => ({ ...prev, [i]: published ? "published" : "dismissed" }))
-                        }
+                        onDone={(published) => {
+                          setPublishState((prev) => ({ ...prev, [i]: published ? "published" : "dismissed" }));
+                          if (published) onPublished?.();
+                        }}
                       />
                     )}
                     {publishState[i] === "published" && (

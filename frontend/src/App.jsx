@@ -1,8 +1,6 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { Routes, Route, Navigate, Link, useLocation } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
-import AudioRecorder from "./components/AudioRecorder";
-import SearchHistory from "./components/SearchHistory";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Login from "./pages/Login";
 import Admin from "./pages/Admin";
@@ -14,10 +12,10 @@ import GameRooms from "./pages/GameRooms";
 import Friends from "./pages/Friends";
 import PublicProfile from "./pages/PublicProfile";
 import Invite from "./pages/Invite";
+import Home from "./pages/Home";
 import "./App.css";
 
 function App() {
-  const [historyVersion, setHistoryVersion] = useState(0);
   const [dark, setDark] = useState(() => localStorage.getItem("oidoMusical_theme") === "dark");
   const { user, logout } = useAuth();
   const location = useLocation();
@@ -33,10 +31,6 @@ function App() {
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
     localStorage.setItem("oidoMusical_theme", dark ? "dark" : "light");
   }, [dark]);
-
-  const handleHistoryUpdate = useCallback(() => {
-    setHistoryVersion((v) => v + 1);
-  }, []);
 
   return (
     <>
@@ -102,14 +96,7 @@ function App() {
               {user?.role === "admin" ? (
                 <Navigate to="/admin" replace />
               ) : (
-                <div className="app">
-                  <div className="main-panel">
-                    <h1>OidoMusical</h1>
-                    <p className="subtitle">Tararea una canción y descubre su nombre</p>
-                    <AudioRecorder onHistoryUpdate={handleHistoryUpdate} />
-                  </div>
-                  <SearchHistory refreshKey={historyVersion} onClear={handleHistoryUpdate} />
-                </div>
+                <Home />
               )}
             </ProtectedRoute>
           }

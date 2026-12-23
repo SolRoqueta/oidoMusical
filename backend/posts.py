@@ -61,7 +61,7 @@ def _normalize_comment(value: str | None) -> str | None:
     return comment
 
 
-async def _deezer_match(title: str, artist: str) -> dict:
+async def deezer_match(title: str, artist: str) -> dict:
     """Best-effort Deezer id and cover for a recognized song ({} when not found)."""
     try:
         async with httpx.AsyncClient(timeout=DEEZER_TIMEOUT) as client:
@@ -98,7 +98,7 @@ async def _song_payload(cursor, user_id: int, song: SongRef | None) -> dict:
         "deezerId": None,
         "cover": "",
     }
-    payload.update(await _deezer_match(row["title"], row["artist"]))
+    payload.update(await deezer_match(row["title"], row["artist"]))
     return payload
 
 

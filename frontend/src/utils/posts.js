@@ -46,3 +46,22 @@ export function getFeed(cursor) {
   const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
   return request(`/posts/feed${query}`, {}, "No se pudo cargar el feed");
 }
+
+export async function getTopSongsToday() {
+  try {
+    return await request("/songs/top-today", {}, "No se pudo cargar el top del día");
+  } catch {
+    return [];
+  }
+}
+
+export function formatPostDate(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  const minutes = Math.round((Date.now() - date.getTime()) / 60000);
+  if (minutes < 1) return "recién";
+  if (minutes < 60) return `hace ${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `hace ${hours} h`;
+  return date.toLocaleDateString("es-AR", { day: "numeric", month: "short" });
+}

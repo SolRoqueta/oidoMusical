@@ -3118,3 +3118,220 @@ button.game-option.game-option-chosen:disabled {
   color: var(--accent);
   font-weight: 600;
 }
+
+/* ── Home: friends feed + humming panel ── */
+.home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2rem;
+  align-items: start;
+  width: 100%;
+  padding: 2rem;
+  box-sizing: border-box;
+}
+
+.home-feed h2,
+.top-today h2 {
+  color: var(--text-heading);
+  font-size: 1.2rem;
+  margin: 0 0 1rem;
+}
+
+.home-side {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  text-align: center;
+  min-width: 0;
+}
+
+.home-history .history {
+  border-left: none;
+  padding-left: 0;
+  position: static;
+  max-height: none;
+  overflow: visible;
+}
+
+@media (max-width: 768px) {
+  .home {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 1rem;
+  }
+}
+
+.feed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.feed-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 2rem 1rem;
+  background: var(--card-bg);
+  border: 1px dashed var(--card-border);
+  border-radius: 14px;
+  color: var(--text-secondary);
+}
+
+.feed-empty p {
+  margin: 0;
+}
+
+.feed-empty-icon {
+  font-size: 2rem;
+}
+
+.feed-empty .btn-save {
+  text-decoration: none;
+}
+
+.feed-more {
+  margin: 1rem auto 0;
+  display: flex;
+}
+
+.post-card {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  padding: 0.9rem 1.1rem;
+  box-shadow: 0 2px 8px var(--card-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  text-align: left;
+}
+
+.post-header {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+}
+
+.post-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  text-decoration: none;
+  color: var(--song-title-color);
+  font-weight: 700;
+}
+
+.post-avatar {
+  font-size: 1.3rem;
+}
+
+.post-action {
+  color: var(--text-secondary);
+}
+
+.post-date {
+  margin-left: auto;
+  color: var(--date-color);
+  font-size: 0.78rem;
+}
+
+.post-delete {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 0.85rem;
+  padding: 0 0.25rem;
+}
+
+.post-delete:hover:not(:disabled) {
+  color: #e05a6a;
+}
+
+.post-song {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.post-cover,
+.top-today-cover {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.post-cover-empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--btn-save-bg);
+  font-size: 1.5rem;
+}
+
+.post-song-info,
+.top-today-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.post-song-info .song-title,
+.post-song-info .song-artist,
+.top-today-info .song-title,
+.top-today-info .song-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.post-comment {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.top-today-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  text-align: left;
+}
+
+.top-today-item {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  padding: 0.5rem 0.8rem;
+}
+
+.top-today-pos {
+  width: 1.5rem;
+  text-align: center;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.top-today-cover {
+  width: 44px;
+  height: 44px;
+}
+
+.top-today-count {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}

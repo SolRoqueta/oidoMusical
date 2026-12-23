@@ -123,10 +123,20 @@ def init_db():
                 spotify_url VARCHAR(500) DEFAULT '',
                 youtube_url VARCHAR(500) DEFAULT '',
                 score FLOAT DEFAULT 0,
+                search_id VARCHAR(32) DEFAULT NULL,
+                match_rank TINYINT DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                INDEX idx_search_log_rank_created (match_rank, created_at)
             )
         """)
+        # One /recognize call writes one row per candidate: search_id groups them and
+        # match_rank orders them by score (0 = best match), for the top songs of the day.
+        # Older rows keep NULL and are left out of the top.
+        _add_column(conn, cursor, "search_log", "search_id", "VARCHAR(32) DEFAULT NULL")
+        if _add_column(conn, cursor, "search_log", "match_rank", "TINYINT DEFAULT NULL"):
+            cursor.execute("CREATE INDEX idx_search_log_rank_created ON search_log (match_rank, created_at)")
+            conn.commit()
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS friendships (
                 id INT AUTO_INCREMENT PRIMARY KEY,
