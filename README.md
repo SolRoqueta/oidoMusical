@@ -1,194 +1,276 @@
 # OidoMusical
 
-Aplicacion web que reconoce canciones por tarareo usando ACRCloud. Incluye sistema de autenticacion, historial de busquedas y panel de administracion.
+Aplicación web para reconocer canciones por tarareo y jugar a adivinar canciones, solo o con amigos.
 
-## Tecnologias
+- **Reconocimiento:** tarareás o grabás un fragmento y la app te dice qué canción es (ACRCloud), con links a Spotify y YouTube.
+- **Juego solo:** elegís un género, escuchás un preview de 30 s y adivinás entre 4 opciones.
+- **Multijugador:** creás una sala, invitás amigos y compiten en tiempo real por WebSocket.
+- **Social:** buscar usuarios, solicitudes de amistad y perfiles públicos.
+- **Administración:** gestión de usuarios y roles, y el historial de búsquedas de cada usuario.
 
-**Backend:** Python, FastAPI, MySQL, bcrypt, JWT (PyJWT)
-**Frontend:** React 19, Vite, react-router-dom
-**API externa:** ACRCloud (reconocimiento de audio)
+## Tecnologías
 
-## Requisitos
+| Capa | Stack |
+|------|-------|
+| Backend | Python 3.12, FastAPI, WebSockets, MySQL / TiDB Serverless, PyJWT, google-auth |
+| Frontend | React 19, Vite, react-router-dom, @react-oauth/google |
+| APIs externas | ACRCloud (reconocimiento de audio), Deezer (géneros, charts y previews) |
+| Deploy | Render (backend), Vercel (frontend), TiDB Serverless (base de datos) |
 
+## Desarrollo local
+
+### Requisitos
 - Python 3.12+
 - Node.js 18+
-- MySQL 9.0
-- Cuenta en ACRCloud
-
-## Instalacion
+- MySQL 8+ (o una base TiDB Serverless)
+- Cuenta en [ACRCloud](https://www.acrcloud.com/) (proyecto de reconocimiento de audio y de tarareo)
+- Proyecto en [Google Cloud](https://console.cloud.google.com/apis/credentials) con un Client ID de OAuth 2.0 de tipo "Web application"
 
 ### Base de datos
-
 ```sql
 CREATE DATABASE oido_musical;
 ```
+Las tablas se crean y migran solas al iniciar el backend.
 
 ### Backend
-
 ```bash
 cd backend
 pip install -r requirements.txt
+cp .env.example .env   # y completar los valores
+uvicorn main:app --reload
 ```
-
-Configurar el archivo `backend/.env`:
-
-```
-ACR_ACCESS_KEY=<tu_clave>
-ACR_ACCESS_SECRET=<tu_secreto>
-ACR_HOST=identify-us-west-2.acrcloud.com
-
-DB_HOST=localhost
-DB_USER=root
-DB_PASSWORD=<tu_password>
-DB_NAME=oido_musical
-
-JWT_SECRET=<un_secreto_largo_y_aleatorio>
-```
+Queda en http://127.0.0.1:8000.
 
 ### Frontend
-
 ```bash
 cd frontend
 npm install
-```
-
-## Ejecucion
-
-### Backend
-
-```bash
-cd backend
-uvicorn main:app --reload
-```
-
-Se ejecuta en http://127.0.0.1:8000
-
-### Frontend
-
-```bash
-cd frontend
+cp .env.example .env   # y completar los valores
 npm run dev
 ```
+Queda en http://localhost:5173.
 
-Se ejecuta en http://localhost:5173
+### Google OAuth
+1. En Google Cloud Console, configurar la pantalla de consentimiento de OAuth.
+2. Crear una credencial **OAuth 2.0 → Web application**.
+3. Agregar en "Authorized JavaScript origins" `http://localhost:5173` y la URL de producción del frontend.
+4. Usar el mismo Client ID en `GOOGLE_CLIENT_ID` (backend) y en `VITE_GOOGLE_CLIENT_ID` (frontend).
+
+## Variables de entorno
+
+### Backend (`backend/.env`)
+| Variable | Obligatoria | Descripción |
+|----------|:-----------:|-------------|
+| `JWT_SECRET` | ✅ | Secreto para firmar los tokens. **Mínimo 32 caracteres**: sin él el backend no arranca. Generar con `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `GOOGLE_CLIENT_ID` | ✅ | Client ID de OAuth de Google |
+| `ACR_ACCESS_KEY` / `ACR_ACCESS_SECRET` | ✅ | Credenciales de ACRCloud. Sin ellas, `/recognize` responde 503 |
+| `ACR_HOST` | | Host de ACRCloud (por defecto `identify-us-west-2.acrcloud.com`) |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | ✅ | Conexión a MySQL (`DB_PORT` por defecto 3306) |
+| `DB_SSL` | | `true` para bases en la nube (TiDB Serverless: `DB_SSL=true`, `DB_PORT=4000`) |
+| `FRONTEND_URL` | ✅ | Orígenes permitidos por CORS, separados por coma |
+| `ADMIN_EMAILS` | | Emails (separados por coma) que quedan como admin al loguearse con Google. Ver [Administradores](#administradores) |
+| `LOG_LEVEL` | | `DEBUG`, `INFO` (por defecto), `WARNING` o `ERROR` |
+
+Las variables reales del entorno tienen prioridad sobre el archivo `.env`.
+
+### Frontend (`frontend/.env`)
+| Variable | Descripción |
+|----------|-------------|
+| `VITE_API_URL` | URL del backend, sin `/` final (local: `http://localhost:8000`) |
+| `VITE_GOOGLE_CLIENT_ID` | El mismo Client ID que `GOOGLE_CLIENT_ID` |
+
+## Autenticación
+
+- El login es solo con **Google**. El frontend obtiene un ID token de Google y lo envía a `POST /auth/google`. El backend lo verifica y devuelve un JWT propio, que dura 24 horas.
+- **Primer login:** se crea el usuario. El username sale del nombre de la cuenta de Google; si ya existe o es muy largo, se ajusta automáticamente (`Juan Pérez-2`).
+- **Cuenta existente:** si ya hay un usuario con ese email, se le vincula la cuenta de Google.
+- **Uso del token:** el JWT va en `Authorization: Bearer <token>` y, en el WebSocket, como query param `?token=`.
+
+### Administradores
+- **Crear admins:** en una base nueva, el primer admin se crea poniendo su email en `ADMIN_EMAILS`. Al loguearse con Google (con el email verificado), el usuario queda como `admin`. Sacar un email de la lista **no** le quita el rol.
+- **Gestión desde el panel** (`/admin`), un admin puede:
+  - promover o degradar a otros usuarios, pero no cambiar su propio rol;
+  - editar usernames y emails;
+  - eliminar usuarios, salvo a sí mismo.
+- **Siempre queda al menos un admin:** el sistema no permite degradar ni eliminar al último.
+- **Revocación inmediata:** los permisos de admin se leen siempre desde la base, así que degradar a alguien tiene efecto en el momento.
+- **Limitación:** los admins no tienen acceso a las secciones de usuario (reconocer, amigos). La app los redirige siempre al panel.
+
+## Juego
+
+Los previews de 30 s y los géneros vienen de los charts de Deezer.
+
+### Reglas
+1. Suena una canción. Cualquier jugador puede presionar **PARAR** (una vez por ronda).
+2. Quien para tiene **10 s** para elegir la canción entre **4 opciones**. Las opciones son "Título — Artista"; los 3 distractores salen del mismo chart.
+3. **Si acierta:** +1 punto y termina la ronda.
+4. **Si se equivoca, se le acaba el tiempo o elige "Me rindo":** pierde su PARAR en esa ronda y la canción **sigue desde donde se pausó** para el resto.
+5. **"Seguir escuchando":** el que paró renuncia a responder, pierde su PARAR y la canción sigue.
+6. **Fin de la ronda sin ganador:** cuando se cumplen 30 s de escucha en total, o cuando ya nadie puede parar, la canción se revela.
+7. El tiempo de pensar **no** descuenta de los 30 s de escucha.
+
+En el **modo solo** las reglas son las mismas, con una sola oportunidad: una respuesta incorrecta termina la ronda.
+
+### Salas multijugador
+- El creador elige a quién invitar entre sus amigos. Los invitados ven la sala en `/game`.
+- El creador elige los géneros, inicia la partida, avanza de ronda y puede volver al lobby o cerrar la sala.
+- Las salas viven **en la memoria del servidor**: se pierden si el backend se reinicia, y por eso Render corre con un solo worker.
+
+## API
+
+Todas las rutas, salvo `/health` y `/auth/google`, requieren `Authorization: Bearer <token>`.
+
+### Autenticación y perfil
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| POST | `/auth/google` | Login con un ID token de Google: `{ credential }` → `{ token, user }` |
+| GET | `/auth/me` | Usuario actual |
+| PUT | `/auth/profile` | Cambiar `username` (de 3 a 50 caracteres) y/o `avatar`. Devuelve un token nuevo |
+
+### Reconocimiento
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| POST | `/recognize` | `multipart/form-data` con el campo `audio`: webm, mp4/m4a o aac, máximo 5 MB |
+| GET | `/health` | Estado del servidor (sin auth) |
+
+### Historial
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| GET | `/history` | Canciones guardadas (últimas 50) |
+| POST | `/history` | Guardar una canción |
+| DELETE | `/history` | Limpiar el historial (se ocultan los registros, no se borran) |
+
+### Social
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| GET | `/social/search?q=` | Buscar usuarios, con el estado de amistad de cada uno |
+| POST | `/social/friends/request` | Enviar una solicitud: `{ receiver_id }`. Si el otro ya te había enviado una, se aceptan las dos |
+| GET | `/social/friends/requests` | Solicitudes recibidas pendientes |
+| PUT | `/social/friends/requests/{id}/accept` | Aceptar una solicitud |
+| PUT | `/social/friends/requests/{id}/reject` | Rechazar una solicitud |
+| GET | `/social/friends` | Lista de amigos |
+| DELETE | `/social/friends/{friendship_id}` | Eliminar un amigo |
+| GET | `/social/users/{id}` | Perfil público |
+
+### Juego (solo)
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| GET | `/game/genres` | Géneros de Deezer |
+| GET | `/game/song?genre_id=` | Canción nueva: `{ sessionToken, previewUrl, options }` |
+| POST | `/game/answer` | Responder: `{ sessionToken, optionId }` → `{ correct, correctOptionId, song }` |
+| POST | `/game/reveal?sessionToken=` | Revelar sin responder → `{ song, correctOptionId }` |
+
+### Juego (salas)
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| POST | `/game/rooms` | Crear una sala: `{ invited_ids }`, que tienen que ser amigos |
+| GET | `/game/rooms` | Salas que creaste o a las que te invitaron |
+| DELETE | `/game/rooms/{room_id}` | Cerrar una sala (solo el creador) |
+| WS | `/game/ws/{room_id}?token=` | Conexión de juego |
+
+**Mensajes del cliente al servidor:**
+
+| Mensaje | Descripción |
+|---------|-------------|
+| `start` (con `genres`) | Iniciar la partida (solo el creador) |
+| `stop` | Presionar PARAR |
+| `answer` (con `optionId`) | Responder |
+| `keep_listening` | Renunciar a responder y seguir escuchando |
+| `give_up` | "Me rindo" |
+| `next_round` | Pasar a la ronda siguiente (solo el creador) |
+| `back_to_lobby` | Volver al lobby (solo el creador) |
+
+**Mensajes del servidor al cliente:**
+
+| Mensaje | Descripción |
+|---------|-------------|
+| `state` | Estado actual de la sala al conectarse |
+| `players` | Lista de jugadores |
+| `game_start` | Empieza una canción, con `previewUrl` |
+| `player_stopped` | Alguien presionó PARAR |
+| `options` | Las 4 opciones; solo las recibe quien paró |
+| `answer_wrong` | Alguien se equivocó o se le acabó el tiempo. Trae `offset` para seguir la canción desde donde se pausó |
+| `keep_listening` | Alguien eligió seguir escuchando. Trae `offset` |
+| `round_won` | Alguien acertó. Trae `song`, `scores` y `correctOptionId` |
+| `round_lost` | Nadie acertó. Trae `song`, `scores` y `correctOptionId` |
+| `back_to_lobby` | La sala volvió al lobby |
+| `room_closed` | El creador cerró la sala |
+| `error` | Error, con `message` |
+
+### Administración (solo admin)
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| GET | `/admin/users` | Listar usuarios |
+| PUT | `/admin/users/{id}` | Editar `username`, `email` y/o `role` |
+| DELETE | `/admin/users/{id}` | Eliminar un usuario |
+| GET | `/admin/users/{id}/search-log` | Todas las búsquedas del usuario (últimas 200) |
+| GET | `/admin/users/{id}/saved` | Historial guardado del usuario |
+
+## Base de datos
+
+Las tablas se crean y migran en `init_db()` (`backend/database.py`) al iniciar el backend.
+
+| Tabla | Contenido |
+|-------|-----------|
+| `users` | `id`, `username` (único, hasta 50 caracteres), `email` (único), `google_id` (único), `role` (`user`/`admin`), `avatar`, `created_at`. `password_hash` quedó de la versión con contraseña y ya no se usa |
+| `search_history` | Canciones guardadas por cada usuario: `title`, `artist`, `album`, `spotify_url`, `youtube_url`, `hidden` (borrado lógico), `created_at`. Única por (usuario, título, artista) |
+| `search_log` | Registro automático de cada resultado de `/recognize`, con `score`. Lo ve el admin |
+| `friendships` | `sender_id`, `receiver_id`, `status` (`pending`/`accepted`), fechas |
+
+## Logs
+
+- **Formato:** el backend escribe a stdout con `fecha nivel módulo [request_id] mensaje`.
+- **Request ID:** cada request HTTP tiene un ID, que se toma de `X-Request-ID` o se genera, y se devuelve en la respuesta. Sirve para encontrar en los logs de Render todo lo que pasó en un request.
+- **WebSocket:** los logs del juego incluyen `room=` y `user_id=`.
+
+## Deploy
+
+- **Backend:** Render, con el blueprint `render.yaml`.
+  - `startCommand` usa `--workers 1`, porque las salas viven en memoria.
+  - Las variables con `sync: false` se cargan en el dashboard.
+  - El plan gratuito duerme el servicio cuando está inactivo. El frontend reintenta mientras el backend despierta.
+- **Frontend:** Vercel. Con `vercel.json`, todas las rutas van a `index.html` (SPA). Cargar `VITE_API_URL` y `VITE_GOOGLE_CLIENT_ID` en las variables de entorno del proyecto.
+- **Base de datos:** TiDB Serverless, con `DB_SSL=true` y `DB_PORT=4000`.
 
 ## Estructura del proyecto
 
 ```
 oidoMusical/
 ├── backend/
-│   ├── main.py          # API principal, endpoint /recognize
-│   ├── auth.py          # Autenticacion: register, login, JWT
-│   ├── database.py      # Conexion MySQL, creacion de tablas
-│   ├── history.py       # Historial guardado por el usuario
-│   ├── admin.py         # ABM de usuarios, historial de busquedas
+│   ├── main.py            # App FastAPI, CORS, middleware de logs, /recognize, /health
+│   ├── auth.py            # Login con Google, JWT, perfil, admins (ADMIN_EMAILS)
+│   ├── admin.py           # Gestión de usuarios y roles
+│   ├── history.py         # Historial guardado del usuario
+│   ├── social.py          # Búsqueda de usuarios, amistades, perfil público
+│   ├── game.py            # Juego: modo solo (REST) y salas multijugador (WebSocket)
+│   ├── database.py        # Pool de MySQL, creación y migración de tablas
+│   ├── logging_config.py  # Logger centralizado con request ID
 │   ├── requirements.txt
-│   └── .env
+│   └── .env.example
 ├── frontend/
 │   ├── src/
-│   │   ├── App.jsx              # Rutas y navbar
-│   │   ├── App.css              # Estilos globales
-│   │   ├── main.jsx             # Entry point con Router y AuthProvider
-│   │   ├── index.css            # Variables CSS (light/dark)
-│   │   ├── context/
-│   │   │   └── AuthContext.jsx  # Estado de autenticacion
+│   │   ├── App.jsx                   # Rutas y navbar
+│   │   ├── main.jsx                  # Entry point (Router, GoogleOAuthProvider, AuthProvider)
+│   │   ├── App.css / index.css       # Estilos y tema claro/oscuro
+│   │   ├── context/AuthContext.jsx   # Sesión y login con Google
 │   │   ├── components/
-│   │   │   ├── AudioRecorder.jsx    # Grabacion y resultados
-│   │   │   ├── WaveformPlayer.jsx   # Reproductor estilo WhatsApp
-│   │   │   ├── SearchHistory.jsx    # Historial del usuario
-│   │   │   └── ProtectedRoute.jsx   # Proteccion de rutas
+│   │   │   ├── AudioRecorder.jsx     # Grabación y resultados del reconocimiento
+│   │   │   ├── WaveformPlayer.jsx    # Reproductor con forma de onda
+│   │   │   ├── SearchHistory.jsx     # Historial guardado
+│   │   │   └── ProtectedRoute.jsx    # Rutas que requieren login
 │   │   ├── pages/
-│   │   │   ├── Login.jsx        # Pagina de login
-│   │   │   ├── Register.jsx     # Pagina de registro
-│   │   │   ├── Admin.jsx        # Panel de administracion
-│   │   │   └── UserDetail.jsx   # Detalle de usuario (info + historial)
-│   │   └── utils/
-│   │       └── history.js       # API calls para historial
-│   └── public/
-│       └── favicon.svg
+│   │   │   ├── Login.jsx             # Login con Google
+│   │   │   ├── Profile.jsx           # Mi perfil (username y avatar)
+│   │   │   ├── PublicProfile.jsx     # Perfil de otro usuario
+│   │   │   ├── Friends.jsx           # Amigos y solicitudes
+│   │   │   ├── GameRooms.jsx         # Salas: crear, unirse, cerrar
+│   │   │   ├── Game.jsx              # Partida multijugador (WebSocket)
+│   │   │   ├── SoloGame.jsx          # Modo solo
+│   │   │   ├── Admin.jsx             # Panel de administración
+│   │   │   └── UserDetail.jsx        # Detalle de usuario (admin)
+│   │   └── utils/                    # Llamadas a la API (history, social, gameRooms)
+│   ├── vercel.json
+│   └── .env.example
+├── render.yaml
 └── README.md
 ```
-
-## Base de datos
-
-### Tablas
-
-**users** - Usuarios registrados
-| Campo         | Tipo         | Descripcion                     |
-|---------------|--------------|---------------------------------|
-| id            | INT (PK)     | ID autoincremental              |
-| username      | VARCHAR(50)  | Nombre de usuario (unico)       |
-| email         | VARCHAR(100) | Email (unico)                   |
-| password_hash | VARCHAR(255) | Password hasheada con bcrypt    |
-| role          | VARCHAR(20)  | "user" o "admin"                |
-| created_at    | TIMESTAMP    | Fecha de creacion               |
-
-**search_history** - Canciones guardadas por el usuario
-| Campo       | Tipo         | Descripcion                       |
-|-------------|--------------|-----------------------------------|
-| id          | INT (PK)     | ID autoincremental                |
-| user_id     | INT (FK)     | Referencia a users.id             |
-| title       | VARCHAR(255) | Titulo de la cancion              |
-| artist      | VARCHAR(255) | Artista                           |
-| album       | VARCHAR(255) | Album                             |
-| spotify_url | VARCHAR(500) | Link a Spotify                    |
-| youtube_url | VARCHAR(500) | Link a YouTube                    |
-| created_at  | TIMESTAMP    | Fecha en que se guardo            |
-
-**search_log** - Todas las busquedas realizadas (automatico)
-| Campo       | Tipo         | Descripcion                       |
-|-------------|--------------|-----------------------------------|
-| id          | INT (PK)     | ID autoincremental                |
-| user_id     | INT (FK)     | Referencia a users.id             |
-| title       | VARCHAR(255) | Titulo de la cancion              |
-| artist      | VARCHAR(255) | Artista                           |
-| album       | VARCHAR(255) | Album                             |
-| spotify_url | VARCHAR(500) | Link a Spotify                    |
-| youtube_url | VARCHAR(500) | Link a YouTube                    |
-| score       | FLOAT        | Puntaje de coincidencia           |
-| created_at  | TIMESTAMP    | Fecha de la busqueda              |
-
-## API Endpoints
-
-### Autenticacion
-| Metodo | Ruta            | Descripcion                  | Auth |
-|--------|-----------------|------------------------------|------|
-| POST   | /auth/register  | Registrar nuevo usuario      | No   |
-| POST   | /auth/login     | Iniciar sesion               | No   |
-| GET    | /auth/me        | Obtener usuario actual       | Si   |
-
-### Reconocimiento
-| Metodo | Ruta       | Descripcion                     | Auth |
-|--------|------------|---------------------------------|------|
-| POST   | /recognize | Enviar audio para reconocimiento| Si   |
-| GET    | /health    | Estado del servidor             | No   |
-
-### Historial (usuario)
-| Metodo | Ruta     | Descripcion                      | Auth |
-|--------|----------|----------------------------------|------|
-| GET    | /history | Obtener historial guardado       | Si   |
-| POST   | /history | Guardar cancion en historial     | Si   |
-| DELETE | /history | Limpiar historial                | Si   |
-
-### Administracion (solo admin)
-| Metodo | Ruta                            | Descripcion                        |
-|--------|---------------------------------|------------------------------------|
-| GET    | /admin/users                    | Listar todos los usuarios          |
-| POST   | /admin/users                    | Crear usuario                      |
-| PUT    | /admin/users/{id}               | Editar usuario                     |
-| DELETE | /admin/users/{id}               | Eliminar usuario                   |
-| GET    | /admin/users/{id}/search-log    | Historial completo de busquedas    |
-| GET    | /admin/users/{id}/saved         | Historial guardado del usuario     |
-
-## Funcionalidades
-
-- Reconocimiento de canciones por tarareo (ACRCloud)
-- Links directos a Spotify y YouTube por cada resultado
-- Reproductor de audio estilo WhatsApp con visualizacion de onda
-- Historial de canciones guardadas por el usuario
-- Modo claro/oscuro con persistencia
-- Sistema de login/registro con passwords hasheadas (bcrypt)
-- Tokens JWT con expiracion de 24 horas
-- Panel de administracion con ABM de usuarios
-- Vista de historial completo de cada usuario (para el admin)
-- Responsive (mobile y desktop)
