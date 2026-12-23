@@ -2046,6 +2046,25 @@ h1 {
   }
 }
 
+/* Reveal / round end: song playback control */
+.game-sound-wave.paused .game-wave-bar {
+  animation-play-state: paused;
+}
+
+.btn.game-reveal-toggle {
+  width: auto;
+  padding: 0.45rem 1.1rem;
+  font-size: 0.85rem;
+  margin: 0 0 0.5rem;
+  background: var(--btn-save-bg);
+  color: var(--text);
+  border: 1px solid var(--card-border);
+}
+
+.btn.game-reveal-toggle:hover {
+  border-color: var(--accent);
+}
+
 /* Player join/leave notices */
 .game-toasts {
   position: fixed;
