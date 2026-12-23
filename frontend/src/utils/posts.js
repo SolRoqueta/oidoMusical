@@ -91,3 +91,25 @@ export function addComment(postId, body) {
 export function deleteComment(postId, commentId) {
   return request(`/posts/${postId}/comments/${commentId}`, { method: "DELETE" }, "No se pudo borrar el comentario");
 }
+
+export const REPORT_REASONS = [
+  { value: "inapropiado", label: "Contenido inapropiado" },
+  { value: "spam", label: "Spam" },
+  { value: "otro", label: "Otro" },
+];
+
+export function reportPost(postId, reason) {
+  return request(
+    `/posts/${postId}/report`,
+    { method: "POST", body: JSON.stringify({ reason }) },
+    "No se pudo enviar el reporte"
+  );
+}
+
+export function reportComment(postId, commentId, reason) {
+  return request(
+    `/posts/${postId}/comments/${commentId}/report`,
+    { method: "POST", body: JSON.stringify({ reason }) },
+    "No se pudo enviar el reporte"
+  );
+}

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { getAvatarEmoji } from "../pages/Profile";
-import { getComments, addComment, deleteComment, formatPostDate, COMMENT_MAX_LENGTH } from "../utils/posts";
+import { getComments, addComment, deleteComment, reportComment, formatPostDate, COMMENT_MAX_LENGTH } from "../utils/posts";
+import ReportButton from "./ReportButton";
 
 // Collapsed "Comentarios (n)" toggle; loads the thread the first time it opens.
 export default function PostComments({ postId, initialCount }) {
@@ -80,6 +81,9 @@ export default function PostComments({ postId, initialCount }) {
                     )}
                   </div>
                   <p className="post-comment-body">{c.body}</p>
+                  {!c.isOwn && (
+                    <ReportButton what="comentario" onReport={(reason) => reportComment(postId, c.id, reason)} />
+                  )}
                 </li>
               ))}
             </ul>

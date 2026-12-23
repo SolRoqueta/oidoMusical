@@ -52,6 +52,18 @@ class ReactionBody(BaseModel):
 REACTIONS = ("heart", "fire", "laugh", "note")
 
 
+# Posts and comments with this many pending reports are hidden until an admin reviews them.
+AUTO_HIDE_REPORTS = 3
+
+
+def hidden_ids_sql(target_type: str) -> str:
+    """Subquery with the ids of auto-hidden items of a type ('post' or 'comment')."""
+    return (
+        f"SELECT target_id FROM reports WHERE target_type = '{target_type}' AND status = 'pending'"
+        f" GROUP BY target_id HAVING COUNT(*) >= {AUTO_HIDE_REPORTS}"
+    )
+
+
 # Accepted friends of a user, as a subquery with two %s for the user id.
 FRIEND_IDS_SQL = (
     "SELECT CASE WHEN sender_id = %s THEN receiver_id ELSE sender_id END"
@@ -121,7 +133,7 @@ POST_TYPES = {
 }
 
 
-def _json(value) -> dict:
+def parse_json_object(value) -> dict:
     if isinstance(value, (bytes, bytearray)):
         value = value.decode("utf-8")
     if isinstance(value, str):
@@ -135,7 +147,7 @@ def serialize_post(row: dict, viewer_id: int) -> dict:
         "id": row["id"],
         "type": row["type"],
         "author": {"id": row["user_id"], "username": row["username"], "avatar": row.get("avatar") or "default"},
-        "payload": _json(row["payload"]),
+        "payload": parse_json_object(row["payload"]),
         "comment": row["comment"] or "",
         "createdAt": row["created_at"].isoformat() if row["created_at"] else None,
         "isOwn": row["user_id"] == viewer_id,
@@ -173,7 +185,8 @@ def attach_comment_counts(cursor, posts: list[dict]) -> list[dict]:
     by_id = {post["id"]: post for post in posts}
     placeholders = ",".join(["%s"] * len(by_id))
     cursor.execute(
-        f"SELECT post_id, COUNT(*) AS n FROM post_comments WHERE post_id IN ({placeholders}) GROUP BY post_id",
+        f"SELECT post_id, COUNT(*) AS n FROM post_comments WHERE post_id IN ({placeholders})"
+        f" AND id NOT IN ({hidden_ids_sql('comment')}) GROUP BY post_id",
         list(by_id),
     )
     for row in cursor.fetchall():
@@ -182,14 +195,16 @@ def attach_comment_counts(cursor, posts: list[dict]) -> list[dict]:
 
 
 def can_view_post(cursor, viewer_id: int, post_id: int) -> dict | None:
-    """The post row when the viewer is its author or an accepted friend of the author.
+    """The post row when the viewer is its author or an accepted friend of the author,
+    and it isn't hidden by reports.
 
     `cursor` must be a dictionary cursor. Returns None both when the post doesn't exist
     and when it can't be seen, so callers answer 404 and don't reveal which.
     """
     cursor.execute(
         "SELECT p.id, p.user_id, p.type FROM posts p WHERE p.id = %s"
-        f" AND (p.user_id = %s OR p.user_id IN ({FRIEND_IDS_SQL}))",
+        f" AND (p.user_id = %s OR p.user_id IN ({FRIEND_IDS_SQL}))"
+        f" AND p.id NOT IN ({hidden_ids_sql('post')})",
         (post_id, viewer_id, viewer_id, viewer_id, viewer_id),
     )
     return cursor.fetchone()
@@ -261,7 +276,10 @@ def get_feed(
     Pass the previous page's nextCursor as ?cursor= to get the next page
     (keyset pagination, so new posts don't shift pages).
     """
-    where = [f"(p.user_id = %s OR p.user_id IN ({FRIEND_IDS_SQL}))"]
+    where = [
+        f"(p.user_id = %s OR p.user_id IN ({FRIEND_IDS_SQL}))",
+        f"p.id NOT IN ({hidden_ids_sql('post')})",
+    ]
     params: list = [user["id"]] * 4
     if cursor_param:
         stamp, last_id = _parse_cursor(cursor_param)
