@@ -30,6 +30,10 @@ CHART_CACHE_TTL = 600  # 10 minutes
 _genre_cache: dict = {"data": None, "fetched_at": 0}
 GENRE_CACHE_TTL = 3600  # 1 hour
 
+# Multiplayer round timing
+PREVIEW_SECONDS = 30  # Max listening time per round (Deezer previews are 30s)
+THINK_SECONDS = 10    # Time the stopper has to answer
+
 
 def _cleanup_sessions():
     now = time.time()
@@ -209,6 +213,10 @@ class RoomState:
         self.selected_genres: list[int] = []
         self._think_timer: asyncio.Task | None = None
         self._play_timer: asyncio.Task | None = None
+        # Listening time already consumed this round, and when playback last resumed
+        # (None while paused). Used so the round never exceeds PREVIEW_SECONDS.
+        self.listened_seconds: float = 0.0
+        self.resumed_at: float | None = None
 
     # ── Player management ──
 
@@ -302,15 +310,40 @@ class RoomState:
         track = random.choice(tracks)
         self.current_song = track
         self.stopper_id = None
+        self.listened_seconds = 0.0
+        self.resumed_at = time.time()
 
         await self.broadcast({
             "type": "game_start",
             "previewUrl": track["preview_url"],
         })
 
-        # Start 30s play timer (backend safety net)
+        # Start the play timer (backend safety net)
         self._cancel_play_timer()
-        self._play_timer = asyncio.create_task(self._play_timeout())
+        self._play_timer = asyncio.create_task(self._play_timeout(PREVIEW_SECONDS))
+
+    async def _resume_playback(self, msg: dict):
+        """Resume the song where it was paused and broadcast `msg` with the offset.
+
+        The play timer only gets the remaining listening time, so a round never
+        lasts more than PREVIEW_SECONDS of audio in total.
+        """
+        self.resumed_at = time.time()
+        remaining = max(PREVIEW_SECONDS - self.listened_seconds, 0)
+        self._cancel_play_timer()
+        if remaining <= 0:
+            self.resumed_at = None
+            self.state = self.ROUND_END
+            await self.broadcast({
+                "type": "round_lost",
+                "song": self._song_info(),
+                "scores": self._scores_list(),
+            })
+            return
+
+        msg["offset"] = self.listened_seconds
+        await self.broadcast(msg)
+        self._play_timer = asyncio.create_task(self._play_timeout(remaining))
 
     async def player_stop(self, user_id: int):
         if self.state != self.PLAYING:
@@ -320,6 +353,9 @@ class RoomState:
             return
 
         self._cancel_play_timer()
+        if self.resumed_at is not None:
+            self.listened_seconds += time.time() - self.resumed_at
+            self.resumed_at = None
         self.state = self.THINKING
         self.stopper_id = user_id
         pc.has_stopped = True
@@ -331,7 +367,7 @@ class RoomState:
             "username": pc.username,
         })
 
-        # Start 10s think timer
+        # Start the think timer
         self._cancel_think_timer()
         self._think_timer = asyncio.create_task(self._think_timeout())
 
@@ -348,15 +384,11 @@ class RoomState:
         self.stopper_id = None
         self.state = self.PLAYING
 
-        await self.broadcast({
+        await self._resume_playback({
             "type": "keep_listening",
             "userId": user_id,
             "username": pc.username,
         })
-
-        # Restart play timer with remaining time (simplified: restart full)
-        self._cancel_play_timer()
-        self._play_timer = asyncio.create_task(self._play_timeout())
 
     async def player_give_up(self, user_id: int):
         if self.state != self.THINKING or self.stopper_id != user_id:
@@ -387,6 +419,8 @@ class RoomState:
         self.state = self.LOBBY
         self.current_song = None
         self.stopper_id = None
+        self.listened_seconds = 0.0
+        self.resumed_at = None
         for pc in self.players.values():
             pc.can_stop = True
             pc.has_stopped = False
@@ -396,9 +430,9 @@ class RoomState:
     # ── Timers ──
 
     async def _think_timeout(self):
-        """10s thinking timer. If it expires, the stopper guessed correctly."""
+        """Thinking timer. If it expires, the stopper guessed correctly."""
         try:
-            await asyncio.sleep(10)
+            await asyncio.sleep(THINK_SECONDS)
         except asyncio.CancelledError:
             return
 
@@ -417,16 +451,17 @@ class RoomState:
             "scores": self._scores_list(),
         })
 
-    async def _play_timeout(self):
-        """30s play timer. If nobody stops, reveal song automatically."""
+    async def _play_timeout(self, delay: float):
+        """Play timer. If nobody stops before `delay` seconds, reveal the song."""
         try:
-            await asyncio.sleep(30)
+            await asyncio.sleep(delay)
         except asyncio.CancelledError:
             return
 
         if self.state != self.PLAYING:
             return
 
+        self.resumed_at = None
         self.state = self.ROUND_END
         song = self._song_info()
         await self.broadcast({
@@ -471,6 +506,8 @@ class RoomState:
         self.players.clear()
         self.current_song = None
         self.stopper_id = None
+        self.listened_seconds = 0.0
+        self.resumed_at = None
         self.selected_genres = []
 
 
