@@ -4,7 +4,8 @@ services:
     runtime: python
     rootDir: backend
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    # Un solo worker: las salas de juego viven en memoria del proceso (ver #7)
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1
     envVars:
       - key: ACR_ACCESS_KEY
         sync: false
@@ -14,11 +15,15 @@ services:
         value: identify-us-west-2.acrcloud.com
       - key: DB_HOST
         sync: false
+      - key: DB_PORT
+        sync: false
       - key: DB_USER
         sync: false
       - key: DB_PASSWORD
         sync: false
       - key: DB_NAME
+        sync: false
+      - key: DB_SSL
         sync: false
       - key: JWT_SECRET
         sync: false
@@ -26,3 +31,7 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: LOG_LEVEL
+        value: INFO
