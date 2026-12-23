@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from auth import get_current_user
 from database import get_connection
+from moderation import ensure_clean
 
 router = APIRouter(prefix="/profile", tags=["profile"])
 logger = logging.getLogger("oido.profile")
@@ -221,6 +222,7 @@ async def update_extras(body: ProfileExtrasBody, user: dict = Depends(get_curren
     # Validate everything cheap before calling Deezer.
     if body.bio is not None:
         bio = _normalize_bio(body.bio)
+        ensure_clean(bio, "bio")
     if body.spotify_url is not None:
         spotify_url = _normalize_link(body.spotify_url, SPOTIFY_HOST, "Spotify")
     if body.youtube_music_url is not None:
