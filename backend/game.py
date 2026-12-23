@@ -779,15 +779,18 @@ async def _reject_ws(ws: WebSocket, message: str):
 async def game_ws(ws: WebSocket, room_id: str):
     await ws.accept()
 
-    # Authenticate: read token from query param
-    token = ws.query_params.get("token")
-    if not token:
-        try:
-            first_msg = await asyncio.wait_for(ws.receive_json(), timeout=5)
+    # Authenticate: the first message must be {"type": "auth", "token": ...}.
+    # The token is not accepted in the URL because uvicorn logs full URLs.
+    token = None
+    try:
+        first_msg = await asyncio.wait_for(ws.receive_json(), timeout=5)
+        if isinstance(first_msg, dict):
             token = first_msg.get("token")
-        except Exception:
-            await _reject_ws(ws, "Token no proporcionado")
-            return
+    except Exception:
+        pass
+    if not token or not isinstance(token, str):
+        await _reject_ws(ws, "Token no proporcionado")
+        return
 
     user = _authenticate_ws(token)
     if not user:
