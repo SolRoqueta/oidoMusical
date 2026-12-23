@@ -194,6 +194,7 @@ Todas las rutas, salvo `/health` y `/auth/google`, requieren `Authorization: Bea
 |---------|-------------|
 | `state` | Estado actual de la sala al conectarse |
 | `players` | Lista de jugadores |
+| `player_event` | Otro jugador entró, salió, se desconectó, volvió o no volvió a tiempo. Trae `event` (`joined`, `left`, `disconnected`, `reconnected`, `timeout`), `userId` y `username`. No lo recibe el jugador del evento |
 | `game_start` | Empieza una canción, con `previewUrl` |
 | `player_stopped` | Alguien presionó PARAR |
 | `options` | Las 4 opciones; solo las recibe quien paró |
