@@ -2,6 +2,10 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getFriends, createInvite } from "../utils/social";
+import { getProfileExtras, updateProfileExtras } from "../utils/profile";
+import ProfileExtras from "../components/ProfileExtras";
+import ProfileExtrasEditor from "../components/ProfileExtrasEditor";
+import MusicLoadingOverlay from "../components/MusicLoadingOverlay";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -23,6 +27,32 @@ const AVATARS = [
 ];
 
 const DEFAULT_AVATAR_EMOJI = AVATARS[0].emoji;
+const EMPTY_EXTRAS = {
+  bio: "",
+  favoriteGenres: [],
+  favoriteSongs: [],
+  favoriteArtists: [],
+  spotifyUrl: "",
+  youtubeMusicUrl: "",
+};
+
+const ids = (items) => items.map((i) => i.id);
+
+// Only the fields that changed: the backend keeps the ones we don't send.
+function extrasChanges(draft, saved) {
+  const changes = {};
+  if (draft.bio.trim() !== saved.bio) changes.bio = draft.bio;
+  for (const [field, key] of [
+    ["favoriteGenres", "genre_ids"],
+    ["favoriteSongs", "song_ids"],
+    ["favoriteArtists", "artist_ids"],
+  ]) {
+    if (ids(draft[field]).join() !== ids(saved[field]).join()) changes[key] = ids(draft[field]);
+  }
+  if (draft.spotifyUrl.trim() !== saved.spotifyUrl) changes.spotify_url = draft.spotifyUrl;
+  if (draft.youtubeMusicUrl.trim() !== saved.youtubeMusicUrl) changes.youtube_music_url = draft.youtubeMusicUrl;
+  return changes;
+}
 
 export function getAvatarEmoji(avatarId) {
   return AVATARS.find((a) => a.id === avatarId)?.emoji || DEFAULT_AVATAR_EMOJI;
@@ -155,13 +185,25 @@ export default function Profile() {
   const [success, setSuccess] = useState(null);
   const [saving, setSaving] = useState(false);
   const [friendsCount, setFriendsCount] = useState(0);
+  const [extras, setExtras] = useState(EMPTY_EXTRAS);
+  const [draftExtras, setDraftExtras] = useState(EMPTY_EXTRAS);
+  const [extrasError, setExtrasError] = useState(null);
+  // Until extras load, the draft is EMPTY_EXTRAS: diffing it would clear every saved field.
+  const [extrasLoaded, setExtrasLoaded] = useState(false);
 
   useEffect(() => {
     getFriends().then((f) => setFriendsCount(f.length));
+    getProfileExtras()
+      .then((data) => {
+        setExtras(data);
+        setExtrasLoaded(true);
+      })
+      .catch((err) => setExtrasError(err.message));
   }, []);
 
   const handleEdit = () => {
     setEditing(true);
+    setDraftExtras(extras);
     setError(null);
     setSuccess(null);
   };
@@ -170,6 +212,7 @@ export default function Profile() {
     setEditing(false);
     setUsername(user.username);
     setSelectedAvatar(user.avatar || "default");
+    setDraftExtras(extras);
     setError(null);
     setSuccess(null);
   };
@@ -184,13 +227,26 @@ export default function Profile() {
     if (username !== user.username) body.username = username;
     if (selectedAvatar !== (user.avatar || "default")) body.avatar = selectedAvatar;
 
-    if (Object.keys(body).length === 0) {
+    const extrasBody = extrasLoaded ? extrasChanges(draftExtras, extras) : {};
+
+    if (Object.keys(body).length === 0 && Object.keys(extrasBody).length === 0) {
       setError("No hay cambios para guardar");
       setSaving(false);
       return;
     }
 
     try {
+      // Extras first: they are the ones most likely to be rejected (links, Deezer).
+      if (Object.keys(extrasBody).length > 0) {
+        const saved = await updateProfileExtras(extrasBody);
+        setExtras(saved);
+        setDraftExtras(saved);
+      }
+      if (Object.keys(body).length === 0) {
+        setSuccess("Perfil actualizado correctamente");
+        setEditing(false);
+        return;
+      }
       const res = await fetch(`${API_URL}/auth/profile`, {
         method: "PUT",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -213,6 +269,7 @@ export default function Profile() {
 
   return (
     <div className="profile-page">
+      {saving && <MusicLoadingOverlay message="Guardando perfil..." />}
       <div className="profile-card">
         <Link to="/" className="user-detail-back">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
@@ -264,6 +321,8 @@ export default function Profile() {
                 />
               </div>
 
+              {extrasLoaded && <ProfileExtrasEditor value={draftExtras} onChange={setDraftExtras} />}
+
               {error && <p className="auth-error">{error}</p>}
               {success && <p className="profile-success">{success}</p>}
 
@@ -300,9 +359,18 @@ export default function Profile() {
               </div>
             </div>
 
+            {extrasError ? (
+              <p className="auth-error">{extrasError}</p>
+            ) : (
+              <ProfileExtras
+                extras={extras}
+                emptyText="Todavía no completaste tu bio, tus géneros, canciones y artistas favoritos. Tocá «Editar perfil» para agregarlos."
+              />
+            )}
+
             {success && <p className="profile-success">{success}</p>}
 
-            <button className="btn btn-auth" onClick={handleEdit}>
+            <button className="btn btn-auth" onClick={handleEdit} disabled={!extrasLoaded && !extrasError}>
               Editar perfil
             </button>
 

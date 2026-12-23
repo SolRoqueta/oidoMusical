@@ -26,6 +26,7 @@ from admin import router as admin_router
 from game import router as game_router
 from social import router as social_router
 import recognition
+from profile_extras import router as profile_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -76,6 +77,7 @@ app.include_router(history_router)
 app.include_router(admin_router)
 app.include_router(game_router)
 app.include_router(social_router)
+app.include_router(profile_router)
 
 
 MAX_AUDIO_BYTES = 5 * 1024 * 1024  # 5 MB
