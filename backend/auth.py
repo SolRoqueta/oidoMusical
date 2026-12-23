@@ -13,6 +13,7 @@ from google.auth.transport import requests as google_requests
 from mysql.connector import errors as mysql_errors
 
 from database import get_connection
+from moderation import ensure_clean
 
 load_dotenv()
 
@@ -400,6 +401,7 @@ def update_profile(body: ProfileUpdateBody, user: dict = Depends(get_current_use
         values = []
         if body.username is not None:
             username = validated_or_400(normalize_username, body.username)
+            ensure_clean(username, "username")
             cursor.execute("SELECT id FROM users WHERE username = %s AND id != %s", (username, user["id"]))
             if cursor.fetchone():
                 raise HTTPException(status_code=409, detail="Ese nombre de usuario ya está en uso")
