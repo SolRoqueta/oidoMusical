@@ -39,16 +39,16 @@ const WS_CLOSE_FATAL = 4000;
 function wrongAnswerText(reason, name, isMe, guess) {
   const said = guess ? `${guess.title} — ${guess.artist}` : null;
   if (isMe) {
-    if (reason === "timeout") return "Se te acabo el tiempo";
+    if (reason === "timeout") return "Se te acabó el tiempo";
     if (reason === "give_up") return "Te rendiste";
     if (reason === "hum") return said ? `Tu tarareo sonó a ${said}, pero no era` : "No reconocimos tu tarareo";
     return said ? `Te equivocaste: no era ${said}` : "Te equivocaste";
   }
-  if (reason === "timeout") return `A ${name} se le acabo el tiempo`;
-  if (reason === "give_up") return `${name} se rindio`;
-  if (reason === "disconnect") return `${name} se desconecto`;
+  if (reason === "timeout") return `A ${name} se le acabó el tiempo`;
+  if (reason === "give_up") return `${name} se rindió`;
+  if (reason === "disconnect") return `${name} se desconectó`;
   if (reason === "hum") return `${name} tarareó, pero no era la canción`;
-  return said ? `${name} se equivoco: dijo ${said}` : `${name} se equivoco`;
+  return said ? `${name} se equivocó: dijo ${said}` : `${name} se equivocó`;
 }
 
 // Shown in the lobby to every player until the creator starts the game
@@ -920,7 +920,7 @@ export default function Game() {
               </svg>
             </div>
             <p className="game-waiting-text">
-              {checkingName ? `${checkingName} tarareó la canción, analizando...` : `${stopperName} esta pensando...`}
+              {checkingName ? `${checkingName} tarareó la canción, analizando...` : `${stopperName} está pensando...`}
             </p>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown">
@@ -942,7 +942,7 @@ export default function Game() {
                       <polyline points="22 4 12 14.01 9 11.01" />
                     </svg>
                   </div>
-                  <p className="game-congrats">{winnerName} adivino{winMethod === "hum" ? " tarareando" : ""}!</p>
+                  <p className="game-congrats">{winnerName} adivinó{winMethod === "hum" ? " tarareando" : ""}!</p>
                 </>
               ) : (
                 <>

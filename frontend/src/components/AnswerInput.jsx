@@ -19,6 +19,7 @@ export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText 
   const [searchError, setSearchError] = useState(null);
   const [recording, setRecording] = useState(false);
   const [humError, setHumError] = useState(null);
+  const [starting, setStarting] = useState(false);
 
   const inputRef = useRef(null);
   const searchTimerRef = useRef(null);
@@ -28,6 +29,7 @@ export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText 
   const chunksRef = useRef([]);
   const autoStopRef = useRef(null);
   const unmountedRef = useRef(false);
+  const startingRef = useRef(false);
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -91,22 +93,32 @@ export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText 
   };
 
   const startHum = async () => {
+    // A second click while the mic permission is pending would open another stream
+    if (startingRef.current || recorderRef.current) return;
     setHumError(null);
     if (typeof window.MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       setHumError("Tu navegador no soporta la grabación de audio.");
       return;
     }
     let stream;
+    startingRef.current = true;
+    setStarting(true);
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (err) {
-      if (!unmountedRef.current) setHumError(micErrorText(err));
+      startingRef.current = false;
+      if (!unmountedRef.current) {
+        setStarting(false);
+        setHumError(micErrorText(err));
+      }
       return;
     }
+    startingRef.current = false;
     if (unmountedRef.current) {
       stream.getTracks().forEach((t) => t.stop());
       return;
     }
+    setStarting(false);
     streamRef.current = stream;
     let rec;
     try {
@@ -195,7 +207,7 @@ export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText 
               ⏹ Listo, enviar tarareo
             </button>
           ) : (
-            <button type="button" className="btn btn-record answer-hum-btn" onClick={startHum} disabled={busy}>
+            <button type="button" className="btn btn-record answer-hum-btn" onClick={startHum} disabled={busy || starting}>
               🎤 Tararear
             </button>
           )}

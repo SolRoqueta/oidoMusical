@@ -3094,7 +3094,7 @@ h1 {
   margin: 0;
   font-size: 0.82rem;
   font-weight: 600;
-  color: #e53e3e;
+  color: var(--danger-text);
 }
 
 .answer-hum {

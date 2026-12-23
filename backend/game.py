@@ -147,22 +147,33 @@ TRACK_CACHE_MAX = 5000
 
 _PAREN_RE = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]")
 _DASH_SUFFIX_RE = re.compile(r"\s+-\s+.*$")
-_FEAT_RE = re.compile(r"\s+(feat\.?|ft\.?|featuring|with)\s+.*$", re.IGNORECASE)
+# Not "with": outside parentheses it's usually part of the title ("Dancing with
+# Myself"); "(with X)" is already removed by _PAREN_RE.
+_FEAT_RE = re.compile(r"\s+(feat\.?|ft\.?|featuring)\s+.*$", re.IGNORECASE)
 _ARTIST_SPLIT_RE = re.compile(r"\s*(?:,|&|/|;|\bfeat\.?|\bft\.?|\bfeaturing\b|\bx\b)\s*", re.IGNORECASE)
-_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+_NON_ALNUM_RE = re.compile(r"[\W_]+")
+_LATIN_MAX = 0x024F  # Latin letters end here; marks on other scripts are kept
 
 
 def _normalize(text: str) -> str:
-    """Lowercase, no accents, only letters and digits separated by single spaces."""
+    """Lowercase, no Latin accents, only letters and digits (any script) separated by single spaces."""
     text = unicodedata.normalize("NFKD", text or "")
-    text = "".join(c for c in text if not unicodedata.combining(c)).lower()
+    kept = []
+    for c in text:
+        # Drop accents on Latin letters only: on kana, Cyrillic, etc. the mark
+        # changes the letter (が is not か).
+        if unicodedata.combining(c) and kept and ord(kept[-1]) <= _LATIN_MAX:
+            continue
+        kept.append(c)
+    text = unicodedata.normalize("NFC", "".join(kept)).casefold()
     return _NON_ALNUM_RE.sub(" ", text).strip()
 
 
 def _base_title(title: str) -> str:
     """Title without version notes such as "(Remastered 2011)", "[Live]", " - Radio Edit" or "feat. X"."""
     base = _FEAT_RE.sub("", _DASH_SUFFIX_RE.sub("", _PAREN_RE.sub("", title or "")))
-    return _normalize(base) or _normalize(title)
+    # Titles with no letters or digits at all ("!!!") compare as written
+    return _normalize(base) or _normalize(title) or (title or "").strip().casefold()
 
 
 def _artists_match(a: str, b: str) -> bool:
@@ -795,7 +806,9 @@ class RoomState:
         try:
             guess = await _lookup_track(track_id)
         finally:
-            self.answer_pending = False
+            # If the turn moved on, the flag now belongs to the next stopper
+            if self._still_answering(user_id, song):
+                self.answer_pending = False
         if not self._still_answering(user_id, song):
             return
         pc = self.players[user_id]
@@ -838,7 +851,9 @@ class RoomState:
                 await self._resume_think()
             raise
         finally:
-            self.answer_pending = False
+            # If the turn moved on, the flag now belongs to the next stopper
+            if self._still_answering(user_id, song):
+                self.answer_pending = False
         if not self._still_answering(user_id, song):
             raise HTTPException(status_code=409, detail="La ronda ya cambió")
         self.think_paused_remaining = None
