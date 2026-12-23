@@ -29,11 +29,15 @@ export default function SoloGame() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  const [sessionToken, setSessionToken] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [progress, setProgress] = useState(0);
   const [thinkTime, setThinkTime] = useState(100);
   const [songInfo, setSongInfo] = useState(null);
+  const [options, setOptions] = useState([]);
+  const [chosenOptionId, setChosenOptionId] = useState(null);
+  const [correctOptionId, setCorrectOptionId] = useState(null);
+  // "correct" | "wrong" | "timeout" | "give_up" | null (30s ended without stopping)
+  const [answerResult, setAnswerResult] = useState(null);
 
   const audioRef = useRef(null);
   const progressIntervalRef = useRef(null);
@@ -44,6 +48,7 @@ export default function SoloGame() {
   const segmentStartRef = useRef(null); // Date.now() of the current listening segment, null when paused
   const audioReadyRef = useRef(false);  // canplaythrough already fired
   const pausedRef = useRef(false);      // the player pressed PARAR
+  const resolvedRef = useRef(false);    // the round was already answered or revealed
 
   // ── Helpers ──
 
@@ -76,9 +81,13 @@ export default function SoloGame() {
     }
   }, []);
 
-  const autoReveal = useCallback(async () => {
+  // Reveals the song without an answer. `result` says why (see answerResult).
+  const autoReveal = useCallback(async (result = null) => {
+    if (resolvedRef.current) return;
+    resolvedRef.current = true;
     clearAllTimers();
     stopAudio();
+    setAnswerResult(result);
     setPhase(PHASES.REVEAL);
     const token = getToken();
     const st = sessionTokenRef.current;
@@ -91,6 +100,7 @@ export default function SoloGame() {
       if (!res.ok) throw new Error("Error al revelar la cancion");
       const data = await res.json();
       setSongInfo(data.song);
+      setCorrectOptionId(data.correctOptionId || null);
     } catch (err) {
       setError(err.message);
     }
@@ -113,7 +123,7 @@ export default function SoloGame() {
         listenedMsRef.current = PREVIEW_MS;
         segmentStartRef.current = null;
         audio.pause();
-        autoReveal();
+        autoReveal(null);
       }
     }, 100);
   }, [autoReveal]);
@@ -191,9 +201,13 @@ export default function SoloGame() {
       });
       if (!res.ok) throw new Error("No hay canciones disponibles");
       const data = await res.json();
-      setSessionToken(data.sessionToken);
       sessionTokenRef.current = data.sessionToken;
+      resolvedRef.current = false;
       setPreviewUrl(data.previewUrl);
+      setOptions(data.options || []);
+      setChosenOptionId(null);
+      setCorrectOptionId(null);
+      setAnswerResult(null);
       setProgress(0);
       setThinkTime(100);
       setSongInfo(null);
@@ -227,7 +241,7 @@ export default function SoloGame() {
       if (elapsed >= duration) {
         clearInterval(thinkIntervalRef.current);
         thinkIntervalRef.current = null;
-        handleReveal();
+        autoReveal("timeout");
       }
     }, 100);
   };
@@ -245,18 +259,31 @@ export default function SoloGame() {
     }
   };
 
-  const handleReveal = async () => {
+  const handleGiveUp = () => {
+    autoReveal("give_up");
+  };
+
+  const handleAnswer = async (optionId) => {
+    if (resolvedRef.current) return;
+    resolvedRef.current = true;
     clearAllTimers();
     stopAudio();
+    setChosenOptionId(optionId);
     setPhase(PHASES.REVEAL);
     try {
       const token = getToken();
-      const res = await fetch(`${API_URL}/game/reveal?sessionToken=${encodeURIComponent(sessionToken)}`, {
+      const res = await fetch(`${API_URL}/game/answer`, {
         method: "POST",
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ sessionToken: sessionTokenRef.current, optionId }),
       });
-      if (!res.ok) throw new Error("Error al revelar la cancion");
+      if (!res.ok) throw new Error("Error al validar la respuesta");
       const data = await res.json();
+      setAnswerResult(data.correct ? "correct" : "wrong");
+      setCorrectOptionId(data.correctOptionId || null);
       setSongInfo(data.song);
     } catch (err) {
       setError(err.message);
@@ -278,9 +305,13 @@ export default function SoloGame() {
       });
       if (!res.ok) throw new Error("No hay canciones disponibles");
       const data = await res.json();
-      setSessionToken(data.sessionToken);
       sessionTokenRef.current = data.sessionToken;
+      resolvedRef.current = false;
       setPreviewUrl(data.previewUrl);
+      setOptions(data.options || []);
+      setChosenOptionId(null);
+      setCorrectOptionId(null);
+      setAnswerResult(null);
       setProgress(0);
       setThinkTime(100);
       setSongInfo(null);
@@ -298,8 +329,12 @@ export default function SoloGame() {
     stopAudio();
     setPhase(PHASES.GENRE_SELECT);
     setSongInfo(null);
-    setSessionToken(null);
+    sessionTokenRef.current = null;
     setPreviewUrl(null);
+    setOptions([]);
+    setChosenOptionId(null);
+    setCorrectOptionId(null);
+    setAnswerResult(null);
     setProgress(0);
     setThinkTime(100);
   };
@@ -389,15 +424,22 @@ export default function SoloGame() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <p className="game-prompt">Piensa tu respuesta...</p>
+            <p className="game-prompt">¿Que cancion es?</p>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown">
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
               </div>
             </div>
+            <div className="game-options">
+              {options.map((o) => (
+                <button key={o.id} className="game-option" onClick={() => handleAnswer(o.id)}>
+                  {o.label}
+                </button>
+              ))}
+            </div>
             <div className="game-thinking-buttons">
               <button className="btn btn-record" onClick={handleKeepListening}>Seguir escuchando</button>
-              <button className="btn game-btn-rindo" onClick={handleReveal}>Me rindo</button>
+              <button className="btn game-btn-rindo" onClick={handleGiveUp}>Me rindo</button>
             </div>
           </>
         )}
@@ -406,15 +448,48 @@ export default function SoloGame() {
         {phase === PHASES.REVEAL && (
           <>
             <div className="game-result">
-              <div className="game-result-icon reveal">
-                <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M9 18V5l12-2v13" />
-                  <circle cx="6" cy="18" r="3" />
-                  <circle cx="18" cy="16" r="3" />
-                </svg>
-              </div>
-              <p className="game-congrats">La cancion era:</p>
+              {answerResult === "correct" ? (
+                <div className="game-result-icon correct">
+                  <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                    <polyline points="22 4 12 14.01 9 11.01" />
+                  </svg>
+                </div>
+              ) : answerResult === "wrong" || answerResult === "timeout" ? (
+                <div className="game-result-icon wrong">
+                  <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="15" y1="9" x2="9" y2="15" />
+                    <line x1="9" y1="9" x2="15" y2="15" />
+                  </svg>
+                </div>
+              ) : (
+                <div className="game-result-icon reveal">
+                  <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M9 18V5l12-2v13" />
+                    <circle cx="6" cy="18" r="3" />
+                    <circle cx="18" cy="16" r="3" />
+                  </svg>
+                </div>
+              )}
+              <p className="game-congrats">
+                {answerResult === "correct" && "¡Correcto!"}
+                {answerResult === "wrong" && "Incorrecto"}
+                {answerResult === "timeout" && "Incorrecto: se acabo el tiempo"}
+                {(answerResult === "give_up" || answerResult === null) && "La cancion era:"}
+              </p>
             </div>
+
+            {options.length > 0 && correctOptionId && (
+              <div className="game-options game-options-result">
+                {options.map((o) => {
+                  let cls = "game-option";
+                  if (o.id === correctOptionId) cls += " game-option-correct";
+                  else if (o.id === chosenOptionId) cls += " game-option-wrong";
+                  return <div key={o.id} className={cls}>{o.label}</div>;
+                })}
+              </div>
+            )}
 
             {songInfo && (
               <div className="game-song-card">

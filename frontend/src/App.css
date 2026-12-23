@@ -2485,3 +2485,113 @@ h1 {
   width: 100%;
   max-width: 300px;
 }
+
+/* === Multiple-choice answers === */
+.game-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 380px;
+  margin: 0.5rem 0;
+}
+
+.game-option {
+  width: 100%;
+  padding: 0.65rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--card-border);
+  background: var(--btn-save-bg);
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  font-family: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  transition: transform 0.15s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s;
+}
+
+button.game-option {
+  cursor: pointer;
+}
+
+button.game-option:hover:not(:disabled) {
+  transform: scale(1.02);
+  border-color: var(--accent);
+  box-shadow: 0 2px 12px rgba(180, 142, 224, 0.25);
+}
+
+button.game-option:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+button.game-option.game-option-chosen,
+button.game-option.game-option-chosen:disabled {
+  opacity: 1;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(180, 142, 224, 0.3);
+}
+
+.game-option-correct {
+  border-color: #48bb78;
+  background: rgba(72, 187, 120, 0.15);
+  color: #2f855a;
+}
+
+.game-option-wrong {
+  border-color: #e53e3e;
+  background: rgba(229, 62, 62, 0.12);
+  color: #c53030;
+}
+
+.game-result-icon.wrong {
+  background: rgba(229, 62, 62, 0.15);
+  color: #e53e3e;
+}
+
+/* "X se equivoco", "Se te acabo el tiempo", ... */
+.game-round-notice {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #ed8936;
+  margin: 0;
+  text-align: center;
+}
+
+.game-thinking-buttons .btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+[data-theme="dark"] .game-option-correct {
+  background: rgba(72, 187, 120, 0.2);
+  color: #68d391;
+}
+
+[data-theme="dark"] .game-option-wrong {
+  background: rgba(229, 62, 62, 0.2);
+  color: #fc8181;
+}
+
+[data-theme="dark"] .game-result-icon.wrong {
+  background: rgba(229, 62, 62, 0.2);
+  color: #fc8181;
+}
+
+[data-theme="dark"] .game-round-notice {
+  color: #f6ad55;
+}
+
+@media (max-width: 768px) {
+  .game-option {
+    padding: 0.6rem 0.85rem;
+    font-size: 0.85rem;
+  }
+
+  .game-thinking-buttons {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}

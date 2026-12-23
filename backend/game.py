@@ -113,6 +113,69 @@ async def _fetch_chart_tracks(genre_id: int = 0) -> list[dict]:
     return tracks
 
 
+# ── Multiple-choice options ──
+
+OPTIONS_COUNT = 4  # 1 correct + 3 distractors
+MIN_OPTIONS = 2
+
+
+def _track_key(track: dict) -> tuple[str, str]:
+    return (track.get("title", "").strip().lower(), track.get("artist", "").strip().lower())
+
+
+def _option_label(track: dict) -> str:
+    return f"{track.get('title', '')} — {track.get('artist', '')}"
+
+
+async def _build_options(tracks: list[dict], correct: dict) -> tuple[list[dict], str]:
+    """Build shuffled multiple-choice options for `correct`.
+
+    Distractors come from the same chart (no repeated title+artist, never the
+    correct song). If the chart is too small, the global chart fills the gap.
+    Returns (options, correct_option_id); options are [{"id", "label"}].
+    Raises HTTPException(503) if fewer than MIN_OPTIONS options can be built.
+    """
+    seen = {_track_key(correct)}
+    distractors: list[dict] = []
+    needed = OPTIONS_COUNT - 1
+
+    def collect(pool: list[dict]):
+        candidates = list(pool)
+        random.shuffle(candidates)
+        for t in candidates:
+            if len(distractors) >= needed:
+                return
+            key = _track_key(t)
+            if key in seen:
+                continue
+            seen.add(key)
+            distractors.append(t)
+
+    collect(tracks)
+    if len(distractors) < needed:
+        try:
+            collect(await _fetch_chart_tracks(0))
+        except HTTPException:
+            logger.warning("Could not fetch the global chart to complete the options")
+
+    chosen = [correct] + distractors
+    if len(chosen) < MIN_OPTIONS:
+        logger.error("Not enough distinct tracks to build options (%d)", len(chosen))
+        raise HTTPException(status_code=503, detail="No hay suficientes canciones para armar las opciones")
+
+    ids: set[str] = set()
+    options = []
+    for t in chosen:
+        option_id = secrets.token_urlsafe(6)
+        while option_id in ids:
+            option_id = secrets.token_urlsafe(6)
+        ids.add(option_id)
+        options.append({"id": option_id, "label": _option_label(t)})
+    correct_id = options[0]["id"]
+    random.shuffle(options)
+    return options, correct_id
+
+
 # ── Existing REST endpoints (kept for single-player backwards compat) ──
 
 @router.get("/genres")
@@ -130,6 +193,7 @@ async def get_song(genre_id: int = Query(0), user: dict = Depends(get_current_us
         raise HTTPException(status_code=503, detail="No hay canciones disponibles")
 
     track = random.choice(tracks)
+    options, correct_option_id = await _build_options(tracks, track)
 
     token = secrets.token_urlsafe(32)
     _sessions[token] = {
@@ -138,12 +202,50 @@ async def get_song(genre_id: int = Query(0), user: dict = Depends(get_current_us
         "album": track["album"],
         "cover": track["cover"],
         "preview_url": track["preview_url"],
+        "correct_option_id": correct_option_id,
+        "user_id": user["id"],
         "created_at": time.time(),
     }
 
     return {
         "sessionToken": token,
         "previewUrl": track["preview_url"],
+        "options": options,
+    }
+
+
+def _pop_user_session(session_token: str, user: dict) -> dict:
+    """Remove and return the solo session, only if it belongs to `user`."""
+    session = _sessions.get(session_token)
+    if not session or session.get("user_id") != user["id"]:
+        raise HTTPException(status_code=404, detail="Sesion de juego no encontrada o expirada")
+    del _sessions[session_token]
+    return session
+
+
+def _session_song(session: dict) -> dict:
+    return {
+        "title": session["title"],
+        "artist": session["artist"],
+        "album": session["album"],
+        "cover": session["cover"],
+    }
+
+
+class AnswerBody(BaseModel):
+    sessionToken: str
+    optionId: str
+
+
+@router.post("/answer")
+async def answer_song(body: AnswerBody, user: dict = Depends(get_current_user)):
+    session = _pop_user_session(body.sessionToken, user)
+    correct = body.optionId == session["correct_option_id"]
+    logger.info("solo answer user_id=%s correct=%s", user["id"], correct)
+    return {
+        "correct": correct,
+        "correctOptionId": session["correct_option_id"],
+        "song": _session_song(session),
     }
 
 
@@ -152,18 +254,11 @@ async def reveal_song(
     sessionToken: str = Query(...),
     user: dict = Depends(get_current_user),
 ):
-    session = _sessions.get(sessionToken)
-    if not session:
-        raise HTTPException(status_code=404, detail="Sesion de juego no encontrada o expirada")
-
-    song_info = {
-        "title": session["title"],
-        "artist": session["artist"],
-        "album": session["album"],
-        "cover": session["cover"],
+    session = _pop_user_session(sessionToken, user)
+    return {
+        "song": _session_song(session),
+        "correctOptionId": session["correct_option_id"],
     }
-    del _sessions[sessionToken]
-    return {"song": song_info}
 
 
 # ── Multiplayer WebSocket ──
@@ -217,6 +312,10 @@ class RoomState:
         # (None while paused). Used so the round never exceeds PREVIEW_SECONDS.
         self.listened_seconds: float = 0.0
         self.resumed_at: float | None = None
+        # Multiple-choice options of the current song. The correct id is only
+        # sent to clients once the round is over.
+        self.current_options: list[dict] = []
+        self.correct_option_id: str | None = None
 
     # ── Player management ──
 
@@ -238,16 +337,9 @@ class RoomState:
         del self.players[user_id]
         logger.info("room=%s user_id=%s left (%d players)", self.room_id, user_id, len(self.players))
 
-        # If the stopper disconnected during THINKING, cancel timer and go to ROUND_END
+        # If the stopper disconnected during THINKING, it counts as a wrong answer
         if self.state == self.THINKING and self.stopper_id == user_id:
-            self._cancel_think_timer()
-            self.state = self.ROUND_END
-            song = self._song_info()
-            await self.broadcast({
-                "type": "round_lost",
-                "song": song,
-                "scores": self._scores_list(),
-            })
+            await self._wrong_answer(user_id, "disconnect", username=pc.username)
         # If no players left, clean up
         if not self.players:
             self._reset()
@@ -308,7 +400,16 @@ class RoomState:
             return
 
         track = random.choice(tracks)
+        try:
+            options, correct_option_id = await _build_options(tracks, track)
+        except HTTPException as e:
+            await self.broadcast({"type": "error", "message": e.detail})
+            self.state = self.LOBBY
+            return
+
         self.current_song = track
+        self.current_options = options
+        self.correct_option_id = correct_option_id
         self.stopper_id = None
         self.listened_seconds = 0.0
         self.resumed_at = time.time()
@@ -334,11 +435,7 @@ class RoomState:
         if remaining <= 0:
             self.resumed_at = None
             self.state = self.ROUND_END
-            await self.broadcast({
-                "type": "round_lost",
-                "song": self._song_info(),
-                "scores": self._scores_list(),
-            })
+            await self.broadcast(self._round_lost_msg())
             return
 
         msg["offset"] = self.listened_seconds
@@ -367,9 +464,70 @@ class RoomState:
             "username": pc.username,
         })
 
+        # Only the stopper gets the options (without the correct id)
+        try:
+            await pc.ws.send_json({"type": "options", "options": self.current_options})
+        except Exception as e:
+            logger.info("room=%s user_id=%s could not send options: %s", self.room_id, user_id, e)
+
         # Start the think timer
         self._cancel_think_timer()
         self._think_timer = asyncio.create_task(self._think_timeout())
+
+    async def player_answer(self, user_id: int, option_id):
+        if self.state != self.THINKING or self.stopper_id != user_id:
+            return
+        pc = self.players.get(user_id)
+        if not pc:
+            return
+
+        if option_id != self.correct_option_id:
+            logger.info("room=%s user_id=%s answered wrong", self.room_id, user_id)
+            await self._wrong_answer(user_id, "wrong")
+            return
+
+        self._cancel_think_timer()
+        pc.score += 1
+        pc.has_stopped = False
+        self.stopper_id = None
+        self.state = self.ROUND_END
+        logger.info("room=%s user_id=%s answered right (score=%d)", self.room_id, user_id, pc.score)
+        await self.broadcast({
+            "type": "round_won",
+            "song": self._song_info(),
+            "winnerId": pc.user_id,
+            "winnerName": pc.username,
+            "correctOptionId": self.correct_option_id,
+            "scores": self._scores_list(),
+        })
+
+    async def _wrong_answer(self, user_id: int, reason: str, username: str | None = None):
+        """The stopper failed (wrong option, timeout, gave up or disconnected).
+
+        They lose their PARAR for this round. If someone else can still stop,
+        the song resumes where it was paused; otherwise the round is lost.
+        """
+        self._cancel_think_timer()
+        pc = self.players.get(user_id)
+        if pc:
+            pc.can_stop = False
+            pc.has_stopped = False
+            username = pc.username
+        self.stopper_id = None
+
+        if any(p.can_stop for p in self.players.values()):
+            self.state = self.PLAYING
+            await self.broadcast_player_list()
+            await self._resume_playback({
+                "type": "answer_wrong",
+                "userId": user_id,
+                "username": username,
+                "reason": reason,
+            })
+            return
+
+        self.state = self.ROUND_END
+        await self.broadcast(self._round_lost_msg(userId=user_id, username=username, reason=reason))
 
     async def player_keep_listening(self, user_id: int):
         if self.state != self.THINKING or self.stopper_id != user_id:
@@ -384,6 +542,7 @@ class RoomState:
         self.stopper_id = None
         self.state = self.PLAYING
 
+        await self.broadcast_player_list()
         await self._resume_playback({
             "type": "keep_listening",
             "userId": user_id,
@@ -393,15 +552,7 @@ class RoomState:
     async def player_give_up(self, user_id: int):
         if self.state != self.THINKING or self.stopper_id != user_id:
             return
-
-        self._cancel_think_timer()
-        self.state = self.ROUND_END
-        song = self._song_info()
-        await self.broadcast({
-            "type": "round_lost",
-            "song": song,
-            "scores": self._scores_list(),
-        })
+        await self._wrong_answer(user_id, "give_up")
 
     async def next_round(self):
         if self.state != self.ROUND_END:
@@ -421,6 +572,8 @@ class RoomState:
         self.stopper_id = None
         self.listened_seconds = 0.0
         self.resumed_at = None
+        self.current_options = []
+        self.correct_option_id = None
         for pc in self.players.values():
             pc.can_stop = True
             pc.has_stopped = False
@@ -430,26 +583,17 @@ class RoomState:
     # ── Timers ──
 
     async def _think_timeout(self):
-        """Thinking timer. If it expires, the stopper guessed correctly."""
+        """Thinking timer. If it expires without an answer, it counts as wrong."""
         try:
             await asyncio.sleep(THINK_SECONDS)
         except asyncio.CancelledError:
             return
 
-        pc = self.players.get(self.stopper_id)
-        if not pc:
+        # Detach this task first so _wrong_answer doesn't cancel it mid-broadcast
+        self._think_timer = None
+        if self.state != self.THINKING or self.stopper_id is None:
             return
-
-        pc.score += 1
-        self.state = self.ROUND_END
-        song = self._song_info()
-        await self.broadcast({
-            "type": "round_won",
-            "song": song,
-            "winnerId": pc.user_id,
-            "winnerName": pc.username,
-            "scores": self._scores_list(),
-        })
+        await self._wrong_answer(self.stopper_id, "timeout")
 
     async def _play_timeout(self, delay: float):
         """Play timer. If nobody stops before `delay` seconds, reveal the song."""
@@ -463,12 +607,7 @@ class RoomState:
 
         self.resumed_at = None
         self.state = self.ROUND_END
-        song = self._song_info()
-        await self.broadcast({
-            "type": "round_lost",
-            "song": song,
-            "scores": self._scores_list(),
-        })
+        await self.broadcast(self._round_lost_msg())
 
     def _cancel_think_timer(self):
         if self._think_timer and not self._think_timer.done():
@@ -492,6 +631,15 @@ class RoomState:
             "cover": self.current_song["cover"],
         }
 
+    def _round_lost_msg(self, **extra) -> dict:
+        return {
+            "type": "round_lost",
+            "song": self._song_info(),
+            "correctOptionId": self.correct_option_id,
+            "scores": self._scores_list(),
+            **extra,
+        }
+
     def _scores_list(self) -> list[dict]:
         return sorted(
             [{"id": pc.user_id, "username": pc.username, "score": pc.score} for pc in self.players.values()],
@@ -508,6 +656,8 @@ class RoomState:
         self.stopper_id = None
         self.listened_seconds = 0.0
         self.resumed_at = None
+        self.current_options = []
+        self.correct_option_id = None
         self.selected_genres = []
 
 
@@ -664,6 +814,11 @@ async def game_ws(ws: WebSocket, room_id: str):
 
             elif msg_type == "keep_listening":
                 await current_room.player_keep_listening(pc.user_id)
+
+            elif msg_type == "answer":
+                option_id = data.get("optionId")
+                if isinstance(option_id, str):
+                    await current_room.player_answer(pc.user_id, option_id)
 
             elif msg_type == "give_up":
                 await current_room.player_give_up(pc.user_id)

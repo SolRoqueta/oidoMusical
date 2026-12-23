@@ -29,6 +29,18 @@ const PHASES = {
 const PREVIEW_MS = 30000;
 const THINK_MS = 10000;
 
+function wrongAnswerText(reason, name, isMe) {
+  if (isMe) {
+    if (reason === "timeout") return "Se te acabo el tiempo";
+    if (reason === "give_up") return "Te rendiste";
+    return "Te equivocaste";
+  }
+  if (reason === "timeout") return `A ${name} se le acabo el tiempo`;
+  if (reason === "give_up") return `${name} se rindio`;
+  if (reason === "disconnect") return `${name} se desconecto`;
+  return `${name} se equivoco`;
+}
+
 function getToken() {
   return localStorage.getItem("oidoMusical_token");
 }
@@ -53,6 +65,10 @@ export default function Game() {
   const [genres, setGenres] = useState(null);
   const [selectedGenres, setSelectedGenres] = useState(new Set());
   const [loadingGenres, setLoadingGenres] = useState(false);
+  const [options, setOptions] = useState([]);              // only the player who stopped gets them
+  const [chosenOptionId, setChosenOptionId] = useState(null);
+  const [correctOptionId, setCorrectOptionId] = useState(null);
+  const [roundNotice, setRoundNotice] = useState(null);    // "X se equivoco", etc.
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
@@ -217,6 +233,10 @@ export default function Game() {
             setWinnerName(null);
             setStopperName(null);
             setCanStop(true);
+            setOptions([]);
+            setChosenOptionId(null);
+            setCorrectOptionId(null);
+            setRoundNotice(null);
             previewUrlRef = data.previewUrl;
             playPreview(data.previewUrl);
             break;
@@ -225,6 +245,7 @@ export default function Game() {
             const u = userRef.current;
             clearAllTimers();
             stopAudio();
+            setRoundNotice(null);
             if (u && data.userId === u.id) {
               // I stopped — enter THINKING phase
               setPhase(PHASES.THINKING);
@@ -262,6 +283,26 @@ export default function Game() {
             break;
           }
 
+          case "options":
+            setOptions(data.options || []);
+            setChosenOptionId(null);
+            break;
+
+          case "answer_wrong": {
+            const u = userRef.current;
+            const isMe = !!u && data.userId === u.id;
+            clearAllTimers();
+            setPhase(PHASES.PLAYING);
+            setStopperName(null);
+            setRoundNotice(wrongAnswerText(data.reason, data.username, isMe));
+            if (isMe) setCanStop(false);
+            // Resume the audio where it was paused
+            if (previewUrlRef) {
+              playPreview(previewUrlRef, data.offset || 0);
+            }
+            break;
+          }
+
           case "keep_listening": {
             const u = userRef.current;
             clearAllTimers();
@@ -286,6 +327,8 @@ export default function Game() {
             setScores(data.scores);
             setRoundResult("won");
             setWinnerName(data.winnerName);
+            setCorrectOptionId(data.correctOptionId || null);
+            setRoundNotice(null);
             if (previewUrlRef) playSongLoop(previewUrlRef);
             break;
 
@@ -297,6 +340,13 @@ export default function Game() {
             setScores(data.scores);
             setRoundResult("lost");
             setWinnerName(null);
+            setCorrectOptionId(data.correctOptionId || null);
+            {
+              const u = userRef.current;
+              setRoundNotice(data.reason
+                ? wrongAnswerText(data.reason, data.username, !!u && data.userId === u.id)
+                : null);
+            }
             if (previewUrlRef) playSongLoop(previewUrlRef);
             break;
 
@@ -309,6 +359,10 @@ export default function Game() {
             setThinkTime(100);
             setRoundResult(null);
             setCanStop(true);
+            setOptions([]);
+            setChosenOptionId(null);
+            setCorrectOptionId(null);
+            setRoundNotice(null);
             break;
 
           case "room_closed":
@@ -373,6 +427,12 @@ export default function Game() {
 
   const handleStop = () => {
     wsSend({ type: "stop" });
+  };
+
+  const handleAnswer = (optionId) => {
+    if (chosenOptionId) return;
+    setChosenOptionId(optionId);
+    wsSend({ type: "answer", optionId });
   };
 
   const handleKeepListening = () => {
@@ -485,6 +545,7 @@ export default function Game() {
               <div className="game-wave-bar"></div>
             </div>
             <p className="game-prompt">Escuchando... presiona PARAR cuando sepas la cancion</p>
+            {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
             <div className="game-replay">
               <div className="game-progress-bar">
                 <div className="game-progress-fill" style={{ width: `${progress}%` }}></div>
@@ -521,15 +582,31 @@ export default function Game() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <p className="game-prompt">Piensa tu respuesta...</p>
+            <p className="game-prompt">¿Que cancion es?</p>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown">
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
               </div>
             </div>
+            {options.length > 0 ? (
+              <div className="game-options">
+                {options.map((o) => (
+                  <button
+                    key={o.id}
+                    className={`game-option${chosenOptionId === o.id ? " game-option-chosen" : ""}`}
+                    onClick={() => handleAnswer(o.id)}
+                    disabled={!!chosenOptionId}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="game-loading-spinner"></div>
+            )}
             <div className="game-thinking-buttons">
-              <button className="btn btn-record" onClick={handleKeepListening}>Seguir escuchando</button>
-              <button className="btn game-btn-rindo" onClick={handleGiveUp}>Me rindo</button>
+              <button className="btn btn-record" onClick={handleKeepListening} disabled={!!chosenOptionId}>Seguir escuchando</button>
+              <button className="btn game-btn-rindo" onClick={handleGiveUp} disabled={!!chosenOptionId}>Me rindo</button>
             </div>
           </>
         )}
@@ -578,7 +655,20 @@ export default function Game() {
                   <p className="game-congrats">La cancion era:</p>
                 </>
               )}
+              {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
             </div>
+
+            {/* Options I had, with the correct one marked */}
+            {options.length > 0 && correctOptionId && (
+              <div className="game-options game-options-result">
+                {options.map((o) => {
+                  let cls = "game-option";
+                  if (o.id === correctOptionId) cls += " game-option-correct";
+                  else if (o.id === chosenOptionId) cls += " game-option-wrong";
+                  return <div key={o.id} className={cls}>{o.label}</div>;
+                })}
+              </div>
+            )}
 
             {/* Song card */}
             {songInfo && (
