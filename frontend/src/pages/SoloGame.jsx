@@ -8,6 +8,9 @@ function getToken() {
   return localStorage.getItem("oidoMusical_token");
 }
 
+const PREVIEW_MS = 30000;
+const THINK_MS = 10000;
+
 const PHASES = {
   GENRE_SELECT: "GENRE_SELECT",
   PLAYING: "PLAYING",
@@ -36,6 +39,11 @@ export default function SoloGame() {
   const progressIntervalRef = useRef(null);
   const thinkIntervalRef = useRef(null);
   const sessionTokenRef = useRef(null);
+  // Listening time accumulated across "Seguir escuchando" resumes
+  const listenedMsRef = useRef(0);
+  const segmentStartRef = useRef(null); // Date.now() of the current listening segment, null when paused
+  const audioReadyRef = useRef(false);  // canplaythrough already fired
+  const pausedRef = useRef(false);      // the player pressed PARAR
 
   // ── Helpers ──
 
@@ -88,37 +96,55 @@ export default function SoloGame() {
     }
   }, [clearAllTimers, stopAudio]);
 
+  // Starts (or resumes) a listening segment on the given audio. The song is
+  // revealed automatically once the accumulated listening time reaches 30s.
+  const startListening = useCallback((audio) => {
+    if (progressIntervalRef.current) clearInterval(progressIntervalRef.current);
+    audio.play().catch(() => {});
+    segmentStartRef.current = Date.now();
+
+    progressIntervalRef.current = setInterval(() => {
+      const listened = listenedMsRef.current + (Date.now() - segmentStartRef.current);
+      setProgress(Math.min((listened / PREVIEW_MS) * 100, 100));
+
+      if (listened >= PREVIEW_MS) {
+        clearInterval(progressIntervalRef.current);
+        progressIntervalRef.current = null;
+        listenedMsRef.current = PREVIEW_MS;
+        segmentStartRef.current = null;
+        audio.pause();
+        autoReveal();
+      }
+    }, 100);
+  }, [autoReveal]);
+
   const playPreview = useCallback((url) => {
     stopAudio();
+    listenedMsRef.current = 0;
+    segmentStartRef.current = null;
+    audioReadyRef.current = false;
+    pausedRef.current = false;
+
     const audio = new Audio(url);
     audioRef.current = audio;
     _activeAudio = audio;
-    const startTime = Date.now();
-    const duration = 30000;
 
     audio.addEventListener("canplaythrough", () => {
-      audio.play().catch(() => {});
-
-      progressIntervalRef.current = setInterval(() => {
-        const elapsed = Date.now() - startTime;
-        const pct = Math.min((elapsed / duration) * 100, 100);
-        setProgress(pct);
-
-        if (elapsed >= duration) {
-          clearInterval(progressIntervalRef.current);
-          progressIntervalRef.current = null;
-          audio.pause();
-          autoReveal();
-        }
-      }, 100);
+      if (audioRef.current !== audio) return;
+      audioReadyRef.current = true;
+      // If the player already pressed PARAR, wait for "Seguir escuchando"
+      if (!pausedRef.current) startListening(audio);
     }, { once: true });
 
     audio.addEventListener("error", () => {
       clearAllTimers();
+      // Drop the failed audio so "Seguir escuchando" loads the preview again
+      if (audioRef.current === audio) audioRef.current = null;
+      if (_activeAudio === audio) _activeAudio = null;
     }, { once: true });
 
     audio.load();
-  }, [stopAudio, clearAllTimers, autoReveal]);
+  }, [stopAudio, clearAllTimers, startListening]);
 
   // ── Cleanup on unmount ──
 
@@ -182,12 +208,18 @@ export default function SoloGame() {
 
   const handleStop = () => {
     clearAllTimers();
-    stopAudio();
+    // Pause (don't destroy) the audio so "Seguir escuchando" can resume it
+    pausedRef.current = true;
+    if (segmentStartRef.current !== null) {
+      listenedMsRef.current += Date.now() - segmentStartRef.current;
+      segmentStartRef.current = null;
+    }
+    if (audioRef.current) audioRef.current.pause();
     setPhase(PHASES.THINKING);
     setThinkTime(100);
 
     const startTime = Date.now();
-    const duration = 10000;
+    const duration = THINK_MS;
     thinkIntervalRef.current = setInterval(() => {
       const elapsed = Date.now() - startTime;
       const pct = Math.max(100 - (elapsed / duration) * 100, 0);
@@ -203,7 +235,12 @@ export default function SoloGame() {
   const handleKeepListening = () => {
     clearAllTimers();
     setPhase(PHASES.PLAYING);
-    if (previewUrl) {
+    pausedRef.current = false;
+    const audio = audioRef.current;
+    if (audio) {
+      // If the audio hasn't loaded yet, canplaythrough will start it
+      if (audioReadyRef.current) startListening(audio);
+    } else if (previewUrl) {
       playPreview(previewUrl);
     }
   };

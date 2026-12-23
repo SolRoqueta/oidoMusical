@@ -26,6 +26,9 @@ const PHASES = {
   ERROR: "ERROR",
 };
 
+const PREVIEW_MS = 30000;
+const THINK_MS = 10000;
+
 function getToken() {
   return localStorage.getItem("oidoMusical_token");
 }
@@ -77,25 +80,35 @@ export default function Game() {
     audioRef.current = null;
   }, []);
 
-  const playPreview = useCallback((url) => {
+  // Plays the preview starting at `offset` seconds (used to resume after
+  // "Seguir escuchando"). The total listening time never exceeds 30s.
+  const playPreview = useCallback((url, offset = 0) => {
     stopGameAudio();
+    audioRef.current = null;
+    const offsetMs = Math.max(offset, 0) * 1000;
+    setProgress(Math.min((offsetMs / PREVIEW_MS) * 100, 100));
+    if (offsetMs >= PREVIEW_MS) return;
+
     const audio = new Audio(url);
     audioRef.current = audio;
     _activeAudio = audio;
-    const startTime = Date.now();
-    const duration = 30000;
 
     audio.addEventListener("canplaythrough", () => {
+      // The round may have moved on (someone stopped) before the audio loaded
+      if (_activeAudio !== audio) return;
+      if (offsetMs > 0) audio.currentTime = offsetMs / 1000;
       audio.play().catch(() => {});
+      const startTime = Date.now();
 
+      if (progressIntervalRef.current) clearInterval(progressIntervalRef.current);
       progressIntervalRef.current = setInterval(() => {
-        const elapsed = Date.now() - startTime;
-        const pct = Math.min((elapsed / duration) * 100, 100);
-        setProgress(pct);
+        const listened = offsetMs + (Date.now() - startTime);
+        setProgress(Math.min((listened / PREVIEW_MS) * 100, 100));
 
-        if (elapsed >= duration) {
+        if (listened >= PREVIEW_MS) {
           clearInterval(progressIntervalRef.current);
           progressIntervalRef.current = null;
+          audio.pause();
         }
       }, 100);
     }, { once: true });
@@ -218,7 +231,7 @@ export default function Game() {
               setThinkTime(100);
               // Start 10s countdown locally
               const startTime = Date.now();
-              const duration = 10000;
+              const duration = THINK_MS;
               thinkIntervalRef.current = setInterval(() => {
                 const elapsed = Date.now() - startTime;
                 const pct = Math.max(100 - (elapsed / duration) * 100, 0);
@@ -235,7 +248,7 @@ export default function Game() {
               setThinkTime(100);
               // Show countdown visually
               const startTime = Date.now();
-              const duration = 10000;
+              const duration = THINK_MS;
               thinkIntervalRef.current = setInterval(() => {
                 const elapsed = Date.now() - startTime;
                 const pct = Math.max(100 - (elapsed / duration) * 100, 0);
@@ -258,9 +271,9 @@ export default function Game() {
             if (u && data.userId === u.id) {
               setCanStop(false);
             }
-            // Resume playing audio
+            // Resume the audio where it was paused
             if (previewUrlRef) {
-              playPreview(previewUrlRef);
+              playPreview(previewUrlRef, data.offset || 0);
             }
             break;
           }
