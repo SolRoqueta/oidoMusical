@@ -377,7 +377,7 @@ export default function SoloGame() {
               <div className="game-loading-spinner"></div>
             ) : (
               <>
-                <p className="game-genres-label">Selecciona uno o mas generos:</p>
+                <p className="game-genres-label">Elegí uno o más géneros:</p>
                 <div className="game-genres-grid">
                   <button
                     className={`game-genre-card${selectedGenres.size === 0 ? " game-genre-selected" : ""}`}
@@ -530,7 +530,7 @@ export default function SoloGame() {
                 {loading ? "Cargando..." : "Siguiente cancion"}
               </button>
               <button className="btn game-btn-rindo" onClick={handleChangeGenre}>
-                Cambiar generos
+                Cambiar géneros
               </button>
             </div>
 
