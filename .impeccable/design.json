@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "generatedAt": "2026-12-23T18:19:42+00:00",
-  "title": "Design System: OidoMusical",
+  "title": "Design System: Oído Musical",
   "extensions": {
     "colorMeta": {
       "lavender": {
@@ -629,7 +629,7 @@
       "kind": "card",
       "refersTo": "card",
       "description": "The single floating container each screen is built around.",
-      "html": "<div class=\"ds-card\"><h2 class=\"ds-card-title\">OidoMusical</h2><p class=\"ds-card-sub\">Tarareá una canción y descubrí su nombre</p></div>",
+      "html": "<div class=\"ds-card\"><h2 class=\"ds-card-title\">Oído Musical</h2><p class=\"ds-card-sub\">Tarareá una canción y descubrí su nombre</p></div>",
       "css": ".ds-card { width: 320px; background: #fff; border: 1px solid #e8ddf2; border-radius: 20px; padding: 2rem; box-shadow: 0 4px 24px rgba(180,142,224,0.08); text-align: center; font-family: 'Segoe UI', system-ui, sans-serif; } .ds-card-title { margin: 0 0 0.5rem; font-size: 1.5rem; font-weight: 600; color: #5b4a72; } .ds-card-sub { margin: 0; font-size: 0.95rem; color: #6e5a8a; }"
     },
     {
@@ -659,7 +659,7 @@
   ],
   "narrative": {
     "northStar": "Lavender Night Session",
-    "overview": "**Creative North Star: \"Lavender Night Session\"**\n\nOidoMusical feels like a late-night listening session with friends: soft lilac light, rounded edges, nothing sharp, nothing corporate. The same world exists twice. By day it is a pale dawn of lilac and pink mist. By night the room dims to deep violet-black, and the lavender becomes the only light source. Neither theme is secondary; every surface, state and color has to work in both.\n\nThe mood is **soft and playful**. Primary actions are fat pastel pills that swell a little when you reach for them (scale 1.02–1.05). Cards float on a faint lavender haze, and the record button pulses while it listens. Density is low and centered. Each screen is basically one card in a calm field, sized for a thumb on a phone held in one hand.\n\nThe signature is the lilac-to-rose gradient (#c4a0e8 → #e8a0c4). It marks the moments that matter, such as recording, playing a preview or entering a game, and it always carries dark Night Ink text so it stays legible.",
+    "overview": "**Creative North Star: \"Lavender Night Session\"**\n\nOído Musical feels like a late-night listening session with friends: soft lilac light, rounded edges, nothing sharp, nothing corporate. The same world exists twice. By day it is a pale dawn of lilac and pink mist. By night the room dims to deep violet-black, and the lavender becomes the only light source. Neither theme is secondary; every surface, state and color has to work in both.\n\nThe mood is **soft and playful**. Primary actions are fat pastel pills that swell a little when you reach for them (scale 1.02–1.05). Cards float on a faint lavender haze, and the record button pulses while it listens. Density is low and centered. Each screen is basically one card in a calm field, sized for a thumb on a phone held in one hand.\n\nThe signature is the lilac-to-rose gradient (#c4a0e8 → #e8a0c4). It marks the moments that matter, such as recording, playing a preview or entering a game, and it always carries dark Night Ink text so it stays legible.",
     "keyCharacteristics": [
       "Pastel lilac-to-rose gradient reserved for primary actions and playback",
       "Two equal themes, dawn mist and midnight violet, both meeting WCAG AA",
