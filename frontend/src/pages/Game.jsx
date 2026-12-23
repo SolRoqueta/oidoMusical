@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { closeRoom } from "../utils/gameRooms";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const WS_BASE = API_URL.replace(/^http/, "ws");
@@ -205,11 +206,16 @@ export default function Game() {
 
     let previewUrlRef = null;
     let pageHidden = false;
+    // Set once the server accepted me in the room during this mount, so the
+    // StrictMode dev re-mount (socket still CONNECTING) never closes the room.
+    let joined = false;
+    let amCreator = false;
 
     function applyPlayers(list) {
       setPlayers(list);
       const creator = list.find((p) => p.isCreator);
       if (creator) setCreatorId(creator.id);
+      amCreator = !!creator && !!userRef.current && creator.id === userRef.current.id;
       const u = userRef.current;
       if (u) {
         const me = list.find((p) => p.id === u.id);
@@ -301,6 +307,7 @@ export default function Game() {
         switch (data.type) {
           case "state":
             // Sync with the server on connect/reconnect
+            joined = true;
             applyStateSync(data);
             break;
 
@@ -478,15 +485,20 @@ export default function Game() {
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
       }
-      if (wsRef.current) {
-        wsRef.current.onclose = null; // prevent reconnect on unmount
-        // Leaving the room screen in-app ("Volver a salas", nav links) is an
-        // explicit leave: no grace period, and the room closes if I'm the creator.
-        // (Reloads and closing the tab don't unmount, so they get the grace period.)
-        if (wsRef.current.readyState === WebSocket.OPEN) {
-          wsRef.current.send(JSON.stringify({ type: "leave" }));
-        }
-        wsRef.current.close();
+      // Leaving the room screen in-app ("Volver a salas", nav links) is an
+      // explicit leave: no grace period, and the room closes if I'm the creator.
+      // (Reloads and closing the tab don't unmount, so they get the grace period.)
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "leave" }));
+      } else if (joined && amCreator && !fatalRef.current) {
+        // Mid-reconnect there is no open socket to send "leave": close the room
+        // through the API instead, so the others don't wait for the grace period.
+        closeRoom(roomId).catch(() => {});
+      }
+      if (ws) {
+        ws.onclose = null; // prevent reconnect on unmount
+        ws.close();
         wsRef.current = null;
       }
       clearAllTimers();
