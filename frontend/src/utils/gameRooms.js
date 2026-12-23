@@ -17,11 +17,12 @@ function parseError(data, fallback) {
   return fallback;
 }
 
-export async function createRoom(invitedIds) {
+// `postId`: a challenge, the song of that post is the first round (#58)
+export async function createRoom(invitedIds, postId = null) {
   const res = await fetch(`${API_URL}/game/rooms`, {
     method: "POST",
     headers: authHeaders(),
-    body: JSON.stringify({ invited_ids: invitedIds }),
+    body: JSON.stringify(postId ? { invited_ids: invitedIds, post_id: postId } : { invited_ids: invitedIds }),
   });
   if (!res.ok) {
     const data = await res.json();
