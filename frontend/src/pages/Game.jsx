@@ -46,6 +46,17 @@ function wrongAnswerText(reason, name, isMe) {
   return `${name} se equivoco`;
 }
 
+// Shown in the lobby to every player until the creator starts the game
+const GAME_RULES = [
+  "Suena un fragmento de una canción (hasta 30 segundos).",
+  "Si sabés cuál es, apretá PARAR: la canción se pausa para todos.",
+  "Tenés 10 segundos para elegir la canción correcta entre las opciones.",
+  "Si acertás, sumás 1 punto y termina la ronda.",
+  "Si te equivocás, se te acaba el tiempo o te rendís, perdés tu PARAR en esa ronda y la canción sigue para los demás.",
+  "\"Seguir escuchando\" retoma la canción, pero también gasta tu PARAR de esa ronda.",
+  "Si nadie adivina, se muestra la canción. Gana quien sume más puntos.",
+];
+
 // Temporary notification when another player joins, leaves, drops or comes back
 function playerEventText(event, name) {
   if (event === "joined") return `${name} entró a la sala`;
@@ -609,6 +620,14 @@ export default function Game() {
             <p className="subtitle">Sala de {players.find((p) => p.isCreator)?.username || "..."}</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
+
+            {/* Rules, visible to everyone until the game starts */}
+            <div className="game-rules">
+              <p className="game-rules-title">Cómo se juega</p>
+              <ul className="game-rules-list">
+                {GAME_RULES.map((rule) => <li key={rule}>{rule}</li>)}
+              </ul>
+            </div>
 
             {/* Player list */}
             <div className="game-players-section">
