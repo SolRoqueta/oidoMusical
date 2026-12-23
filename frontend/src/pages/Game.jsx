@@ -119,6 +119,7 @@ export default function Game() {
   const [chosenOptionId, setChosenOptionId] = useState(null);
   const [correctOptionId, setCorrectOptionId] = useState(null);
   const [roundNotice, setRoundNotice] = useState(null);    // "X se equivoco", etc.
+  const [revealPlaying, setRevealPlaying] = useState(false); // round-end song playing
   const [mode, setMode] = useState("online");             // "in_person" | "online", picked by the creator
   const [toasts, setToasts] = useState([]);                // [{ id, text, good }] player join/leave notices
 
@@ -225,15 +226,26 @@ export default function Game() {
     }, 100);
   }, []);
 
+  // Round end: the song plays in a loop until the next round (pausable)
   const playSongLoop = useCallback((url) => {
     stopGameAudio();
+    setRevealPlaying(false);
     if (!canHearAudio()) return;
     const audio = new Audio(url);
     audio.loop = true;
+    audio.addEventListener("play", () => setRevealPlaying(true));
+    audio.addEventListener("pause", () => setRevealPlaying(false));
     audioRef.current = audio;
     _activeAudio = audio;
-    audio.play().catch(() => {});
+    audio.play().catch(() => setRevealPlaying(false));
   }, [canHearAudio]);
+
+  const toggleReveal = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.paused) audio.play().catch(() => {});
+    else audio.pause();
+  };
 
   const showToast = useCallback((text, good) => {
     const id = ++toastIdRef.current;
@@ -922,14 +934,21 @@ export default function Game() {
               </div>
             )}
 
-            {/* Sound wave */}
-            <div className="game-sound-wave">
+            {/* Sound wave + pause control (in person, only the creator's device plays it) */}
+            <div className={`game-sound-wave${revealPlaying || (mode === "in_person" && !isAdmin) ? "" : " paused"}`}>
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
+            {mode === "in_person" && !isAdmin ? (
+              <p className="game-mode-hint">🔊 La canción suena en el dispositivo de {creatorName}</p>
+            ) : (
+              <button type="button" className="btn game-reveal-toggle" onClick={toggleReveal}>
+                {revealPlaying ? "⏸ Pausar cancion" : "▶ Escuchar cancion"}
+              </button>
+            )}
 
             {/* Scoreboard */}
             {scores.length > 0 && (
