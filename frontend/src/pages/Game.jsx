@@ -31,14 +31,14 @@ const THINK_MS = 10000;
 
 function wrongAnswerText(reason, name, isMe) {
   if (isMe) {
-    if (reason === "timeout") return "Se te acabo el tiempo";
+    if (reason === "timeout") return "Se te acabó el tiempo";
     if (reason === "give_up") return "Te rendiste";
     return "Te equivocaste";
   }
-  if (reason === "timeout") return `A ${name} se le acabo el tiempo`;
-  if (reason === "give_up") return `${name} se rindio`;
+  if (reason === "timeout") return `A ${name} se le acabó el tiempo`;
+  if (reason === "give_up") return `${name} se rindió`;
   if (reason === "disconnect") return `${name} se desconecto`;
-  return `${name} se equivoco`;
+  return `${name} se equivocó`;
 }
 
 function getToken() {
@@ -68,7 +68,7 @@ export default function Game() {
   const [options, setOptions] = useState([]);              // only the player who stopped gets them
   const [chosenOptionId, setChosenOptionId] = useState(null);
   const [correctOptionId, setCorrectOptionId] = useState(null);
-  const [roundNotice, setRoundNotice] = useState(null);    // "X se equivoco", etc.
+  const [roundNotice, setRoundNotice] = useState(null);    // "X se equivocó", etc.
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
@@ -582,7 +582,7 @@ export default function Game() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <p className="game-prompt">¿Que cancion es?</p>
+            <p className="game-prompt">¿Qué canción es?</p>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown">
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
@@ -641,7 +641,7 @@ export default function Game() {
                       <polyline points="22 4 12 14.01 9 11.01" />
                     </svg>
                   </div>
-                  <p className="game-congrats">{winnerName} adivino!</p>
+                  <p className="game-congrats">{winnerName} adivinó!</p>
                 </>
               ) : (
                 <>
@@ -652,7 +652,7 @@ export default function Game() {
                       <circle cx="18" cy="16" r="3" />
                     </svg>
                   </div>
-                  <p className="game-congrats">La cancion era:</p>
+                  <p className="game-congrats">La canción era:</p>
                 </>
               )}
               {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
@@ -708,7 +708,7 @@ export default function Game() {
             {/* Admin controls */}
             {isAdmin && (
               <div className="game-round-end-buttons">
-                <button className="btn btn-record" onClick={handleNextRound}>Siguiente cancion</button>
+                <button className="btn btn-record" onClick={handleNextRound}>Siguiente canción</button>
                 <button className="btn game-btn-rindo" onClick={handleBackToLobby}>Volver al lobby</button>
               </div>
             )}

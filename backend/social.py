@@ -110,7 +110,7 @@ def send_friend_request(body: FriendRequestBody, user: dict = Depends(get_curren
                 (existing["id"],),
             )
             conn.commit()
-            return {"message": "Solicitud aceptada automaticamente (ambos se enviaron solicitud)", "autoAccepted": True}
+            return {"message": "Solicitud aceptada automáticamente (ambos se enviaron solicitud)", "autoAccepted": True}
 
         cursor.execute(
             "INSERT INTO friendships (sender_id, receiver_id, status) VALUES (%s, %s, 'pending')",

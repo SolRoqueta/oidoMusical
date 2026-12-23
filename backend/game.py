@@ -218,7 +218,7 @@ def _pop_user_session(session_token: str, user: dict) -> dict:
     """Remove and return the solo session, only if it belongs to `user`."""
     session = _sessions.get(session_token)
     if not session or session.get("user_id") != user["id"]:
-        raise HTTPException(status_code=404, detail="Sesion de juego no encontrada o expirada")
+        raise HTTPException(status_code=404, detail="Sesión de juego no encontrada o expirada")
     del _sessions[session_token]
     return session
 
