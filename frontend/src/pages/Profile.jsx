@@ -5,6 +5,7 @@ import { getFriends, createInvite } from "../utils/social";
 import { getProfileExtras, updateProfileExtras } from "../utils/profile";
 import ProfileExtras from "../components/ProfileExtras";
 import ProfileExtrasEditor from "../components/ProfileExtrasEditor";
+import MusicLoadingOverlay from "../components/MusicLoadingOverlay";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -263,6 +264,7 @@ export default function Profile() {
 
   return (
     <div className="profile-page">
+      {saving && <MusicLoadingOverlay detail="Guardando tu perfil" />}
       <div className="profile-card">
         <Link to="/" className="user-detail-back">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">

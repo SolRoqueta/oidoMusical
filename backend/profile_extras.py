@@ -229,16 +229,22 @@ async def update_extras(body: ProfileExtrasBody, user: dict = Depends(get_curren
     song_ids = _check_count(body.song_ids, "canciones") if body.song_ids is not None else None
     artist_ids = _check_count(body.artist_ids, "artistas") if body.artist_ids is not None else None
 
+    async def _keep(value):
+        return value
+
+    # The three Deezer lookups are independent: run them together.
+    names, songs, artists = await asyncio.gather(
+        _genre_names() if genre_ids else _keep({}),
+        _resolve(song_ids, songs, "/track", _track_info, "No encontramos una de las canciones en Deezer")
+        if song_ids is not None else _keep(songs),
+        _resolve(artist_ids, artists, "/artist", _artist_info, "No encontramos uno de los artistas en Deezer")
+        if artist_ids is not None else _keep(artists),
+    )
     if genre_ids is not None:
-        names = await _genre_names() if genre_ids else {}
         unknown = [g for g in genre_ids if g not in names]
         if unknown:
             raise HTTPException(status_code=400, detail="Elegiste un género que no existe")
         genres = [{"id": g, "name": names[g]} for g in genre_ids]
-    if song_ids is not None:
-        songs = await _resolve(song_ids, songs, "/track", _track_info, "No encontramos una de las canciones en Deezer")
-    if artist_ids is not None:
-        artists = await _resolve(artist_ids, artists, "/artist", _artist_info, "No encontramos uno de los artistas en Deezer")
 
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
