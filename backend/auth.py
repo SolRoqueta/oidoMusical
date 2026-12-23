@@ -12,7 +12,20 @@ from database import get_connection
 
 load_dotenv()
 
-JWT_SECRET = os.getenv("JWT_SECRET", "changeme")
+JWT_MIN_SECRET_LENGTH = 32
+
+
+def _load_jwt_secret() -> str:
+    secret = os.getenv("JWT_SECRET", "").strip()
+    if len(secret) < JWT_MIN_SECRET_LENGTH:
+        raise RuntimeError(
+            f"JWT_SECRET no está definido o tiene menos de {JWT_MIN_SECRET_LENGTH} caracteres. "
+            "Generá uno con: python -c \"import secrets; print(secrets.token_urlsafe(48))\""
+        )
+    return secret
+
+
+JWT_SECRET = _load_jwt_secret()
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_HOURS = 24
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
