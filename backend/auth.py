@@ -36,6 +36,15 @@ JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_HOURS = 24
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 
+
+def _load_admin_emails() -> frozenset[str]:
+    """ADMIN_EMAILS: comma-separated emails promoted to admin when they log in with Google."""
+    raw = os.getenv("ADMIN_EMAILS", "")
+    return frozenset(e.strip().lower() for e in raw.split(",") if e.strip())
+
+
+ADMIN_EMAILS = _load_admin_emails()
+
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 # users.username is VARCHAR(50) UNIQUE.
@@ -118,9 +127,19 @@ def get_current_user(request: Request) -> dict:
 
 
 def require_admin(user: dict = Depends(get_current_user)) -> dict:
-    if user.get("role") != "admin":
+    # Read the role from the database, not from the JWT: a demoted admin keeps
+    # role=admin in their token until it expires.
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT role FROM users WHERE id = %s", (user["id"],))
+        row = cursor.fetchone()
+    finally:
+        cursor.close()
+        conn.close()
+    if not row or row["role"] != "admin":
         raise HTTPException(status_code=403, detail="Acceso denegado: se requiere rol de administrador")
-    return user
+    return {**user, "role": row["role"]}
 
 
 def _username_taken(cursor, username: str) -> bool:
@@ -193,6 +212,21 @@ def _register_google_user(conn, cursor, name: str, email: str, google_id: str) -
     return user
 
 
+def _promote_if_listed_admin(conn, cursor, user: dict, google_email: str, email_verified: bool) -> None:
+    """Promote the user to admin if their Google email is in ADMIN_EMAILS.
+
+    Removing an email from the list does not demote anyone.
+    """
+    if user["role"] == "admin" or not email_verified:
+        return
+    if google_email.strip().lower() not in ADMIN_EMAILS:
+        return
+    cursor.execute("UPDATE users SET role = 'admin' WHERE id = %s", (user["id"],))
+    conn.commit()
+    logger.info("Promoted user_id=%s to admin (email listed in ADMIN_EMAILS)", user["id"])
+    user["role"] = "admin"
+
+
 @router.post("/google")
 def google_auth(body: GoogleAuthBody):
     if not GOOGLE_CLIENT_ID:
@@ -245,6 +279,8 @@ def google_auth(body: GoogleAuthBody):
                 else:
                     logger.info("Username collision while registering Google user, retrying once")
                     user = _register_google_user(conn, cursor, name, email, google_id)
+
+        _promote_if_listed_admin(conn, cursor, user, email, idinfo.get("email_verified") is True)
 
         token = create_token(user["id"], user["username"], user["role"])
         return {
