@@ -196,11 +196,25 @@ async def get_genres(user: dict = Depends(get_current_user)):
     return {"genres": genres}
 
 
+MAX_GENRES = 30  # Deezer has ~25 genres; caps the query list
+
+
 @router.get("/song")
-async def get_song(genre_id: int = Query(0), user: dict = Depends(get_current_user)):
+async def get_song(
+    genre_ids: list[int] = Query([], max_length=MAX_GENRES),
+    genre_id: int = Query(0),
+    user: dict = Depends(get_current_user),
+):
+    """Random song from one of the chosen genres (`genre_ids` can be repeated).
+
+    No genres (or only 0) means all genres. `genre_id` is the old single-genre
+    parameter, still accepted for older clients.
+    """
     _cleanup_sessions()
 
-    tracks = await _fetch_chart_tracks(genre_id)
+    chosen = [g for g in genre_ids if g] or ([genre_id] if genre_id else [])
+    genre = random.choice(chosen) if chosen else 0
+    tracks = await _fetch_chart_tracks(genre)
     if not tracks:
         raise HTTPException(status_code=503, detail="No hay canciones disponibles")
 
@@ -1021,7 +1035,8 @@ async def game_ws(ws: WebSocket, room_id: str):
                 if pc.user_id != current_room.creator_id:
                     await ws.send_json({"type": "error", "message": "Solo el creador puede iniciar la partida"})
                     continue
-                genres = data.get("genres", [])
+                genres = data.get("genres")
+                genres = [g for g in genres if isinstance(g, int) and g > 0][:MAX_GENRES] if isinstance(genres, list) else []
                 await current_room.start_game(genres)
 
             elif msg_type == "set_mode":
