@@ -194,6 +194,22 @@ def init_db():
                 INDEX idx_post_comments_post (post_id, created_at)
             )
         """)
+        # Reports on posts and comments (target_type + target_id, no FK: two target tables).
+        # status: 'pending' until an admin dismisses them; deleting the content deletes them.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS reports (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                target_type VARCHAR(10) NOT NULL,
+                target_id INT NOT NULL,
+                reason VARCHAR(20) NOT NULL,
+                status VARCHAR(10) NOT NULL DEFAULT 'pending',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                UNIQUE KEY unique_report (user_id, target_type, target_id),
+                INDEX idx_reports_target (target_type, target_id, status)
+            )
+        """)
         # One reaction per user per post (heart, fire, laugh, note; see posts.REACTIONS).
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS post_reactions (

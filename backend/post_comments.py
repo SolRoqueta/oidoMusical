@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from auth import get_current_user
 from database import get_connection
 from moderation import ensure_clean
-from posts import can_view_post
+from posts import can_view_post, hidden_ids_sql
 
 router = APIRouter(prefix="/posts", tags=["posts"])
 
@@ -44,6 +44,7 @@ def _serialize(row: dict, viewer_id: int, post_author_id: int) -> dict:
         "body": row["body"],
         "createdAt": row["created_at"].isoformat() if row["created_at"] else None,
         "canDelete": viewer_id in (row["user_id"], post_author_id),
+        "isOwn": row["user_id"] == viewer_id,
     }
 
 
@@ -62,7 +63,8 @@ def list_comments(post_id: int, user: dict = Depends(get_current_user)):
         if not post:
             raise HTTPException(status_code=404, detail="Publicación no encontrada")
         cursor.execute(
-            f"{_SELECT} WHERE c.post_id = %s ORDER BY c.created_at, c.id LIMIT %s",
+            f"{_SELECT} WHERE c.post_id = %s AND c.id NOT IN ({hidden_ids_sql('comment')})"
+            " ORDER BY c.created_at, c.id LIMIT %s",
             (post_id, COMMENTS_LIMIT),
         )
         return [_serialize(r, user["id"], post["user_id"]) for r in cursor.fetchall()]

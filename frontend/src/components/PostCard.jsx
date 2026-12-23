@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { getAvatarEmoji } from "../pages/Profile";
-import { deletePost, formatPostDate } from "../utils/posts";
+import { deletePost, formatPostDate, reportPost } from "../utils/posts";
 import SongLinks from "./SongLinks";
 import PostReactions from "./PostReactions";
 import PostComments from "./PostComments";
+import ReportButton from "./ReportButton";
 
 function SongBody({ song }) {
   return (
@@ -59,11 +60,14 @@ export default function PostCard({ post, onDeleted }) {
       </header>
       {post.type === "song" && <SongBody song={post.payload} />}
       {post.comment && <p className="post-comment">{post.comment}</p>}
-      <PostReactions
-        key={JSON.stringify(post.reactions)}
-        postId={post.id}
-        initial={post.reactions}
-      />
+      <div className="post-footer">
+        <PostReactions
+          key={JSON.stringify(post.reactions)}
+          postId={post.id}
+          initial={post.reactions}
+        />
+        {!post.isOwn && <ReportButton onReport={(reason) => reportPost(post.id, reason)} />}
+      </div>
       <PostComments
         key={`${post.id}-${post.commentCount}`}
         postId={post.id}
