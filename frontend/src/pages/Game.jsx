@@ -28,6 +28,9 @@ const PHASES = {
 
 const PREVIEW_MS = 30000;
 const THINK_MS = 10000;
+const RECONNECT_MS = 2000;
+// Close codes >= 4000 are rejections the server says retrying won't fix
+const WS_CLOSE_FATAL = 4000;
 
 function wrongAnswerText(reason, name, isMe) {
   if (isMe) {
@@ -75,6 +78,7 @@ export default function Game() {
   const progressIntervalRef = useRef(null);
   const thinkIntervalRef = useRef(null);
   const reconnectTimeoutRef = useRef(null);
+  const fatalRef = useRef(false); // set when the server rejected us for good: stop reconnecting
   const userRef = useRef(user);
   useEffect(() => { userRef.current = user; }, [user]);
 
@@ -136,6 +140,22 @@ export default function Game() {
     audio.load();
   }, [clearAllTimers]);
 
+  // Countdown bar for the THINKING phase. `remainingMs` < THINK_MS when
+  // syncing after a reconnect.
+  const startThinkCountdown = useCallback((remainingMs = THINK_MS) => {
+    if (thinkIntervalRef.current) clearInterval(thinkIntervalRef.current);
+    const startTime = Date.now();
+    setThinkTime(Math.max((remainingMs / THINK_MS) * 100, 0));
+    thinkIntervalRef.current = setInterval(() => {
+      const left = remainingMs - (Date.now() - startTime);
+      setThinkTime(Math.max((left / THINK_MS) * 100, 0));
+      if (left <= 0) {
+        clearInterval(thinkIntervalRef.current);
+        thinkIntervalRef.current = null;
+      }
+    }, 100);
+  }, []);
+
   const playSongLoop = useCallback((url) => {
     stopGameAudio();
     const audio = new Audio(url);
@@ -184,8 +204,81 @@ export default function Game() {
     }
 
     let previewUrlRef = null;
+    let pageHidden = false;
+
+    function applyPlayers(list) {
+      setPlayers(list);
+      const creator = list.find((p) => p.isCreator);
+      if (creator) setCreatorId(creator.id);
+      const u = userRef.current;
+      if (u) {
+        const me = list.find((p) => p.id === u.id);
+        if (me) setCanStop(me.canStop);
+      }
+    }
+
+    function applyRoundEnd(data) {
+      const u = userRef.current;
+      setPhase(PHASES.ROUND_END);
+      setSongInfo(data.song);
+      setScores(data.scores);
+      setCorrectOptionId(data.correctOptionId || null);
+      if (data.type === "round_won") {
+        setRoundResult("won");
+        setWinnerName(data.winnerName);
+        setRoundNotice(null);
+      } else {
+        setRoundResult("lost");
+        setWinnerName(null);
+        setRoundNotice(data.reason
+          ? wrongAnswerText(data.reason, data.username, !!u && data.userId === u.id)
+          : null);
+      }
+    }
+
+    // Full snapshot from the server on (re)connect: render whatever phase
+    // the room is in right now.
+    function applyStateSync(data) {
+      const u = userRef.current;
+      clearAllTimers();
+      stopAudio();
+      if (data.players) applyPlayers(data.players);
+      setError(null);
+      setStopperName(null);
+      setRoundNotice(null);
+      setOptions([]);
+      setChosenOptionId(null);
+      setCorrectOptionId(null);
+      if (data.previewUrl) previewUrlRef = data.previewUrl;
+
+      if (data.state === "PLAYING") {
+        setPhase(PHASES.PLAYING);
+        setSongInfo(null);
+        setRoundResult(null);
+        setWinnerName(null);
+        if (data.previewUrl) playPreview(data.previewUrl, data.offset || 0);
+        else setProgress(0);
+      } else if (data.state === "THINKING") {
+        const isMe = !!u && data.stopperId === u.id;
+        setPhase(isMe ? PHASES.THINKING : PHASES.WATCHING);
+        setStopperName(data.stopperName);
+        if (isMe) setOptions(data.options || []);
+        startThinkCountdown((data.thinkRemaining ?? THINK_MS / 1000) * 1000);
+      } else if (data.state === "ROUND_END") {
+        if (data.round) applyRoundEnd(data.round);
+        else setPhase(PHASES.ROUND_END);
+        if (previewUrlRef) playSongLoop(previewUrlRef);
+      } else {
+        setPhase(PHASES.LOBBY);
+        setSongInfo(null);
+        setProgress(0);
+        setThinkTime(100);
+        setRoundResult(null);
+      }
+    }
 
     function connect() {
+      if (fatalRef.current) return;
       setPhase(PHASES.CONNECTING);
       // The token goes in the first message, not in the URL, so it never
       // ends up in server access logs.
@@ -207,24 +300,12 @@ export default function Game() {
 
         switch (data.type) {
           case "state":
-            // Sync phase with server state on connect/reconnect
-            if (data.state === "LOBBY") setPhase(PHASES.LOBBY);
-            else if (data.state === "PLAYING") setPhase(PHASES.PLAYING);
-            else if (data.state === "THINKING") setPhase(PHASES.WATCHING);
-            else if (data.state === "ROUND_END") setPhase(PHASES.ROUND_END);
+            // Sync with the server on connect/reconnect
+            applyStateSync(data);
             break;
 
           case "players":
-            setPlayers(data.players);
-            {
-              const creator = data.players.find((p) => p.isCreator);
-              if (creator) setCreatorId(creator.id);
-              const u = userRef.current;
-              if (u) {
-                const me = data.players.find((p) => p.id === u.id);
-                if (me) setCanStop(me.canStop);
-              }
-            }
+            applyPlayers(data.players);
             break;
 
           case "game_start":
@@ -252,37 +333,13 @@ export default function Game() {
             if (u && data.userId === u.id) {
               // I stopped — enter THINKING phase
               setPhase(PHASES.THINKING);
-              setThinkTime(100);
-              // Start 10s countdown locally
-              const startTime = Date.now();
-              const duration = THINK_MS;
-              thinkIntervalRef.current = setInterval(() => {
-                const elapsed = Date.now() - startTime;
-                const pct = Math.max(100 - (elapsed / duration) * 100, 0);
-                setThinkTime(pct);
-                if (elapsed >= duration) {
-                  clearInterval(thinkIntervalRef.current);
-                  thinkIntervalRef.current = null;
-                }
-              }, 100);
             } else {
               // Someone else stopped — WATCHING
               setPhase(PHASES.WATCHING);
               setStopperName(data.username);
-              setThinkTime(100);
-              // Show countdown visually
-              const startTime = Date.now();
-              const duration = THINK_MS;
-              thinkIntervalRef.current = setInterval(() => {
-                const elapsed = Date.now() - startTime;
-                const pct = Math.max(100 - (elapsed / duration) * 100, 0);
-                setThinkTime(pct);
-                if (elapsed >= duration) {
-                  clearInterval(thinkIntervalRef.current);
-                  thinkIntervalRef.current = null;
-                }
-              }, 100);
             }
+            // Start 10s countdown locally
+            startThinkCountdown();
             break;
           }
 
@@ -323,33 +380,10 @@ export default function Game() {
           }
 
           case "round_won":
-            clearAllTimers();
-            stopAudio();
-            setPhase(PHASES.ROUND_END);
-            setSongInfo(data.song);
-            setScores(data.scores);
-            setRoundResult("won");
-            setWinnerName(data.winnerName);
-            setCorrectOptionId(data.correctOptionId || null);
-            setRoundNotice(null);
-            if (previewUrlRef) playSongLoop(previewUrlRef);
-            break;
-
           case "round_lost":
             clearAllTimers();
             stopAudio();
-            setPhase(PHASES.ROUND_END);
-            setSongInfo(data.song);
-            setScores(data.scores);
-            setRoundResult("lost");
-            setWinnerName(null);
-            setCorrectOptionId(data.correctOptionId || null);
-            {
-              const u = userRef.current;
-              setRoundNotice(data.reason
-                ? wrongAnswerText(data.reason, data.username, !!u && data.userId === u.id)
-                : null);
-            }
+            applyRoundEnd(data);
             if (previewUrlRef) playSongLoop(previewUrlRef);
             break;
 
@@ -369,6 +403,7 @@ export default function Game() {
             break;
 
           case "room_closed":
+            fatalRef.current = true;
             clearAllTimers();
             stopAudio();
             setError(data.message || "La sala fue cerrada");
@@ -377,18 +412,27 @@ export default function Game() {
 
           case "error":
             setError(data.message);
+            if (data.fatal) {
+              // Room gone, no access, game already started, ... retrying won't help
+              fatalRef.current = true;
+              clearAllTimers();
+              stopAudio();
+              setPhase(PHASES.ERROR);
+            }
             break;
         }
       };
 
-      ws.onclose = () => {
-        wsRef.current = null;
+      ws.onclose = (event) => {
+        if (wsRef.current === ws) wsRef.current = null;
         clearAllTimers();
         stopAudio();
+        if (event.code >= WS_CLOSE_FATAL) fatalRef.current = true;
+        if (fatalRef.current || pageHidden) return;
         // Try reconnecting after 2s
         reconnectTimeoutRef.current = setTimeout(() => {
           connect();
-        }, 2000);
+        }, RECONNECT_MS);
       };
 
       ws.onerror = () => {
@@ -396,10 +440,41 @@ export default function Game() {
       };
     }
 
+    // Chrome's back/forward cache can keep the socket alive after a full
+    // page navigation away: close it on pagehide, reconnect if restored.
+    function closeSocket() {
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
+      }
+      if (wsRef.current) {
+        wsRef.current.onclose = null;
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+      clearAllTimers();
+      stopAudio();
+    }
+
+    function onPageHide() {
+      pageHidden = true;
+      closeSocket();
+    }
+
+    function onPageShow(event) {
+      pageHidden = false;
+      if (event.persisted && !wsRef.current) connect();
+    }
+
+    fatalRef.current = false;
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
     connect();
     fetchGenres();
 
     return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
       }
@@ -560,10 +635,12 @@ export default function Game() {
               {players.map((p) => (
                 <div
                   key={p.id}
-                  className={`game-player-chip mini${!p.canStop ? " eliminated" : ""}`}
+                  className={`game-player-chip mini${!p.canStop ? " eliminated" : ""}${p.connected === false ? " disconnected" : ""}`}
+                  title={p.connected === false ? "Desconectado, esperando que vuelva" : undefined}
                 >
                   {p.username}
                   {!p.canStop && <span className="game-status-dot red"></span>}
+                  {p.connected === false && <span className="game-player-offline">(desconectado)</span>}
                 </div>
               ))}
             </div>
