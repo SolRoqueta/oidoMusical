@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { getTrackPreview, hasProfileExtras } from "../utils/profile";
 
 // Read-only view of the profile extras, shared by "Mi perfil" and the public profile.
@@ -7,14 +7,20 @@ export default function ProfileExtras({ extras, emptyText }) {
   const [playingId, setPlayingId] = useState(null);
   const [loadingId, setLoadingId] = useState(null);
   const [previewError, setPreviewError] = useState(null);
+  // Bumped on every toggle and on unmount, so a slow preview fetch can tell it is stale.
+  const requestRef = useRef(0);
 
   useEffect(() => {
     audio.onended = () => setPlayingId(null);
-    return () => audio.pause();
+    return () => {
+      requestRef.current += 1;
+      audio.pause();
+    };
   }, [audio]);
 
   const togglePreview = async (song) => {
     setPreviewError(null);
+    const requestId = ++requestRef.current;
     if (playingId === song.id) {
       audio.pause();
       setPlayingId(null);
@@ -26,13 +32,17 @@ export default function ProfileExtras({ extras, emptyText }) {
     try {
       // Fetched on every play: Deezer preview URLs expire.
       const url = await getTrackPreview(song.id);
+      if (requestId !== requestRef.current) return;
       audio.src = url;
       await audio.play();
+      if (requestId !== requestRef.current) return;
       setPlayingId(song.id);
     } catch (err) {
+      // AbortError: a newer play/pause interrupted this one, not a real failure.
+      if (requestId !== requestRef.current || err.name === "AbortError") return;
       setPreviewError(err.message || "No se pudo reproducir el preview");
     } finally {
-      setLoadingId(null);
+      if (requestId === requestRef.current) setLoadingId(null);
     }
   };
 

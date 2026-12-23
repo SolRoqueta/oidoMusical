@@ -188,11 +188,16 @@ export default function Profile() {
   const [extras, setExtras] = useState(EMPTY_EXTRAS);
   const [draftExtras, setDraftExtras] = useState(EMPTY_EXTRAS);
   const [extrasError, setExtrasError] = useState(null);
+  // Until extras load, the draft is EMPTY_EXTRAS: diffing it would clear every saved field.
+  const [extrasLoaded, setExtrasLoaded] = useState(false);
 
   useEffect(() => {
     getFriends().then((f) => setFriendsCount(f.length));
     getProfileExtras()
-      .then(setExtras)
+      .then((data) => {
+        setExtras(data);
+        setExtrasLoaded(true);
+      })
       .catch((err) => setExtrasError(err.message));
   }, []);
 
@@ -222,7 +227,7 @@ export default function Profile() {
     if (username !== user.username) body.username = username;
     if (selectedAvatar !== (user.avatar || "default")) body.avatar = selectedAvatar;
 
-    const extrasBody = extrasChanges(draftExtras, extras);
+    const extrasBody = extrasLoaded ? extrasChanges(draftExtras, extras) : {};
 
     if (Object.keys(body).length === 0 && Object.keys(extrasBody).length === 0) {
       setError("No hay cambios para guardar");
@@ -316,7 +321,7 @@ export default function Profile() {
                 />
               </div>
 
-              <ProfileExtrasEditor value={draftExtras} onChange={setDraftExtras} />
+              {extrasLoaded && <ProfileExtrasEditor value={draftExtras} onChange={setDraftExtras} />}
 
               {error && <p className="auth-error">{error}</p>}
               {success && <p className="profile-success">{success}</p>}
@@ -365,7 +370,7 @@ export default function Profile() {
 
             {success && <p className="profile-success">{success}</p>}
 
-            <button className="btn btn-auth" onClick={handleEdit}>
+            <button className="btn btn-auth" onClick={handleEdit} disabled={!extrasLoaded && !extrasError}>
               Editar perfil
             </button>
 
