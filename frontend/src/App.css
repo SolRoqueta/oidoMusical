@@ -3408,3 +3408,43 @@ button.game-option.game-option-chosen:disabled {
   font-size: 0.75rem;
   color: var(--text-secondary);
 }
+
+.post-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.post-reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 20px;
+  border: 1px solid var(--card-border);
+  background: transparent;
+  color: var(--text);
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.post-reaction:hover:not(:disabled) {
+  background: var(--btn-save-bg);
+}
+
+.post-reaction-mine {
+  background: var(--btn-save-bg);
+  border-color: var(--accent);
+}
+
+.post-reaction-count {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--btn-save-color);
+}
+
+.post-reaction-error {
+  font-size: 0.78rem;
+}

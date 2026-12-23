@@ -44,6 +44,14 @@ class CreatePostBody(BaseModel):
     comment: str | None = None
 
 
+class ReactionBody(BaseModel):
+    reaction: str
+
+
+# Stored keys -> emoji shown by the frontend (❤️ 🔥 😂 🎵). One reaction per user per post.
+REACTIONS = ("heart", "fire", "laugh", "note")
+
+
 # Accepted friends of a user, as a subquery with two %s for the user id.
 FRIEND_IDS_SQL = (
     "SELECT CASE WHEN sender_id = %s THEN receiver_id ELSE sender_id END"
@@ -134,6 +142,28 @@ def serialize_post(row: dict, viewer_id: int) -> dict:
     }
 
 
+def attach_reactions(cursor, posts: list[dict], viewer_id: int) -> list[dict]:
+    """Add {"reactions": {"counts": {key: n}, "mine": key | None}} to serialized posts."""
+    for post in posts:
+        post["reactions"] = {"counts": {key: 0 for key in REACTIONS}, "mine": None}
+    if not posts:
+        return posts
+    by_id = {post["id"]: post for post in posts}
+    placeholders = ",".join(["%s"] * len(by_id))
+    cursor.execute(
+        f"SELECT post_id, reaction, COUNT(*) AS n, MAX(user_id = %s) AS mine FROM post_reactions"
+        f" WHERE post_id IN ({placeholders}) GROUP BY post_id, reaction",
+        [viewer_id, *by_id],
+    )
+    for row in cursor.fetchall():
+        reactions = by_id[row["post_id"]]["reactions"]
+        if row["reaction"] in reactions["counts"]:
+            reactions["counts"][row["reaction"]] = row["n"]
+            if row["mine"]:
+                reactions["mine"] = row["reaction"]
+    return posts
+
+
 def can_view_post(cursor, viewer_id: int, post_id: int) -> dict | None:
     """The post row when the viewer is its author or an accepted friend of the author.
 
@@ -176,7 +206,7 @@ async def create_post(body: CreatePostBody, user: dict = Depends(get_current_use
             "SELECT p.*, u.username, u.avatar FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = %s",
             (cursor.lastrowid,),
         )
-        return serialize_post(cursor.fetchone(), user["id"])
+        return attach_reactions(cursor, [serialize_post(cursor.fetchone(), user["id"])], user["id"])[0]
     finally:
         cursor.close()
         conn.close()
@@ -234,7 +264,39 @@ def get_feed(
         if has_more:
             last = rows[-1]
             next_cursor = f"{last['created_at'].isoformat()}_{last['id']}"
-        return {"posts": [serialize_post(r, user["id"]) for r in rows], "nextCursor": next_cursor}
+        posts = attach_reactions(cursor, [serialize_post(r, user["id"]) for r in rows], user["id"])
+        return {"posts": posts, "nextCursor": next_cursor}
+    finally:
+        cursor.close()
+        conn.close()
+
+
+@router.put("/{post_id}/reaction")
+def react_to_post(post_id: int, body: ReactionBody, user: dict = Depends(get_current_user)):
+    """Toggle a reaction: the same one again removes it, another one replaces it."""
+    if body.reaction not in REACTIONS:
+        raise HTTPException(status_code=400, detail="Reacción inválida")
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        if not can_view_post(cursor, user["id"], post_id):
+            raise HTTPException(status_code=404, detail="Publicación no encontrada")
+        cursor.execute(
+            "SELECT reaction FROM post_reactions WHERE post_id = %s AND user_id = %s",
+            (post_id, user["id"]),
+        )
+        current = cursor.fetchone()
+        if current and current["reaction"] == body.reaction:
+            cursor.execute("DELETE FROM post_reactions WHERE post_id = %s AND user_id = %s", (post_id, user["id"]))
+        else:
+            cursor.execute(
+                "INSERT INTO post_reactions (post_id, user_id, reaction) VALUES (%s, %s, %s)"
+                " ON DUPLICATE KEY UPDATE reaction = VALUES(reaction)",
+                (post_id, user["id"], body.reaction),
+            )
+        conn.commit()
+        post = attach_reactions(cursor, [{"id": post_id}], user["id"])[0]
+        return post["reactions"]
     finally:
         cursor.close()
         conn.close()

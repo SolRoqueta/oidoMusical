@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { getAvatarEmoji } from "../pages/Profile";
 import { deletePost, formatPostDate } from "../utils/posts";
 import SongLinks from "./SongLinks";
+import PostReactions from "./PostReactions";
 
 function SongBody({ song }) {
   return (
@@ -57,6 +58,11 @@ export default function PostCard({ post, onDeleted }) {
       </header>
       {post.type === "song" && <SongBody song={post.payload} />}
       {post.comment && <p className="post-comment">{post.comment}</p>}
+      <PostReactions
+        key={JSON.stringify(post.reactions)}
+        postId={post.id}
+        initial={post.reactions}
+      />
       {error && <p className="status error">{error}</p>}
     </article>
   );

@@ -65,3 +65,11 @@ export function formatPostDate(iso) {
   if (hours < 24) return `hace ${hours} h`;
   return date.toLocaleDateString("es-AR", { day: "numeric", month: "short" });
 }
+
+export function reactToPost(postId, reaction) {
+  return request(
+    `/posts/${postId}/reaction`,
+    { method: "PUT", body: JSON.stringify({ reaction }) },
+    "No se pudo reaccionar"
+  );
+}

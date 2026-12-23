@@ -181,6 +181,18 @@ def init_db():
                 INDEX idx_posts_created (created_at)
             )
         """)
+        # One reaction per user per post (heart, fire, laugh, note; see posts.REACTIONS).
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS post_reactions (
+                post_id INT NOT NULL,
+                user_id INT NOT NULL,
+                reaction VARCHAR(10) NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (post_id, user_id),
+                FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+        """)
         conn.commit()
         cursor.close()
     finally:
