@@ -1,5 +1,7 @@
 import os
-from mysql.connector import pooling
+import logging
+
+from mysql.connector import pooling, errors as mysql_errors
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -22,11 +24,29 @@ if os.getenv("DB_SSL", "").lower() in ("true", "1", "yes"):
     db_config["ssl_verify_cert"] = True
     db_config["ssl_verify_identity"] = True
 
+logger = logging.getLogger("oido.database")
+
+# MySQL error 1060: "Duplicate column name" (the migration already ran).
+ER_DUP_FIELDNAME = 1060
+
 pool = pooling.MySQLConnectionPool(**db_config)
 
 
 def get_connection():
     return pool.get_connection()
+
+
+def _add_column(conn, cursor, table: str, column: str, definition: str) -> None:
+    """ALTER TABLE ... ADD COLUMN, ignoring only the 'column already exists' error."""
+    try:
+        cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        conn.commit()
+        logger.info("Migration: added column %s.%s", table, column)
+    except mysql_errors.Error as e:
+        if e.errno == ER_DUP_FIELDNAME:
+            return
+        logger.exception("Migration failed: add column %s.%s", table, column)
+        raise
 
 
 def init_db():
@@ -50,17 +70,13 @@ def init_db():
         ("avatar", "VARCHAR(20) NOT NULL DEFAULT 'default'"),
         ("google_id", "VARCHAR(255) UNIQUE"),
     ]:
-        try:
-            cursor.execute(f"ALTER TABLE users ADD COLUMN {col} {definition}")
-            conn.commit()
-        except Exception:
-            pass
+        _add_column(conn, cursor, "users", col, definition)
     # Make password_hash nullable for existing tables
     try:
         cursor.execute("ALTER TABLE users MODIFY COLUMN password_hash VARCHAR(255) DEFAULT NULL")
         conn.commit()
-    except Exception:
-        pass
+    except mysql_errors.Error:
+        logger.warning("Migration: could not make users.password_hash nullable", exc_info=True)
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS search_history (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -77,11 +93,7 @@ def init_db():
         )
     """)
     # Add hidden column if table already exists without it
-    try:
-        cursor.execute("ALTER TABLE search_history ADD COLUMN hidden TINYINT(1) NOT NULL DEFAULT 0")
-        conn.commit()
-    except Exception:
-        pass
+    _add_column(conn, cursor, "search_history", "hidden", "TINYINT(1) NOT NULL DEFAULT 0")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS search_log (
             id INT AUTO_INCREMENT PRIMARY KEY,

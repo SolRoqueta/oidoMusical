@@ -3,6 +3,7 @@ import time
 import random
 import secrets
 import asyncio
+import logging
 
 import httpx
 import jwt
@@ -16,6 +17,7 @@ from database import get_connection
 load_dotenv()
 
 router = APIRouter(prefix="/game", tags=["game"])
+logger = logging.getLogger("oido.game")
 
 # In-memory session store
 _sessions: dict[str, dict] = {}
@@ -48,7 +50,9 @@ async def _fetch_genres() -> list[dict]:
             data = resp.json()
     except Exception as e:
         if _genre_cache["data"]:
+            logger.warning("Deezer genres request failed, using cache: %s", e)
             return _genre_cache["data"]
+        logger.exception("Deezer genres request failed and there is no cache")
         raise HTTPException(status_code=502, detail=f"Error al obtener géneros de Deezer: {str(e)}")
 
     genres = []
@@ -81,7 +85,9 @@ async def _fetch_chart_tracks(genre_id: int = 0) -> list[dict]:
             data = resp.json()
     except Exception as e:
         if cached and cached["data"]:
+            logger.warning("Deezer chart %s request failed, using cache: %s", genre_id, e)
             return cached["data"]
+        logger.exception("Deezer chart %s request failed and there is no cache", genre_id)
         raise HTTPException(status_code=502, detail=f"Error al obtener canciones de Deezer: {str(e)}")
 
     tracks = []
@@ -212,6 +218,7 @@ class RoomState:
             await pc.ws.close()
             return False
         self.players[pc.user_id] = pc
+        logger.info("room=%s user_id=%s joined (%d players)", self.room_id, pc.user_id, len(self.players))
         await self.broadcast_player_list()
         return True
 
@@ -221,6 +228,7 @@ class RoomState:
         if not pc or pc.ws is not ws:
             return
         del self.players[user_id]
+        logger.info("room=%s user_id=%s left (%d players)", self.room_id, user_id, len(self.players))
 
         # If the stopper disconnected during THINKING, cancel timer and go to ROUND_END
         if self.state == self.THINKING and self.stopper_id == user_id:
@@ -236,6 +244,7 @@ class RoomState:
         if not self.players:
             self._reset()
             rooms.pop(self.room_id, None)
+            logger.info("room=%s removed (no players left)", self.room_id)
             return
         await self.broadcast_player_list()
 
@@ -246,7 +255,8 @@ class RoomState:
         for uid, pc in self.players.items():
             try:
                 await pc.ws.send_json(msg)
-            except Exception:
+            except Exception as e:
+                logger.info("room=%s user_id=%s send failed, dropping player: %s", self.room_id, uid, e)
                 disconnected.append(uid)
         for uid in disconnected:
             self.players.pop(uid, None)
@@ -271,6 +281,7 @@ class RoomState:
             return
         self.selected_genres = genre_ids
         self.state = self.PLAYING
+        logger.info("room=%s game started: players=%d genres=%s", self.room_id, len(self.players), genre_ids or "all")
         # Reset scores for a new game
         for pc in self.players.values():
             pc.score = 0
@@ -283,6 +294,7 @@ class RoomState:
         genre_id = random.choice(self.selected_genres) if self.selected_genres else 0
         tracks = await _fetch_chart_tracks(genre_id)
         if not tracks:
+            logger.error("room=%s no tracks available for genre %s", self.room_id, genre_id)
             await self.broadcast({"type": "error", "message": "No hay canciones disponibles"})
             self.state = self.LOBBY
             return
@@ -515,6 +527,7 @@ def create_room(body: CreateRoomBody, user: dict = Depends(get_current_user)):
     invited_set = set(body.invited_ids)
     new_room = RoomState(room_id, user["id"], user["username"], invited_set)
     rooms[room_id] = new_room
+    logger.info("room=%s created by user_id=%s, invited=%s", room_id, user["id"], sorted(invited_set))
 
     return {"roomId": room_id, "invitedCount": len(invited_set)}
 
@@ -548,6 +561,7 @@ async def close_room(room_id: str, user: dict = Depends(get_current_user)):
     await current_room.broadcast({"type": "room_closed", "message": "El creador cerró la sala"})
     current_room._reset()
     rooms.pop(room_id, None)
+    logger.info("room=%s closed by creator user_id=%s", room_id, user["id"])
     return {"message": "Sala cerrada"}
 
 
@@ -630,8 +644,8 @@ async def game_ws(ws: WebSocket, room_id: str):
                 await current_room.back_to_lobby()
 
     except WebSocketDisconnect:
-        pass
+        logger.debug("room=%s user_id=%s websocket disconnected", room_id, pc.user_id)
     except Exception:
-        pass
+        logger.exception("room=%s user_id=%s websocket error", room_id, pc.user_id)
     finally:
         await current_room.remove_player(pc.user_id, ws)

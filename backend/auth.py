@@ -1,4 +1,5 @@
 import os
+import logging
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -11,6 +12,8 @@ from google.auth.transport import requests as google_requests
 from database import get_connection
 
 load_dotenv()
+
+logger = logging.getLogger("oido.auth")
 
 JWT_MIN_SECRET_LENGTH = 32
 
@@ -81,9 +84,11 @@ def google_auth(body: GoogleAuthBody):
         idinfo = id_token.verify_oauth2_token(
             body.credential, google_requests.Request(), GOOGLE_CLIENT_ID
         )
-    except ValueError:
+    except ValueError as e:
+        logger.warning("Invalid Google token: %s", e)
         raise HTTPException(status_code=401, detail="Token de Google inválido")
     except Exception as e:
+        logger.exception("Google token verification failed")
         raise HTTPException(status_code=502, detail=f"Error al verificar token con Google: {e}")
 
     google_id = idinfo["sub"]
@@ -96,6 +101,7 @@ def google_auth(body: GoogleAuthBody):
     try:
         conn = get_connection()
     except Exception as e:
+        logger.exception("Database connection failed during Google login")
         raise HTTPException(status_code=503, detail=f"Error de conexión a la base de datos: {e}")
 
     cursor = conn.cursor(dictionary=True)
@@ -123,6 +129,7 @@ def google_auth(body: GoogleAuthBody):
                 )
                 conn.commit()
                 user["google_id"] = google_id
+                logger.info("Linked Google account to existing user_id=%s", user["id"])
             else:
                 # Auto-register new user
                 cursor.execute(
@@ -138,6 +145,7 @@ def google_auth(body: GoogleAuthBody):
                     "avatar": "default",
                     "google_id": google_id,
                 }
+                logger.info("Registered new user_id=%s via Google", user["id"])
 
         token = create_token(user["id"], user["username"], user["role"])
         return {
