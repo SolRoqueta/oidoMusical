@@ -4,13 +4,29 @@ import { useAuth } from "../context/AuthContext";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
+// FastAPI returns `detail` as a string for HTTPException, or as a list of
+// objects for validation errors (422). Turn either into a readable message.
+async function readErrorMessage(res, fallback) {
+  try {
+    const data = await res.json();
+    if (typeof data.detail === "string") return data.detail;
+    if (Array.isArray(data.detail) && data.detail.length > 0) {
+      return data.detail.map((d) => d.msg).filter(Boolean).join(". ") || fallback;
+    }
+  } catch {
+    // Response wasn't JSON.
+  }
+  return fallback;
+}
+
 export default function Admin() {
-  const { token } = useAuth();
+  const { token, user: currentUser } = useAuth();
   const navigate = useNavigate();
   const [users, setUsers] = useState([]);
   const [error, setError] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState({});
+  const [saving, setSaving] = useState(false);
 
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 
@@ -30,19 +46,20 @@ export default function Admin() {
 
   const handleDelete = async (id, username) => {
     if (!confirm(`¿Eliminar al usuario "${username}"?`)) return;
+    setError(null);
     try {
       const res = await fetch(`${API_URL}/admin/users/${id}`, { method: "DELETE", headers });
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.detail);
-      }
+      if (!res.ok) throw new Error(await readErrorMessage(res, "No se pudo eliminar el usuario"));
       fetchUsers();
     } catch (e) {
-      alert(e.message);
+      setError(e.message);
     }
   };
 
+  const isSelf = (u) => currentUser != null && u.id === currentUser.id;
+
   const startEdit = (user) => {
+    setError(null);
     setEditingId(user.id);
     setEditForm({ username: user.username, email: user.email, role: user.role });
   };
@@ -52,26 +69,36 @@ export default function Admin() {
     setEditForm({});
   };
 
-  const handleUpdate = async (id) => {
+  const handleUpdate = async (original) => {
+    // Send only what changed: the backend rejects role changes it doesn't allow
+    // (e.g. an admin changing their own role), so never resend unchanged fields.
     const body = {};
-    if (editForm.username) body.username = editForm.username;
-    if (editForm.email) body.email = editForm.email;
-    if (editForm.role) body.role = editForm.role;
+    const username = editForm.username.trim();
+    const email = editForm.email.trim();
+    if (username !== original.username) body.username = username;
+    if (email !== original.email) body.email = email;
+    if (!isSelf(original) && editForm.role !== original.role) body.role = editForm.role;
 
+    if (Object.keys(body).length === 0) {
+      cancelEdit();
+      return;
+    }
+
+    setError(null);
+    setSaving(true);
     try {
-      const res = await fetch(`${API_URL}/admin/users/${id}`, {
+      const res = await fetch(`${API_URL}/admin/users/${original.id}`, {
         method: "PUT",
         headers,
         body: JSON.stringify(body),
       });
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.detail);
-      }
-      setEditingId(null);
+      if (!res.ok) throw new Error(await readErrorMessage(res, "No se pudo actualizar el usuario"));
+      cancelEdit();
       fetchUsers();
     } catch (e) {
-      alert(e.message);
+      setError(e.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -86,7 +113,7 @@ export default function Admin() {
         <h2>Gestión de Usuarios</h2>
       </div>
 
-      {error && <p className="auth-error">{error}</p>}
+      {error && <p className="auth-error" role="alert">{error}</p>}
 
       <div className="admin-table-wrapper">
         <table className="admin-table">
@@ -121,7 +148,7 @@ export default function Admin() {
                       />
                     </td>
                     <td>
-                      {u.role === "admin" ? (
+                      {!isSelf(u) ? (
                         <select
                           className="admin-edit-input"
                           value={editForm.role}
@@ -136,7 +163,7 @@ export default function Admin() {
                     </td>
                     <td>{formatDate(u.createdAt)}</td>
                     <td className="admin-actions">
-                      <button className="admin-btn admin-btn-save" onClick={() => handleUpdate(u.id)} title="Guardar">
+                      <button className="admin-btn admin-btn-save" onClick={() => handleUpdate(u)} disabled={saving} title="Guardar">
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
                           <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
                         </svg>
