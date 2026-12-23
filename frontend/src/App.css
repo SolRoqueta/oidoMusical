@@ -2551,7 +2551,7 @@ button.game-option.game-option-chosen:disabled {
   color: var(--danger-text);
 }
 
-/* "X se equivoco", "Se te acabo el tiempo", ... */
+/* "X se equivocó", "Se te acabó el tiempo", ... */
 .game-round-notice {
   font-size: 0.9rem;
   font-weight: 600;
