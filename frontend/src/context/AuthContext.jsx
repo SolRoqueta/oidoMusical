@@ -61,13 +61,13 @@ export function AuthProvider({ children }) {
         body: JSON.stringify({ credential }),
       });
     } catch {
-      throw new Error("No se pudo conectar al servidor. Puede estar iniciando, intenta de nuevo en unos segundos.");
+      throw new Error("No pudimos conectar con el servidor. Puede estar arrancando: probá de nuevo en unos segundos.");
     }
     let data;
     try {
       data = await res.json();
     } catch {
-      throw new Error(`Error del servidor (${res.status}). Intenta de nuevo.`);
+      throw new Error("Algo falló de nuestro lado. Probá de nuevo en un rato.");
     }
     if (!res.ok) throw new Error(data.detail || "Error al iniciar sesión con Google");
     localStorage.setItem("oidoMusical_token", data.token);

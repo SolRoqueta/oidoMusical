@@ -780,7 +780,7 @@ export default function Game() {
               <circle cx="6" cy="18" r="3" />
               <circle cx="18" cy="16" r="3" />
             </svg>
-            <h1>Adivina la Cancion</h1>
+            <h1>Adiviná la canción</h1>
             <p className="subtitle">Sala de {players.find((p) => p.isCreator)?.username || "..."}</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
@@ -886,7 +886,7 @@ export default function Game() {
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
-            <p className="game-prompt">Escuchando... presiona PARAR cuando sepas la cancion</p>
+            <p className="game-prompt">Escuchando... tocá PARAR cuando sepas la canción</p>
             {mode === "in_person" && !isAdmin && (
               <p className="game-mode-hint">🔊 La música suena en el dispositivo de {creatorName}</p>
             )}
@@ -932,7 +932,7 @@ export default function Game() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <p className="game-prompt">¿Que cancion es?</p>
+            <p className="game-prompt">¿Qué canción es?</p>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown">
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
@@ -995,7 +995,7 @@ export default function Game() {
                       <circle cx="18" cy="16" r="3" />
                     </svg>
                   </div>
-                  <p className="game-congrats">La cancion era:</p>
+                  <p className="game-congrats">La canción era:</p>
                 </>
               )}
               {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
@@ -1046,7 +1046,7 @@ export default function Game() {
             {/* Admin controls */}
             {isAdmin && (
               <div className="game-round-end-buttons">
-                <button className="btn btn-record" onClick={handleNextRound}>Siguiente cancion</button>
+                <button className="btn btn-record" onClick={handleNextRound}>Siguiente canción</button>
                 <button className="btn game-btn-rindo" onClick={handleBackToLobby}>Volver al lobby</button>
               </div>
             )}

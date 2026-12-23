@@ -47,6 +47,16 @@ export default function SoloGame() {
   // "correct" | "wrong" | "timeout" | "give_up" | null (30s ended without stopping)
   const [answerResult, setAnswerResult] = useState(null);
   const [revealPlaying, setRevealPlaying] = useState(false); // the song plays on the reveal screen
+  // Correct answers in a row this session; `lostStreak` is the run a miss just ended.
+  const [streak, setStreak] = useState(0);
+  const [lostStreak, setLostStreak] = useState(0);
+  const streakRef = useRef(0);
+  const recordStreak = useCallback((correct) => {
+    const prev = streakRef.current;
+    streakRef.current = correct ? prev + 1 : 0;
+    setStreak(streakRef.current);
+    setLostStreak(correct ? 0 : prev);
+  }, []);
   // A run is every round since "Jugar" until "Terminar partida". The server counts
   // its hits; finishing returns the result to publish.
   const [runActive, setRunActive] = useState(false);
@@ -121,6 +131,7 @@ export default function SoloGame() {
     clearAllTimers();
     playReveal();
     setAnswerResult(result);
+    recordStreak(false);
     setPhase(PHASES.REVEAL);
     const token = getToken();
     const st = sessionTokenRef.current;
@@ -130,13 +141,13 @@ export default function SoloGame() {
         method: "POST",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
-      if (!res.ok) throw new Error("Error al revelar la cancion");
+      if (!res.ok) throw new Error("No pudimos mostrar cuál era. Pasá a la siguiente canción.");
       const data = await res.json();
       setSongInfo(data.song);
     } catch (err) {
       setError(err.message);
     }
-  }, [clearAllTimers, playReveal]);
+  }, [clearAllTimers, playReveal, recordStreak]);
 
   // Think countdown; when it runs out the song is revealed as a timeout
   const startThinkCountdown = useCallback((remainingMs) => {
@@ -235,7 +246,7 @@ export default function SoloGame() {
         const data = await res.json();
         setGenres(data.genres);
       } catch {
-        setError("No se pudieron cargar los generos");
+        setError("No pudimos cargar los géneros. Recargá la página para probar de nuevo.");
       } finally {
         setLoadingGenres(false);
       }
@@ -348,13 +359,14 @@ export default function SoloGame() {
       const res = await send(getToken());
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(typeof errData.detail === "string" ? errData.detail : "Error al validar la respuesta");
+        throw new Error(typeof errData.detail === "string" ? errData.detail : "No pudimos revisar tu respuesta. Probá de nuevo.");
       }
       const data = await res.json();
       if (resolvedRef.current) return;
       resolvedRef.current = true;
       playReveal();
       setAnswerResult(data.correct ? "correct" : "wrong");
+      recordStreak(!!data.correct);
       setAnswerMethod(method);
       setGuess(data.guess || data.heard || null);
       setSongInfo(data.song);
@@ -401,7 +413,7 @@ export default function SoloGame() {
       const res = await fetch(url, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
-      if (!res.ok) throw new Error("No hay canciones disponibles");
+      if (!res.ok) throw new Error("No pudimos traer una canción. Probá de nuevo o elegí otros géneros.");
       const data = await res.json();
       sessionTokenRef.current = data.sessionToken;
       resolvedRef.current = false;
@@ -471,6 +483,9 @@ export default function SoloGame() {
     setAnswerResult(null);
     setProgress(0);
     setThinkTime(100);
+    streakRef.current = 0;
+    setStreak(0);
+    setLostStreak(0);
   };
 
   // ── Render ──
@@ -488,7 +503,7 @@ export default function SoloGame() {
               <circle cx="18" cy="16" r="3" />
             </svg>
             <h1>Modo Solitario</h1>
-            <p className="subtitle">Escucha y adivina la cancion</p>
+            <p className="subtitle">Escuchá y adiviná la canción</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
 
@@ -549,7 +564,7 @@ export default function SoloGame() {
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
-            <p className="game-prompt">Escuchando... presiona PARAR cuando sepas la cancion</p>
+            <p className="game-prompt">Escuchando... tocá PARAR cuando sepas la canción</p>
             <div className="game-replay">
               <div className="game-progress-bar">
                 <div className="game-progress-fill" style={{ width: `${progress}%` }}></div>
@@ -568,7 +583,7 @@ export default function SoloGame() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <p className="game-prompt">¿Que cancion es?</p>
+            <p className="game-prompt">¿Qué canción es?</p>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown">
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
@@ -620,10 +635,24 @@ export default function SoloGame() {
               <p className="game-congrats">
                 {answerResult === "correct" && "¡Correcto!"}
                 {answerResult === "wrong" && "Incorrecto"}
-                {answerResult === "timeout" && "Incorrecto: se acabo el tiempo"}
-                {(answerResult === "give_up" || answerResult === null) && "La cancion era:"}
+                {answerResult === "timeout" && "Se te acabó el tiempo"}
+                {(answerResult === "give_up" || answerResult === null) && "La canción era:"}
               </p>
             </div>
+
+            {answerResult === "correct" && streak >= 2 && (
+              <p className="game-streak" key={streak}>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M9 18V5l12-2v13" />
+                  <circle cx="6" cy="18" r="3" />
+                  <circle cx="18" cy="16" r="3" />
+                </svg>
+                ¡{streak} seguidas!
+              </p>
+            )}
+            {answerResult !== "correct" && lostStreak >= 3 && (
+              <p className="game-streak-lost">Se cortó tu racha de {lostStreak}. ¡A empezar otra!</p>
+            )}
 
             {answerResult === "correct" && answerMethod === "hum" && (
               <p className="game-round-notice">¡Te reconocimos por el tarareo!</p>
@@ -660,7 +689,7 @@ export default function SoloGame() {
 
             <div className="game-solo-actions">
               <button className="btn btn-record" onClick={handleNextSong} disabled={loading}>
-                {loading ? "Cargando..." : "Siguiente cancion"}
+                {loading ? "Cargando..." : "Siguiente canción"}
               </button>
               <button className="btn game-btn-rindo" onClick={handleChangeGenre}>
                 Cambiar géneros
