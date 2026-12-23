@@ -114,6 +114,7 @@ En el **modo solo** PARAR no tiene límite: podés parar y seguir escuchando las
 ### Salas multijugador
 - El creador elige a quién invitar entre sus amigos. Los invitados ven la sala en `/game`.
 - El creador elige los géneros, inicia la partida, avanza de ronda y puede volver al lobby o cerrar la sala.
+- **Si el creador sale de la sala, se cierra para todos.** Si recarga la página o pierde la conexión, tiene 30 segundos para volver antes de que se cierre.
 - Las salas viven **en la memoria del servidor**: se pierden si el backend se reinicia, y por eso Render corre con un solo worker.
 
 ## API
@@ -185,6 +186,7 @@ Todas las rutas, salvo `/health` y `/auth/google`, requieren `Authorization: Bea
 | `give_up` | "Me rindo" |
 | `next_round` | Pasar a la ronda siguiente (solo el creador) |
 | `back_to_lobby` | Volver al lobby (solo el creador) |
+| `leave` | Salir de la sala sin período de gracia; si es el creador, la sala se cierra |
 
 **Mensajes del servidor al cliente:**
 
