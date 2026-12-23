@@ -766,6 +766,15 @@ async def close_room(room_id: str, user: dict = Depends(get_current_user)):
 
 # ── WebSocket endpoint (per room) ──
 
+async def _reject_ws(ws: WebSocket, message: str):
+    """Send an error and close. The client may already be gone, so ignore send failures."""
+    try:
+        await ws.send_json({"type": "error", "message": message})
+        await ws.close()
+    except Exception:
+        pass
+
+
 @router.websocket("/ws/{room_id}")
 async def game_ws(ws: WebSocket, room_id: str):
     await ws.accept()
@@ -777,39 +786,37 @@ async def game_ws(ws: WebSocket, room_id: str):
             first_msg = await asyncio.wait_for(ws.receive_json(), timeout=5)
             token = first_msg.get("token")
         except Exception:
-            await ws.send_json({"type": "error", "message": "Token no proporcionado"})
-            await ws.close()
+            await _reject_ws(ws, "Token no proporcionado")
             return
 
     user = _authenticate_ws(token)
     if not user:
-        await ws.send_json({"type": "error", "message": "Token inválido o expirado"})
-        await ws.close()
+        await _reject_ws(ws, "Token inválido o expirado")
         return
 
     # Find the room
     current_room = rooms.get(room_id)
     if not current_room:
-        await ws.send_json({"type": "error", "message": "Sala no encontrada"})
-        await ws.close()
+        await _reject_ws(ws, "Sala no encontrada")
         return
 
     # Validate user is creator or invited
     if user["id"] != current_room.creator_id and user["id"] not in current_room.invited_ids:
-        await ws.send_json({"type": "error", "message": "No tienes acceso a esta sala"})
-        await ws.close()
+        await _reject_ws(ws, "No tienes acceso a esta sala")
         return
 
     pc = PlayerConnection(ws, user["id"], user["username"], user["role"])
-
-    # Send current state before adding
-    await ws.send_json({"type": "state", "state": current_room.state})
-
-    added = await current_room.add_player(pc)
-    if not added:
-        return
+    added = False
 
     try:
+        # The client may disconnect right away (fast reload, StrictMode), so the
+        # initial sends live inside the try too.
+        await ws.send_json({"type": "state", "state": current_room.state})
+
+        added = await current_room.add_player(pc)
+        if not added:
+            return
+
         while True:
             data = await ws.receive_json()
             msg_type = data.get("type")
@@ -852,4 +859,5 @@ async def game_ws(ws: WebSocket, room_id: str):
     except Exception:
         logger.exception("room=%s user_id=%s websocket error", room_id, pc.user_id)
     finally:
-        await current_room.remove_player(pc.user_id, ws)
+        if added:
+            await current_room.remove_player(pc.user_id, ws)
