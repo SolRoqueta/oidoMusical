@@ -33,7 +33,8 @@ GENRE_CACHE_TTL = 3600  # 1 hour
 # Multiplayer round timing
 PREVIEW_SECONDS = 30  # Max listening time per round (Deezer previews are 30s)
 THINK_SECONDS = 10    # Time the stopper has to answer
-RECONNECT_GRACE_SECONDS = 30  # How long a player who drops mid-game keeps their seat and score
+RECONNECT_GRACE_SECONDS = 30  # How long a player who drops mid-game (or the creator, anytime) keeps their seat
+ROOM_CLOSED_MESSAGE = "El creador cerró la sala"
 
 # App-level close code for rejections that retrying won't fix (the client must
 # not reconnect). Error messages sent before it also carry "fatal": True.
@@ -360,15 +361,16 @@ class RoomState:
     async def remove_player(self, user_id: int, ws: WebSocket):
         """Handle a dropped connection.
 
-        In the lobby the player leaves right away. Mid-game they stay in the
-        room as disconnected (keeping their score) for RECONNECT_GRACE_SECONDS.
+        In the lobby a player leaves right away. Mid-game, and the creator in
+        any state, they stay in the room as disconnected (keeping their score)
+        for RECONNECT_GRACE_SECONDS, so a reload doesn't kick them or close the room.
         """
         pc = self.players.get(user_id)
         # Only act if the WebSocket matches (avoids removing a newer reconnection)
         if not pc or pc.ws is not ws or not pc.connected:
             return
 
-        if self.state == self.LOBBY:
+        if self.state == self.LOBBY and user_id != self.creator_id:
             await self._drop_player(user_id)
             return
 
@@ -391,7 +393,35 @@ class RoomState:
             return
         pc.grace_task = None  # don't cancel ourselves while dropping
         logger.info("room=%s user_id=%s did not reconnect in time", self.room_id, user_id)
+        if user_id == self.creator_id:
+            await self.close()
+            return
         await self._drop_player(user_id)
+
+    async def player_leave(self, user_id: int):
+        """Explicit leave (the player left the room screen): no grace period.
+
+        If the creator leaves, the room closes for everyone.
+        """
+        if user_id not in self.players:
+            return
+        if user_id == self.creator_id:
+            await self.close()
+            return
+        await self._drop_player(user_id)
+
+    async def close(self, message: str = ROOM_CLOSED_MESSAGE):
+        """Close the room: notify everyone, disconnect them and forget the room."""
+        sockets = [pc.ws for pc in self.players.values() if pc.connected]
+        await self.broadcast({"type": "room_closed", "message": message})
+        self._reset()
+        rooms.pop(self.room_id, None)
+        logger.info("room=%s closed", self.room_id)
+        # Close in the background: each close waits for the client's handshake.
+        for ws in sockets:
+            task = asyncio.create_task(_close_quietly(ws, WS_CLOSE_FATAL))
+            _background_tasks.add(task)
+            task.add_done_callback(_background_tasks.discard)
 
     async def _drop_player(self, user_id: int):
         """Remove a player from the room for good."""
@@ -789,6 +819,8 @@ class RoomState:
 
 # Multi-room store
 rooms: dict[str, RoomState] = {}
+# Strong references to fire-and-forget tasks (asyncio only keeps weak ones)
+_background_tasks: set[asyncio.Task] = set()
 
 
 def _cleanup_rooms():
@@ -871,14 +903,19 @@ async def close_room(room_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Solo el creador puede cerrar la sala")
 
     # Notify and disconnect all players
-    await current_room.broadcast({"type": "room_closed", "message": "El creador cerró la sala"})
-    current_room._reset()
-    rooms.pop(room_id, None)
     logger.info("room=%s closed by creator user_id=%s", room_id, user["id"])
+    await current_room.close()
     return {"message": "Sala cerrada"}
 
 
 # ── WebSocket endpoint (per room) ──
+
+async def _close_quietly(ws: WebSocket, code: int):
+    try:
+        await ws.close(code=code)
+    except Exception:
+        pass
+
 
 async def _reject_ws(ws: WebSocket, message: str, fatal: bool = False):
     """Send an error and close. The client may already be gone, so ignore send failures.
@@ -968,6 +1005,10 @@ async def game_ws(ws: WebSocket, room_id: str):
                     await ws.send_json({"type": "error", "message": "Solo el creador puede avanzar de ronda"})
                     continue
                 await current_room.next_round()
+
+            elif msg_type == "leave":
+                await current_room.player_leave(pc.user_id)
+                break
 
             elif msg_type == "back_to_lobby":
                 if pc.user_id != current_room.creator_id:

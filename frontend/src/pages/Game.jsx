@@ -480,6 +480,12 @@ export default function Game() {
       }
       if (wsRef.current) {
         wsRef.current.onclose = null; // prevent reconnect on unmount
+        // Leaving the room screen in-app ("Volver a salas", nav links) is an
+        // explicit leave: no grace period, and the room closes if I'm the creator.
+        // (Reloads and closing the tab don't unmount, so they get the grace period.)
+        if (wsRef.current.readyState === WebSocket.OPEN) {
+          wsRef.current.send(JSON.stringify({ type: "leave" }));
+        }
         wsRef.current.close();
         wsRef.current = null;
       }
@@ -563,9 +569,10 @@ export default function Game() {
               <p className="game-players-title">Jugadores conectados ({players.length})</p>
               <div className="game-players-list">
                 {players.map((p) => (
-                  <div key={p.id} className={`game-player-chip${p.isCreator ? " admin" : ""}`}>
+                  <div key={p.id} className={`game-player-chip${p.isCreator ? " admin" : ""}${p.connected === false ? " disconnected" : ""}`}>
                     <span className="game-player-name">{p.username}</span>
                     {p.isCreator && <span className="game-admin-badge">Admin</span>}
+                    {p.connected === false && <span className="game-player-offline">(desconectado)</span>}
                   </div>
                 ))}
               </div>
