@@ -1763,6 +1763,17 @@ h1 {
   text-decoration: line-through;
 }
 
+.game-player-chip.disconnected {
+  opacity: 0.6;
+  border-style: dashed;
+}
+
+.game-player-offline {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
 .game-player-chip.stopped {
   border-color: var(--danger-text);
   background: rgba(229, 62, 62, 0.08);
