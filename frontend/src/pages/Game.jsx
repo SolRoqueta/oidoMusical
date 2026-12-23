@@ -187,10 +187,13 @@ export default function Game() {
 
     function connect() {
       setPhase(PHASES.CONNECTING);
-      const ws = new WebSocket(`${WS_BASE}/game/ws/${roomId}?token=${encodeURIComponent(token)}`);
+      // The token goes in the first message, not in the URL, so it never
+      // ends up in server access logs.
+      const ws = new WebSocket(`${WS_BASE}/game/ws/${roomId}`);
       wsRef.current = ws;
 
       ws.onopen = () => {
+        ws.send(JSON.stringify({ type: "auth", token }));
         // Will receive state + players messages shortly
       };
 
