@@ -37,7 +37,7 @@ function wrongAnswerText(reason, name, isMe) {
   }
   if (reason === "timeout") return `A ${name} se le acabó el tiempo`;
   if (reason === "give_up") return `${name} se rindió`;
-  if (reason === "disconnect") return `${name} se desconecto`;
+  if (reason === "disconnect") return `${name} se desconectó`;
   return `${name} se equivocó`;
 }
 
@@ -620,7 +620,7 @@ export default function Game() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <p className="game-waiting-text">{stopperName} esta pensando...</p>
+            <p className="game-waiting-text">{stopperName} está pensando...</p>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown">
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
@@ -641,7 +641,7 @@ export default function Game() {
                       <polyline points="22 4 12 14.01 9 11.01" />
                     </svg>
                   </div>
-                  <p className="game-congrats">{winnerName} adivinó!</p>
+                  <p className="game-congrats">¡{winnerName} adivinó!</p>
                 </>
               ) : (
                 <>
