@@ -276,7 +276,7 @@ h1 {
 }
 
 .status.recording {
-  color: #e88a9e;
+  color: var(--error);
   font-weight: 600;
 }
 
@@ -789,7 +789,7 @@ h1 {
 
 .admin-role.user {
   background: #e8ddf2;
-  color: #7a5fa0;
+  color: var(--accent);
 }
 
 .admin-role.admin {
@@ -1285,7 +1285,7 @@ h1 {
   border: 1px solid #c4a0e8;
   border-radius: 50px;
   background: transparent;
-  color: #9b6fcf;
+  color: var(--accent);
   cursor: pointer;
   font-weight: 600;
   font-family: inherit;
@@ -1294,16 +1294,12 @@ h1 {
 
 .btn-profile-share:hover:not(:disabled) {
   background: linear-gradient(135deg, #c4a0e8, #e8a0c4);
-  color: #fff;
+  color: var(--on-gradient);
 }
 
 .btn-profile-share:disabled {
   opacity: 0.6;
   cursor: wait;
-}
-
-[data-theme="dark"] .btn-profile-share {
-  color: #d4b8f0;
 }
 
 .profile-share-hint {
@@ -1323,11 +1319,7 @@ h1 {
   margin: 0 0 1rem;
   font-size: 0.95rem;
   font-weight: 600;
-  color: #9b6fcf;
-}
-
-[data-theme="dark"] .auth-invite-hint {
-  color: #d4b8f0;
+  color: var(--accent);
 }
 
 /* === Invite page === */
@@ -2723,7 +2715,7 @@ h1 {
 
 .game-room-status.lobby {
   background: #e8ddf2;
-  color: #7a5fa0;
+  color: var(--accent);
 }
 
 .game-room-status.playing,
