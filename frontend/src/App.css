@@ -3448,3 +3448,76 @@ button.game-option.game-option-chosen:disabled {
 .post-reaction-error {
   font-size: 0.78rem;
 }
+
+.post-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border-top: 1px solid var(--card-border);
+  padding-top: 0.5rem;
+}
+
+.post-comments-toggle {
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.post-comments-toggle:hover {
+  color: var(--accent);
+}
+
+.post-comment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.post-comment-item {
+  background: var(--btn-save-bg);
+  border-radius: 10px;
+  padding: 0.4rem 0.7rem;
+}
+
+.post-comment-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+}
+
+.post-comment-avatar {
+  font-size: 1rem;
+}
+
+.post-comment-body {
+  margin: 0.15rem 0 0;
+  font-size: 0.88rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.post-comment-form {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.post-comment-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.4rem 0.65rem;
+  border-radius: 20px;
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+}

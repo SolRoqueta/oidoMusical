@@ -4,6 +4,7 @@ import { getAvatarEmoji } from "../pages/Profile";
 import { deletePost, formatPostDate } from "../utils/posts";
 import SongLinks from "./SongLinks";
 import PostReactions from "./PostReactions";
+import PostComments from "./PostComments";
 
 function SongBody({ song }) {
   return (
@@ -63,6 +64,7 @@ export default function PostCard({ post, onDeleted }) {
         postId={post.id}
         initial={post.reactions}
       />
+      <PostComments postId={post.id} initialCount={post.commentCount} />
       {error && <p className="status error">{error}</p>}
     </article>
   );

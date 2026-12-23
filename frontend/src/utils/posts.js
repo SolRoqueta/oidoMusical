@@ -73,3 +73,21 @@ export function reactToPost(postId, reaction) {
     "No se pudo reaccionar"
   );
 }
+
+export const COMMENT_MAX_LENGTH = 300;
+
+export function getComments(postId) {
+  return request(`/posts/${postId}/comments`, {}, "No se pudieron cargar los comentarios");
+}
+
+export function addComment(postId, body) {
+  return request(
+    `/posts/${postId}/comments`,
+    { method: "POST", body: JSON.stringify({ body }) },
+    "No se pudo comentar"
+  );
+}
+
+export function deleteComment(postId, commentId) {
+  return request(`/posts/${postId}/comments/${commentId}`, { method: "DELETE" }, "No se pudo borrar el comentario");
+}
