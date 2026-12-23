@@ -183,8 +183,29 @@ def _find_user(cursor, google_id: str, email: str) -> tuple[dict | None, bool]:
 
 
 def _link_google_account(conn, cursor, user: dict, google_id: str) -> None:
-    cursor.execute("UPDATE users SET google_id = %s WHERE id = %s", (google_id, user["id"]))
+    """Link a Google account to an existing user found by email.
+
+    Never overwrite a different Google account already linked to that user:
+    the conditional UPDATE also covers a concurrent link.
+    """
+    cursor.execute(
+        "UPDATE users SET google_id = %s WHERE id = %s AND google_id IS NULL",
+        (google_id, user["id"]),
+    )
+    linked = cursor.rowcount == 1
     conn.commit()
+    if not linked:
+        # A concurrent login of this same Google account may have linked it first.
+        cursor.execute("SELECT google_id FROM users WHERE id = %s", (user["id"],))
+        row = cursor.fetchone()
+        if row and row["google_id"] == google_id:
+            user["google_id"] = google_id
+            return
+        logger.warning("Refused to link a Google account to user_id=%s: another Google account is already linked", user["id"])
+        raise HTTPException(
+            status_code=409,
+            detail="Ese email ya está vinculado a otra cuenta de Google. Entrá con esa cuenta.",
+        )
     user["google_id"] = google_id
     logger.info("Linked Google account to existing user_id=%s", user["id"])
 
@@ -212,12 +233,12 @@ def _register_google_user(conn, cursor, name: str, email: str, google_id: str) -
     return user
 
 
-def _promote_if_listed_admin(conn, cursor, user: dict, google_email: str, email_verified: bool) -> None:
+def _promote_if_listed_admin(conn, cursor, user: dict, google_email: str) -> None:
     """Promote the user to admin if their Google email is in ADMIN_EMAILS.
 
-    Removing an email from the list does not demote anyone.
+    Only called with verified emails. Removing an email from the list does not demote anyone.
     """
-    if user["role"] == "admin" or not email_verified:
+    if user["role"] == "admin":
         return
     if google_email.strip().lower() not in ADMIN_EMAILS:
         return
@@ -251,6 +272,14 @@ def google_auth(body: GoogleAuthBody):
     if not email:
         raise HTTPException(status_code=400, detail="No se pudo obtener el email de Google")
 
+    # Unverified emails can't be trusted to identify (or link to) an account.
+    if idinfo.get("email_verified") not in (True, "true"):
+        logger.warning("Rejected Google login with an unverified email")
+        raise HTTPException(
+            status_code=403,
+            detail="Tu cuenta de Google no tiene el email verificado. Verificalo en Google e intentá de nuevo.",
+        )
+
     try:
         conn = get_connection()
     except Exception as e:
@@ -280,7 +309,7 @@ def google_auth(body: GoogleAuthBody):
                     logger.info("Username collision while registering Google user, retrying once")
                     user = _register_google_user(conn, cursor, name, email, google_id)
 
-        _promote_if_listed_admin(conn, cursor, user, email, idinfo.get("email_verified") is True)
+        _promote_if_listed_admin(conn, cursor, user, email)
 
         token = create_token(user["id"], user["username"], user["role"])
         return {
