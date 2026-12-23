@@ -5,7 +5,7 @@ Aplicación web para reconocer canciones por tarareo y jugar a adivinar cancione
 - **Reconocimiento:** tarareás o grabás un fragmento y la app te dice qué canción es (ACRCloud), con links a Spotify y YouTube.
 - **Juego solo:** elegís un género, escuchás un preview de 30 s y adivinás entre 4 opciones.
 - **Multijugador:** creás una sala, invitás amigos y compiten en tiempo real por WebSocket.
-- **Social:** buscar usuarios, solicitudes de amistad y perfiles públicos.
+- **Social:** buscar usuarios, solicitudes de amistad y perfiles públicos con bio, géneros, canciones y artistas favoritos y links a Spotify / YouTube Music.
 - **Administración:** gestión de usuarios y roles, y el historial de búsquedas de cada usuario.
 
 ## Tecnologías
@@ -126,6 +126,11 @@ Todas las rutas, salvo `/health` y `/auth/google`, requieren `Authorization: Bea
 | POST | `/auth/google` | Login con un ID token de Google: `{ credential }` → `{ token, user }` |
 | GET | `/auth/me` | Usuario actual |
 | PUT | `/auth/profile` | Cambiar `username` (de 3 a 50 caracteres) y/o `avatar`. Devuelve un token nuevo |
+| GET | `/profile/extras` | Bio, favoritos y links del usuario actual |
+| PUT | `/profile/extras` | Cambiar `bio` (máx. 160), `genre_ids`, `song_ids`, `artist_ids` (máx. 5 cada uno, ids de Deezer), `spotify_url` (`https://open.spotify.com/...`) y/o `youtube_music_url` (`https://music.youtube.com/...`). Los campos que no se mandan no cambian; `""` o `[]` los borran |
+| GET | `/profile/search/tracks?q=` | Buscar canciones en Deezer para los favoritos |
+| GET | `/profile/search/artists?q=` | Buscar artistas en Deezer para los favoritos |
+| GET | `/profile/tracks/{id}/preview` | URL de preview nueva de una canción (las de Deezer vencen, por eso no se guardan) |
 
 ### Reconocimiento
 | Método | Ruta | Descripción |
@@ -150,7 +155,7 @@ Todas las rutas, salvo `/health` y `/auth/google`, requieren `Authorization: Bea
 | PUT | `/social/friends/requests/{id}/reject` | Rechazar una solicitud |
 | GET | `/social/friends` | Lista de amigos |
 | DELETE | `/social/friends/{friendship_id}` | Eliminar un amigo |
-| GET | `/social/users/{id}` | Perfil público |
+| GET | `/social/users/{id}` | Perfil público, con los mismos campos que `/profile/extras` |
 
 ### Juego (solo)
 | Método | Ruta | Descripción |
@@ -242,6 +247,7 @@ oidoMusical/
 │   ├── admin.py           # Gestión de usuarios y roles
 │   ├── history.py         # Historial guardado del usuario
 │   ├── social.py          # Búsqueda de usuarios, amistades, perfil público
+│   ├── profile_extras.py  # Bio, favoritos y links del perfil; búsqueda en Deezer
 │   ├── game.py            # Juego: modo solo (REST) y salas multijugador (WebSocket)
 │   ├── database.py        # Pool de MySQL, creación y migración de tablas
 │   ├── logging_config.py  # Logger centralizado con request ID
@@ -257,10 +263,12 @@ oidoMusical/
 │   │   │   ├── AudioRecorder.jsx     # Grabación y resultados del reconocimiento
 │   │   │   ├── WaveformPlayer.jsx    # Reproductor con forma de onda
 │   │   │   ├── SearchHistory.jsx     # Historial guardado
+│   │   │   ├── ProfileExtras.jsx     # Bio, favoritos y links (vista)
+│   │   │   ├── ProfileExtrasEditor.jsx # Bio, favoritos y links (edición)
 │   │   │   └── ProtectedRoute.jsx    # Rutas que requieren login
 │   │   ├── pages/
 │   │   │   ├── Login.jsx             # Login con Google
-│   │   │   ├── Profile.jsx           # Mi perfil (username y avatar)
+│   │   │   ├── Profile.jsx           # Mi perfil (username, avatar, bio y favoritos)
 │   │   │   ├── PublicProfile.jsx     # Perfil de otro usuario
 │   │   │   ├── Friends.jsx           # Amigos y solicitudes
 │   │   │   ├── GameRooms.jsx         # Salas: crear, unirse, cerrar
@@ -268,7 +276,7 @@ oidoMusical/
 │   │   │   ├── SoloGame.jsx          # Modo solo
 │   │   │   ├── Admin.jsx             # Panel de administración
 │   │   │   └── UserDetail.jsx        # Detalle de usuario (admin)
-│   │   └── utils/                    # Llamadas a la API (history, social, gameRooms)
+│   │   └── utils/                    # Llamadas a la API (history, social, gameRooms, profile)
 │   ├── vercel.json
 │   └── .env.example
 ├── render.yaml
