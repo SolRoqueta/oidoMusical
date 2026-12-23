@@ -1,6 +1,7 @@
 import os
 import logging
 import secrets
+import unicodedata
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -42,8 +43,45 @@ USERNAME_MAX_LENGTH = 50
 # Leave room for a "-N" suffix when the name is already taken.
 USERNAME_BASE_MAX_LENGTH = 46
 USERNAME_MAX_ATTEMPTS = 1000
+USERNAME_MIN_LENGTH = 3
+# users.email is VARCHAR(100) UNIQUE.
+EMAIL_MAX_LENGTH = 100
 
 USER_COLUMNS = "id, username, email, role, avatar, google_id"
+
+
+def normalize_username(value: str) -> str:
+    """Validate a username chosen by a user or an admin and return it stripped.
+
+    Raises ValueError with a user-facing message when it is invalid.
+    """
+    username = (value or "").strip()
+    if not USERNAME_MIN_LENGTH <= len(username) <= USERNAME_MAX_LENGTH:
+        raise ValueError(
+            f"El nombre de usuario debe tener entre {USERNAME_MIN_LENGTH} y {USERNAME_MAX_LENGTH} caracteres"
+        )
+    if any(unicodedata.category(ch) == "Cc" for ch in username):
+        raise ValueError("El nombre de usuario no puede contener caracteres de control")
+    return username
+
+
+def normalize_email(value: str) -> str:
+    """Minimal email check (no extra dependencies). Raises ValueError when invalid."""
+    email = (value or "").strip()
+    local, at, domain = email.partition("@")
+    if not at or not local or not domain or any(ch.isspace() for ch in email):
+        raise ValueError("Email inválido")
+    if len(email) > EMAIL_MAX_LENGTH:
+        raise ValueError(f"El email no puede superar los {EMAIL_MAX_LENGTH} caracteres")
+    return email
+
+
+def validated_or_400(normalize, value: str) -> str:
+    """Run a normalize_* helper and turn its ValueError into a 400 with a plain-text detail."""
+    try:
+        return normalize(value)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 class GoogleAuthBody(BaseModel):
@@ -250,11 +288,12 @@ def update_profile(body: ProfileUpdateBody, user: dict = Depends(get_current_use
         updates = []
         values = []
         if body.username is not None:
-            cursor.execute("SELECT id FROM users WHERE username = %s AND id != %s", (body.username, user["id"]))
+            username = validated_or_400(normalize_username, body.username)
+            cursor.execute("SELECT id FROM users WHERE username = %s AND id != %s", (username, user["id"]))
             if cursor.fetchone():
                 raise HTTPException(status_code=409, detail="Ese nombre de usuario ya está en uso")
             updates.append("username = %s")
-            values.append(body.username)
+            values.append(username)
         if body.avatar is not None:
             if body.avatar not in VALID_AVATARS:
                 raise HTTPException(status_code=400, detail="Avatar inválido")

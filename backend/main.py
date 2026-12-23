@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import base64
 import logging
+from contextlib import asynccontextmanager
 from urllib.parse import quote_plus
 
 from dotenv import load_dotenv
@@ -30,7 +31,13 @@ from admin import router as admin_router
 from game import router as game_router
 from social import router as social_router
 
-app = FastAPI(title="OidoMusical API")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(title="OidoMusical API", lifespan=lifespan)
 
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
 allowed_origins = [origin.strip() for origin in FRONTEND_URL.split(",")]
@@ -74,10 +81,6 @@ app.include_router(admin_router)
 app.include_router(game_router)
 app.include_router(social_router)
 
-
-@app.on_event("startup")
-def on_startup():
-    init_db()
 
 ACR_ACCESS_KEY = os.getenv("ACR_ACCESS_KEY", "")
 ACR_ACCESS_SECRET = os.getenv("ACR_ACCESS_SECRET", "")
