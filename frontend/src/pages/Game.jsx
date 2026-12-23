@@ -51,7 +51,7 @@ function playerEventText(event, name) {
   if (event === "joined") return `${name} entró a la sala`;
   if (event === "disconnected") return `${name} se desconectó`;
   if (event === "reconnected") return `${name} volvió a la sala`;
-  if (event === "timeout") return `${name} no volvió y salió de la sala`;
+  // "left", and "timeout" (didn't come back within the reconnect grace period)
   return `${name} salió de la sala`;
 }
 
