@@ -61,20 +61,25 @@ def _normalize_comment(value: str | None) -> str | None:
     return comment
 
 
-async def deezer_match(title: str, artist: str) -> dict:
-    """Best-effort Deezer id and cover for a recognized song ({} when not found)."""
+async def deezer_lookup(title: str, artist: str) -> dict | None:
+    """Deezer id and cover for a recognized song: {} when Deezer has no such track, None when the lookup failed."""
     try:
         async with httpx.AsyncClient(timeout=DEEZER_TIMEOUT) as client:
             resp = await client.get(DEEZER_SEARCH_URL, params={"q": f'artist:"{artist}" track:"{title}"', "limit": 1})
             resp.raise_for_status()
             tracks = resp.json().get("data") or []
     except Exception as e:
-        logger.info("Deezer lookup for a post failed: %s", e)
-        return {}
+        logger.info("Deezer lookup failed: %s", e)
+        return None
     if not tracks:
         return {}
     album = tracks[0].get("album") or {}
     return {"deezerId": tracks[0].get("id"), "cover": album.get("cover_medium") or album.get("cover") or ""}
+
+
+async def deezer_match(title: str, artist: str) -> dict:
+    """Best-effort Deezer id and cover for a recognized song ({} when not found or on failure)."""
+    return await deezer_lookup(title, artist) or {}
 
 
 async def _song_payload(cursor, user_id: int, song: SongRef | None) -> dict:

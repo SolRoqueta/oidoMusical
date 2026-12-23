@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends
 
 from auth import get_current_user
 from database import get_connection
-from posts import deezer_match
+from posts import deezer_lookup
 
 router = APIRouter(prefix="/songs", tags=["songs"])
 
@@ -20,6 +20,8 @@ TOP_LIMIT = 10
 # "Today" is the Argentine day (UTC-3, no daylight saving time), whatever the DB time zone.
 DAY_TIMEZONE = timezone(timedelta(hours=-3))
 COVER_CACHE_TTL = 6 * 3600
+# Songs Deezer doesn't know: re-checked sooner, in case the catalog adds them.
+NO_COVER_CACHE_TTL = 3600
 _cover_cache: dict[tuple[str, str], tuple[float, dict]] = {}
 
 
@@ -31,11 +33,12 @@ def _seconds_since_midnight() -> int:
 async def _cover(title: str, artist: str) -> dict:
     key = (title, artist)
     cached = _cover_cache.get(key)
-    if cached and time.time() - cached[0] < COVER_CACHE_TTL:
+    if cached and time.time() - cached[0] < (COVER_CACHE_TTL if cached[1] else NO_COVER_CACHE_TTL):
         return cached[1]
-    match = await deezer_match(title, artist)
-    if match:  # don't cache failures: Deezer may be back on the next request
-        _cover_cache[key] = (time.time(), match)
+    match = await deezer_lookup(title, artist)
+    if match is None:  # don't cache failures: Deezer may be back on the next request
+        return {}
+    _cover_cache[key] = (time.time(), match)
     return match
 
 

@@ -8,9 +8,11 @@ import TopSongsToday from "../components/TopSongsToday";
 export default function Home() {
   const [historyVersion, setHistoryVersion] = useState(0);
   const [feedVersion, setFeedVersion] = useState(0);
+  const [topVersion, setTopVersion] = useState(0);
 
-  // Saving a result means a song was just recognized, so the top may have changed too.
   const handleHistoryUpdate = useCallback(() => setHistoryVersion((v) => v + 1), []);
+  // Every recognition is logged by the backend, saved or not, so it may change the top.
+  const handleRecognized = useCallback(() => setTopVersion((v) => v + 1), []);
   const handlePublished = useCallback(() => setFeedVersion((v) => v + 1), []);
 
   return (
@@ -20,9 +22,13 @@ export default function Home() {
         <div className="main-panel">
           <h1>OidoMusical</h1>
           <p className="subtitle">Tararea una canción y descubre su nombre</p>
-          <AudioRecorder onHistoryUpdate={handleHistoryUpdate} onPublished={handlePublished} />
+          <AudioRecorder
+            onHistoryUpdate={handleHistoryUpdate}
+            onPublished={handlePublished}
+            onRecognized={handleRecognized}
+          />
         </div>
-        <TopSongsToday refreshKey={historyVersion} />
+        <TopSongsToday refreshKey={topVersion} />
         <div className="home-history">
           <SearchHistory refreshKey={historyVersion} onClear={handleHistoryUpdate} />
         </div>
