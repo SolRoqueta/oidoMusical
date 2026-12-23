@@ -81,6 +81,12 @@ def init_db():
             ("avatar", "VARCHAR(20) NOT NULL DEFAULT 'default'"),
         ]:
             _add_column(conn, cursor, "users", col, definition)
+        # Animal avatars were retired (#64): move those users to the default avatar.
+        cursor.execute(
+            "UPDATE users SET avatar = 'default' WHERE avatar IN "
+            "('cat', 'dog', 'fox', 'panda', 'owl', 'rabbit', 'bear', 'koala', 'penguin')"
+        )
+        conn.commit()
         if _add_column(conn, cursor, "users", "google_id", "VARCHAR(255)"):
             cursor.execute("CREATE UNIQUE INDEX google_id ON users (google_id)")
             conn.commit()
@@ -132,6 +138,22 @@ def init_db():
                 FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
                 FOREIGN KEY (receiver_id) REFERENCES users(id) ON DELETE CASCADE,
                 UNIQUE KEY unique_friendship (sender_id, receiver_id)
+            )
+        """)
+        # Optional profile extras (one row per user, created on first save). Kept out of
+        # `users` so existing databases only need a CREATE TABLE, not an ALTER.
+        # The favorites are JSON arrays of {id, name/title, ...} copied from Deezer.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS user_profiles (
+                user_id INT PRIMARY KEY,
+                bio VARCHAR(160) DEFAULT NULL,
+                favorite_genres JSON DEFAULT NULL,
+                favorite_songs JSON DEFAULT NULL,
+                favorite_artists JSON DEFAULT NULL,
+                spotify_url VARCHAR(255) DEFAULT NULL,
+                youtube_music_url VARCHAR(255) DEFAULT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             )
         """)
         conn.commit()
