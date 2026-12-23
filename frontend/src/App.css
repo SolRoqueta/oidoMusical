@@ -1932,6 +1932,45 @@ h1 {
   to { transform: translateX(-50%) translateY(0); opacity: 1; }
 }
 
+/* Player join/leave notices */
+.game-toasts {
+  position: fixed;
+  top: 4.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  z-index: 200;
+  pointer-events: none;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+}
+
+.game-toast {
+  margin: 0;
+  background: var(--card-bg);
+  color: var(--text);
+  border: 1px solid var(--card-border);
+  border-left: 4px solid #ed8936;
+  padding: 0.55rem 1.1rem;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+  animation: game-notice-in 0.3s ease-out;
+}
+
+.game-toast.good {
+  border-left-color: #48bb78;
+}
+
+@keyframes game-notice-in {
+  from { transform: translateY(-12px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
 /* === Friends Page === */
 .friends-page {
   display: flex;

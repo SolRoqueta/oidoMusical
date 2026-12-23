@@ -335,6 +335,7 @@ class RoomState:
         """
         existing = self.players.get(pc.user_id)
         if existing:
+            was_disconnected = not existing.connected
             old_ws = existing.ws
             existing.ws = pc.ws
             existing.connected = True
@@ -346,6 +347,8 @@ class RoomState:
                 await _reject_ws(old_ws, "Abriste la sala en otra pestaña", fatal=True)
             logger.info("room=%s user_id=%s reconnected (state=%s)", self.room_id, pc.user_id, self.state)
             await existing.ws.send_json(self._state_msg(existing))
+            if was_disconnected:
+                await self._notify_others("reconnected", existing)
             await self.broadcast_player_list()
             return existing
 
@@ -355,6 +358,7 @@ class RoomState:
         self.players[pc.user_id] = pc
         logger.info("room=%s user_id=%s joined (%d players)", self.room_id, pc.user_id, len(self.players))
         await pc.ws.send_json(self._state_msg(pc))
+        await self._notify_others("joined", pc)
         await self.broadcast_player_list()
         return pc
 
@@ -377,6 +381,7 @@ class RoomState:
         pc.connected = False
         pc.grace_task = asyncio.create_task(self._grace_timeout(user_id))
         logger.info("room=%s user_id=%s disconnected, waiting %ds for reconnect", self.room_id, user_id, RECONNECT_GRACE_SECONDS)
+        await self._notify_others("disconnected", pc)
         # If the stopper disconnected during THINKING, it counts as a wrong answer
         if self.state == self.THINKING and self.stopper_id == user_id:
             await self._wrong_answer(user_id, "disconnect", username=pc.username)
@@ -396,7 +401,7 @@ class RoomState:
         if user_id == self.creator_id:
             await self.close()
             return
-        await self._drop_player(user_id)
+        await self._drop_player(user_id, "timeout")
 
     async def player_leave(self, user_id: int):
         """Explicit leave (the player left the room screen): no grace period.
@@ -423,14 +428,19 @@ class RoomState:
             _background_tasks.add(task)
             task.add_done_callback(_background_tasks.discard)
 
-    async def _drop_player(self, user_id: int):
-        """Remove a player from the room for good."""
+    async def _drop_player(self, user_id: int, event: str = "left"):
+        """Remove a player from the room for good.
+
+        `event` is what the others are told: "left", or "timeout" when a
+        disconnected player didn't come back within the grace period.
+        """
         pc = self.players.pop(user_id, None)
         if not pc:
             return
         if pc.grace_task and not pc.grace_task.done():
             pc.grace_task.cancel()
         logger.info("room=%s user_id=%s left (%d players)", self.room_id, user_id, len(self.players))
+        await self._notify_others(event, pc)
 
         # If the stopper left during THINKING, it counts as a wrong answer
         if self.state == self.THINKING and self.stopper_id == user_id:
@@ -445,10 +455,10 @@ class RoomState:
 
     # ── Broadcast helpers ──
 
-    async def broadcast(self, msg: dict):
+    async def broadcast(self, msg: dict, exclude: int | None = None):
         # Copy: players can change while awaiting a send.
         for pc in list(self.players.values()):
-            if not pc.connected:
+            if not pc.connected or pc.user_id == exclude:
                 continue
             try:
                 await pc.ws.send_json(msg)
@@ -472,6 +482,19 @@ class RoomState:
 
     async def broadcast_player_list(self):
         await self.broadcast({"type": "players", "players": self._players_data()})
+
+    async def _notify_others(self, event: str, pc: PlayerConnection):
+        """Tell everyone else that `pc` joined, left, disconnected, came back or timed out.
+
+        Clients show it as a temporary notification; the player list itself
+        still comes from the `players` broadcast.
+        """
+        await self.broadcast({
+            "type": "player_event",
+            "event": event,
+            "userId": pc.user_id,
+            "username": pc.username,
+        }, exclude=pc.user_id)
 
     def _state_msg(self, pc: PlayerConnection) -> dict:
         """Full snapshot sent on (re)join, so the client can render the current phase."""

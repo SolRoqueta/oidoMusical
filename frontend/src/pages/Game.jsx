@@ -30,6 +30,7 @@ const PHASES = {
 const PREVIEW_MS = 30000;
 const THINK_MS = 10000;
 const RECONNECT_MS = 2000;
+const NOTICE_MS = 4000;
 // Close codes >= 4000 are rejections the server says retrying won't fix
 const WS_CLOSE_FATAL = 4000;
 
@@ -43,6 +44,15 @@ function wrongAnswerText(reason, name, isMe) {
   if (reason === "give_up") return `${name} se rindio`;
   if (reason === "disconnect") return `${name} se desconecto`;
   return `${name} se equivoco`;
+}
+
+// Temporary notification when another player joins, leaves, drops or comes back
+function playerEventText(event, name) {
+  if (event === "joined") return `${name} entró a la sala`;
+  if (event === "disconnected") return `${name} se desconectó`;
+  if (event === "reconnected") return `${name} volvió a la sala`;
+  if (event === "timeout") return `${name} no volvió y salió de la sala`;
+  return `${name} salió de la sala`;
 }
 
 function getToken() {
@@ -73,6 +83,7 @@ export default function Game() {
   const [chosenOptionId, setChosenOptionId] = useState(null);
   const [correctOptionId, setCorrectOptionId] = useState(null);
   const [roundNotice, setRoundNotice] = useState(null);    // "X se equivoco", etc.
+  const [toasts, setToasts] = useState([]);                // [{ id, text, good }] player join/leave notices
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
@@ -80,6 +91,8 @@ export default function Game() {
   const thinkIntervalRef = useRef(null);
   const reconnectTimeoutRef = useRef(null);
   const fatalRef = useRef(false); // set when the server rejected us for good: stop reconnecting
+  const toastIdRef = useRef(0);
+  const toastTimersRef = useRef(new Set());
   const userRef = useRef(user);
   useEffect(() => { userRef.current = user; }, [user]);
 
@@ -166,6 +179,16 @@ export default function Game() {
     audio.play().catch(() => {});
   }, []);
 
+  const showToast = useCallback((text, good) => {
+    const id = ++toastIdRef.current;
+    setToasts((prev) => [...prev, { id, text, good }]);
+    const timer = setTimeout(() => {
+      toastTimersRef.current.delete(timer);
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, NOTICE_MS);
+    toastTimersRef.current.add(timer);
+  }, []);
+
   // ── Fetch genres for lobby ──
 
   const fetchGenres = useCallback(async () => {
@@ -210,6 +233,7 @@ export default function Game() {
     // StrictMode dev re-mount (socket still CONNECTING) never closes the room.
     let joined = false;
     let amCreator = false;
+    const toastTimers = toastTimersRef.current;
 
     function applyPlayers(list) {
       setPlayers(list);
@@ -313,6 +337,13 @@ export default function Game() {
 
           case "players":
             applyPlayers(data.players);
+            break;
+
+          case "player_event":
+            showToast(
+              playerEventText(data.event, data.username),
+              data.event === "joined" || data.event === "reconnected",
+            );
             break;
 
           case "game_start":
@@ -503,6 +534,9 @@ export default function Game() {
       }
       clearAllTimers();
       stopAudio();
+      toastTimers.forEach(clearTimeout);
+      toastTimers.clear();
+      setToasts([]);
     };
   }, [roomId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -826,6 +860,15 @@ export default function Game() {
               <Link to="/game" className="btn game-btn-rindo" style={{ textDecoration: "none", textAlign: "center" }}>Volver a salas</Link>
             </div>
           </>
+        )}
+
+        {/* Player join/leave notices */}
+        {toasts.length > 0 && (
+          <div className="game-toasts" role="status" aria-live="polite">
+            {toasts.map((t) => (
+              <p key={t.id} className={`game-toast${t.good ? " good" : ""}`}>{t.text}</p>
+            ))}
+          </div>
         )}
 
         {/* Floating error toast */}
