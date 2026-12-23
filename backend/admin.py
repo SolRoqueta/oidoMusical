@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from typing import Optional
@@ -5,7 +7,18 @@ from typing import Optional
 from database import get_connection
 from auth import require_admin, normalize_username, normalize_email, validated_or_400
 
+logger = logging.getLogger("oido.admin")
+
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+VALID_ROLES = ("user", "admin")
+
+
+def _count_admins(cursor) -> int:
+    # FOR UPDATE locks the admin rows until commit, so two concurrent demotions
+    # (or deletions) can't both see "2 admins" and leave the system with none.
+    cursor.execute("SELECT COUNT(*) AS count FROM users WHERE role = 'admin' FOR UPDATE")
+    return cursor.fetchone()["count"]
 
 
 class UpdateUserBody(BaseModel):
@@ -41,10 +54,12 @@ def update_user(user_id: int, body: UpdateUserBody, admin: dict = Depends(requir
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
-        cursor.execute("SELECT id, username, email FROM users WHERE id = %s", (user_id,))
+        cursor.execute("SELECT id, username, email, role FROM users WHERE id = %s", (user_id,))
         target = cursor.fetchone()
         if not target:
             raise HTTPException(status_code=404, detail="Usuario no encontrado")
+        current_role = target["role"]
+        role_change = None
 
         updates = []
         values = []
@@ -64,23 +79,32 @@ def update_user(user_id: int, body: UpdateUserBody, admin: dict = Depends(requir
             updates.append("email = %s")
             values.append(email)
         if body.role is not None:
-            if body.role not in ("user", "admin"):
+            if body.role not in VALID_ROLES:
                 raise HTTPException(status_code=400, detail="Rol inválido")
-            cursor.execute("SELECT role FROM users WHERE id = %s", (user_id,))
-            current = cursor.fetchone()
-            if current and current["role"] == "user":
-                raise HTTPException(status_code=400, detail="No se puede cambiar el rol de un usuario regular")
-            updates.append("role = %s")
-            values.append(body.role)
+            # Sending the current role is a no-op (the panel may send it unchanged).
+            if body.role != current_role:
+                if user_id == admin["id"]:
+                    raise HTTPException(status_code=400, detail="No podés cambiar tu propio rol")
+                if current_role == "admin" and _count_admins(cursor) <= 1:
+                    conn.rollback()  # release the FOR UPDATE locks
+                    raise HTTPException(status_code=400, detail="No se puede quitar el rol al último administrador")
+                updates.append("role = %s")
+                values.append(body.role)
+                role_change = (current_role, body.role)
 
         if not updates:
-            if body.username is None and body.email is None:
+            if body.username is None and body.email is None and body.role is None:
                 raise HTTPException(status_code=400, detail="No se proporcionaron campos para actualizar")
             return {"message": "Usuario actualizado"}
 
         values.append(user_id)
         cursor.execute(f"UPDATE users SET {', '.join(updates)} WHERE id = %s", values)
         conn.commit()
+        if role_change:
+            logger.info(
+                "Role changed by admin_id=%s for target_id=%s: %s -> %s",
+                admin["id"], user_id, role_change[0], role_change[1],
+            )
         return {"message": "Usuario actualizado"}
     finally:
         cursor.close()
@@ -154,14 +178,20 @@ def delete_user(user_id: int, admin: dict = Depends(require_admin)):
         raise HTTPException(status_code=400, detail="No puedes eliminarte a ti mismo")
 
     conn = get_connection()
-    cursor = conn.cursor()
+    cursor = conn.cursor(dictionary=True)
     try:
-        cursor.execute("SELECT id FROM users WHERE id = %s", (user_id,))
-        if not cursor.fetchone():
+        cursor.execute("SELECT id, role FROM users WHERE id = %s", (user_id,))
+        target = cursor.fetchone()
+        if not target:
             raise HTTPException(status_code=404, detail="Usuario no encontrado")
+        if target["role"] == "admin" and _count_admins(cursor) <= 1:
+            conn.rollback()  # release the FOR UPDATE locks
+            raise HTTPException(status_code=400, detail="No se puede eliminar al último administrador")
 
         cursor.execute("DELETE FROM users WHERE id = %s", (user_id,))
         conn.commit()
+        if target["role"] == "admin":
+            logger.info("Admin user target_id=%s deleted by admin_id=%s", user_id, admin["id"])
         return {"message": "Usuario eliminado"}
     finally:
         cursor.close()
