@@ -3352,6 +3352,43 @@ h1 {
   font-weight: 600;
 }
 
+/* ── End of a game: result + offer to publish it (#54) ── */
+.game-result-summary {
+  width: 100%;
+  max-width: 360px;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  text-align: left;
+}
+
+.game-result-headline {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.game-result-detail {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.game-leave-btn {
+  margin-top: 0.4rem;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.game-leave-btn:hover {
+  color: var(--danger);
+}
+
 /* ── Home: friends feed + humming panel ── */
 .home {
   display: grid;

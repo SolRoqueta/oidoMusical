@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 
 from auth import get_current_user, decode_login_token
 from database import get_connection
+import game_results
 import recognition
 
 load_dotenv()
@@ -55,6 +56,76 @@ def _cleanup_sessions():
     expired = [k for k, v in _sessions.items() if now - v["created_at"] > 300]
     for k in expired:
         del _sessions[k]
+    stale = [uid for uid, run in _solo_runs.items() if now - run["updated_at"] > SOLO_RUN_TTL]
+    for uid in stale:
+        del _solo_runs[uid]
+
+
+# ── Solo runs (#54) ──
+#
+# What a player did since they started playing solo, counted here as each round
+# ends (the answers are validated by the server), so the result they can publish
+# is real. Saved to game_results when they finish. In memory, like the sessions.
+
+_solo_runs: dict[int, dict] = {}
+SOLO_RUN_TTL = 6 * 3600  # an abandoned run is forgotten after this long
+
+
+def _new_solo_run() -> dict:
+    return {"hits": 0, "rounds": 0, "streak": 0, "best_streak": 0, "pending": None, "updated_at": time.time()}
+
+
+def _count_solo_round(run: dict, hit: bool):
+    run["rounds"] += 1
+    if hit:
+        run["hits"] += 1
+        run["streak"] += 1
+        run["best_streak"] = max(run["best_streak"], run["streak"])
+    else:
+        run["streak"] = 0
+    run["updated_at"] = time.time()
+
+
+def _settle_pending_round(run: dict):
+    """A round the player never answered or revealed counts as missed (so skipping bad rounds doesn't help)."""
+    token = run["pending"]
+    if token:
+        _sessions.pop(token, None)
+        run["pending"] = None
+        _count_solo_round(run, False)
+
+
+def _resolve_solo_round(user_id: int, session_token: str, hit: bool):
+    run = _solo_runs.get(user_id)
+    if run and run["pending"] == session_token:
+        run["pending"] = None
+        _count_solo_round(run, hit)
+
+
+async def _finish_solo_run(user_id: int) -> dict | None:
+    """Save the player's solo run and forget it. None if they played no round."""
+    run = _solo_runs.pop(user_id, None)
+    if not run:
+        return None
+    _settle_pending_round(run)
+    if not run["rounds"]:
+        return None
+    row = {
+        "user_id": user_id,
+        "mode": game_results.MODE_SOLO,
+        "score": run["hits"],
+        "rounds": run["rounds"],
+        "players": 1,
+        "best_streak": run["best_streak"],
+    }
+    try:
+        (result_id,) = await asyncio.to_thread(game_results.save_results, [row])
+    except Exception:
+        # Keep the run so a retry can still save it (unless a new one started meanwhile)
+        _solo_runs.setdefault(user_id, run)
+        raise
+    logger.info("solo run saved user_id=%s hits=%d rounds=%d", user_id, run["hits"], run["rounds"])
+    return game_results.result_info(row, result_id)
 
 
 async def _fetch_genres() -> list[dict]:
@@ -300,14 +371,23 @@ MAX_GENRES = 30  # Deezer has ~25 genres; caps the query list
 async def get_song(
     genre_ids: list[int] = Query([], max_length=MAX_GENRES),
     genre_id: int = Query(0),
+    new_run: bool = Query(False),
     user: dict = Depends(get_current_user),
 ):
     """Random song from one of the chosen genres (`genre_ids` can be repeated).
 
     No genres (or only 0) means all genres. `genre_id` is the old single-genre
-    parameter, still accepted for older clients.
+    parameter, still accepted for older clients. `new_run` starts a new solo run
+    (the previous one, if any, is saved); otherwise the song joins the current run.
     """
     _cleanup_sessions()
+    if new_run:
+        try:
+            await _finish_solo_run(user["id"])
+        except Exception:
+            # Losing an unfinished run must not stop the new one
+            logger.exception("could not save the previous solo run of user_id=%s", user["id"])
+            _solo_runs.pop(user["id"], None)
 
     chosen = [g for g in genre_ids if g] or ([genre_id] if genre_id else [])
     genre = random.choice(chosen) if chosen else 0
@@ -328,6 +408,9 @@ async def get_song(
         "user_id": user["id"],
         "created_at": time.time(),
     }
+    run = _solo_runs.setdefault(user["id"], _new_solo_run())
+    _settle_pending_round(run)
+    run["pending"] = token
 
     return {
         "sessionToken": token,
@@ -383,6 +466,7 @@ async def answer_song(body: AnswerBody, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=502, detail="No se pudo validar la respuesta. Probá de nuevo")
     _end_session(body.sessionToken)
     correct = _same_song(session, guess)
+    _resolve_solo_round(user["id"], body.sessionToken, correct)
     logger.info("solo answer user_id=%s correct=%s", user["id"], correct)
     return {"correct": correct, "song": _session_song(session), "guess": _guess_info(guess)}
 
@@ -399,6 +483,7 @@ async def hum_song(
     matches = await _identify_hum(content, audio)
     _end_session(sessionToken)
     correct = any(_same_song(session, m) for m in matches)
+    _resolve_solo_round(user["id"], sessionToken, correct)
     logger.info("solo hum user_id=%s matches=%d correct=%s", user["id"], len(matches), correct)
     return {
         "correct": correct,
@@ -414,7 +499,14 @@ async def reveal_song(
 ):
     session = _user_session(sessionToken, user)
     _end_session(sessionToken)
+    _resolve_solo_round(user["id"], sessionToken, False)
     return {"song": _session_song(session)}
+
+
+@router.post("/solo/finish")
+async def finish_solo(user: dict = Depends(get_current_user)):
+    """End the solo run: saves it and returns {result} to offer publishing it (null if no round was played)."""
+    return {"result": await _finish_solo_run(user["id"])}
 
 
 # ── Multiplayer WebSocket ──
@@ -475,6 +567,11 @@ class RoomState:
         # message. Both are only used to sync a player who reconnects.
         self.think_started_at: float | None = None
         self.last_round_msg: dict | None = None
+        # The game being played (from start until back to the lobby or the room
+        # closes): groups its results in game_results, and its finished rounds.
+        # None in the lobby or once the results were recorded.
+        self.game_key: str | None = None
+        self.rounds_played: int = 0
 
     # ── Player management ──
 
@@ -568,7 +665,12 @@ class RoomState:
         await self._drop_player(user_id)
 
     async def close(self, message: str = ROOM_CLOSED_MESSAGE):
-        """Close the room: notify everyone, disconnect them and forget the room."""
+        """Close the room: notify everyone, disconnect them and forget the room.
+
+        Mid-game, everyone's result is recorded first and sent to them (game_result).
+        """
+        pending = self._take_results(list(self.players.values()))
+        await self._save_and_send_results(pending)
         sockets = [pc.ws for pc in self.players.values() if pc.connected]
         await self.broadcast({"type": "room_closed", "message": message})
         self._reset()
@@ -585,13 +687,17 @@ class RoomState:
 
         `event` is what the others are told: "left", or "timeout" when a
         disconnected player didn't come back within the grace period.
+        Mid-game their result is recorded (and sent to them if still connected).
         """
-        pc = self.players.pop(user_id, None)
+        pc = self.players.get(user_id)
         if not pc:
             return
+        pending = self._take_results([pc], finished=False)
+        self.players.pop(user_id, None)
         if pc.grace_task and not pc.grace_task.done():
             pc.grace_task.cancel()
         logger.info("room=%s user_id=%s left (%d players)", self.room_id, user_id, len(self.players))
+        await self._save_and_send_results(pending)
         await self._notify_others(event, pc)
 
         # If the stopper left during THINKING, it counts as a wrong answer
@@ -687,6 +793,8 @@ class RoomState:
         self.selected_genres = genre_ids
         self.state = self.PLAYING
         self._clear_song()
+        self.game_key = secrets.token_hex(16)
+        self.rounds_played = 0
         logger.info("room=%s game started: players=%d genres=%s", self.room_id, len(self.players), genre_ids or "all")
         # Reset scores for a new game
         for pc in self.players.values():
@@ -707,8 +815,11 @@ class RoomState:
             return
         if not tracks:
             logger.error("room=%s no tracks available for genre %s", self.room_id, genre_id)
+            # Take before LOBBY: _take_results records nothing in the lobby
+            pending = self._take_results(list(self.players.values()))
             await self.broadcast({"type": "error", "message": "No hay canciones disponibles"})
             self.state = self.LOBBY
+            await self._save_and_send_results(pending)
             return
 
         track = random.choice(tracks)
@@ -960,6 +1071,7 @@ class RoomState:
         await self._load_and_send_song()
 
     async def back_to_lobby(self):
+        pending = self._take_results(list(self.players.values()))
         self._cancel_think_timer()
         self._cancel_play_timer()
         self.state = self.LOBBY
@@ -974,6 +1086,7 @@ class RoomState:
             pc.can_stop = True
             pc.has_stopped = False
         await self.broadcast({"type": "back_to_lobby"})
+        await self._save_and_send_results(pending)
         # In the lobby there is no grace period: whoever is still waiting to
         # reconnect leaves now, so they don't show up or join the next game.
         for uid in [pc.user_id for pc in self.players.values() if not pc.connected]:
@@ -1044,7 +1157,54 @@ class RoomState:
 
     async def _broadcast_round_end(self, msg: dict):
         self.last_round_msg = msg
+        self.rounds_played += 1
         await self.broadcast(msg)
+
+    # ── Results (#54) ──
+
+    def _take_results(self, players: list[PlayerConnection], finished: bool = True) -> list[tuple[PlayerConnection, dict]]:
+        """Result rows for `players` if a game with at least one finished round is on.
+
+        The place is among everyone in the room right now (ties share it).
+        `finished` means the game ends for everyone: later calls record nothing.
+        Synchronous, so the snapshot can't change while the rows are saved.
+        """
+        if not self.game_key or self.state == self.LOBBY or not self.rounds_played or not players:
+            return []
+        places = game_results.competition_places({p.user_id: p.score for p in self.players.values()})
+        rows = [
+            (pc, {
+                "user_id": pc.user_id,
+                "mode": self.mode,
+                "game_key": self.game_key,
+                "score": pc.score,
+                "rounds": self.rounds_played,
+                "place": places.get(pc.user_id, len(self.players)),
+                "players": len(self.players),
+            })
+            for pc in players
+        ]
+        if finished:
+            self.game_key = None
+        return rows
+
+    async def _save_and_send_results(self, pending: list[tuple[PlayerConnection, dict]]):
+        """Save the rows and send each connected player their own result."""
+        if not pending:
+            return
+        try:
+            ids = await asyncio.to_thread(game_results.save_results, [row for _, row in pending])
+        except Exception:
+            logger.exception("room=%s could not save game results", self.room_id)
+            return
+        logger.info("room=%s saved %d game results", self.room_id, len(ids))
+        for (pc, row), result_id in zip(pending, ids):
+            if not pc.connected:
+                continue
+            try:
+                await pc.ws.send_json({"type": "game_result", "result": game_results.result_info(row, result_id)})
+            except Exception as e:
+                logger.info("room=%s user_id=%s result send failed: %s", self.room_id, pc.user_id, e)
 
     def _round_lost_msg(self, **extra) -> dict:
         return {
@@ -1076,6 +1236,8 @@ class RoomState:
         self.answer_pending = False
         self.think_paused_remaining = None
         self.selected_genres = []
+        self.game_key = None
+        self.rounds_played = 0
 
 
 # Multi-room store

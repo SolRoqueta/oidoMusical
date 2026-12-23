@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { stopGameAudio } from "./Game";
 import AnswerInput from "../components/AnswerInput";
+import GameResultPrompt from "../components/GameResultPrompt";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -17,6 +18,7 @@ const PHASES = {
   PLAYING: "PLAYING",
   THINKING: "THINKING",
   REVEAL: "REVEAL",
+  FINISHED: "FINISHED", // the run ended: how it went + offer to publish it
 };
 
 // Reuse module-level audio ref from Game.jsx via stopGameAudio
@@ -42,6 +44,11 @@ export default function SoloGame() {
   // "correct" | "wrong" | "timeout" | "give_up" | null (30s ended without stopping)
   const [answerResult, setAnswerResult] = useState(null);
   const [revealPlaying, setRevealPlaying] = useState(false); // the song plays on the reveal screen
+  // A run is every round since "Jugar" until "Terminar partida". The server counts
+  // its hits; finishing returns the result to publish.
+  const [runActive, setRunActive] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+  const [finishedResult, setFinishedResult] = useState(null);
 
   const audioRef = useRef(null);
   const progressIntervalRef = useRef(null);
@@ -56,6 +63,7 @@ export default function SoloGame() {
   const audioReadyRef = useRef(false);  // canplaythrough already fired
   const pausedRef = useRef(false);      // the player pressed PARAR
   const resolvedRef = useRef(false);    // the round was already answered or revealed
+  const runActiveRef = useRef(false);   // mirrors runActive for the unmount cleanup
 
   // ── Helpers ──
 
@@ -199,6 +207,15 @@ export default function SoloGame() {
     return () => {
       clearAllTimers();
       stopAudio();
+      // Leaving the page mid-run: the server still saves it (no prompt, the page is gone)
+      if (runActiveRef.current) {
+        const token = getToken();
+        fetch(`${API_URL}/game/solo/finish`, {
+          method: "POST",
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          keepalive: true,
+        }).catch(() => {});
+      }
     };
   }, [clearAllTimers, stopAudio]);
 
@@ -236,9 +253,11 @@ export default function SoloGame() {
     });
   };
 
-  const songUrl = () => {
+  // `newRun` starts a new run on the server (the first song after "Jugar")
+  const songUrl = (newRun = false) => {
     const params = new URLSearchParams();
     selectedGenres.forEach((id) => params.append("genre_ids", id));
+    if (newRun) params.append("new_run", "true");
     const qs = params.toString();
     return `${API_URL}/game/song${qs ? `?${qs}` : ""}`;
   };
@@ -248,12 +267,14 @@ export default function SoloGame() {
     setError(null);
     try {
       const token = getToken();
-      const url = songUrl();
+      const url = songUrl(!runActiveRef.current);
       const res = await fetch(url, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new Error("No hay canciones disponibles");
       const data = await res.json();
+      runActiveRef.current = true;
+      setRunActive(true);
       sessionTokenRef.current = data.sessionToken;
       resolvedRef.current = false;
       previewUrlRef.current = data.previewUrl;
@@ -400,6 +421,34 @@ export default function SoloGame() {
     else audio.pause();
   };
 
+  // Ends the run: the server saves it and returns the result to offer publishing it
+  const handleFinish = async () => {
+    clearAllTimers();
+    stopAudio();
+    setFinishing(true);
+    setError(null);
+    try {
+      const token = getToken();
+      const res = await fetch(`${API_URL}/game/solo/finish`, {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error("No se pudo terminar la partida");
+      const data = await res.json();
+      runActiveRef.current = false;
+      setRunActive(false);
+      handleChangeGenre();
+      if (data.result) {
+        setFinishedResult(data.result);
+        setPhase(PHASES.FINISHED);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setFinishing(false);
+    }
+  };
+
   const handleChangeGenre = () => {
     clearAllTimers();
     stopAudio();
@@ -433,6 +482,12 @@ export default function SoloGame() {
             <p className="subtitle">Escucha y adivina la cancion</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
+
+            {runActive && (
+              <button className="btn game-btn-rindo" onClick={handleFinish} disabled={finishing}>
+                {finishing ? "Terminando..." : "Terminar partida"}
+              </button>
+            )}
 
             {loadingGenres ? (
               <div className="game-loading-spinner"></div>
@@ -597,9 +652,33 @@ export default function SoloGame() {
               <button className="btn game-btn-rindo" onClick={handleChangeGenre}>
                 Cambiar géneros
               </button>
+              <button className="btn game-btn-rindo" onClick={handleFinish} disabled={finishing}>
+                {finishing ? "Terminando..." : "Terminar partida"}
+              </button>
             </div>
 
             {error && <p className="auth-error">{error}</p>}
+          </>
+        )}
+
+        {/* FINISHED */}
+        {phase === PHASES.FINISHED && finishedResult && (
+          <>
+            <svg viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="game-icon-big">
+              <path d="M9 18V5l12-2v13" />
+              <circle cx="6" cy="18" r="3" />
+              <circle cx="18" cy="16" r="3" />
+            </svg>
+            <h1>Partida terminada</h1>
+            <GameResultPrompt key={finishedResult.resultId} result={finishedResult} />
+            <div className="game-solo-actions">
+              <button className="btn btn-record" onClick={() => setPhase(PHASES.GENRE_SELECT)}>
+                Jugar de nuevo
+              </button>
+              <Link to="/game" className="btn game-btn-rindo" style={{ textDecoration: "none", textAlign: "center" }}>
+                Volver a salas
+              </Link>
+            </div>
           </>
         )}
       </div>
