@@ -3,6 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { stopGameAudio } from "./Game";
 import AnswerInput from "../components/AnswerInput";
 import GameResultPrompt from "../components/GameResultPrompt";
+import { useAuth } from "../context/AuthContext";
+import { hasSeen, markSeen } from "../utils/onboarding";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -28,7 +30,17 @@ export default function SoloGame() {
   // ?post=<id>: "Jugar esta canción" from a song post, its song is the first round (#58)
   const [searchParams, setSearchParams] = useSearchParams();
   const challengePostId = searchParams.get("post");
+  const { user } = useAuth();
   const [phase, setPhase] = useState(PHASES.GENRE_SELECT);
+  // Shown on reveals during this visit only if the user has never seen it.
+  const [showHumBridge] = useState(() => !hasSeen(user.id, "hum-bridge"));
+
+  // Reaching a reveal is a first win: it ends the home welcome and spends the hum link.
+  useEffect(() => {
+    if (phase !== PHASES.REVEAL) return;
+    markSeen(user.id, "welcome");
+    markSeen(user.id, "hum-bridge");
+  }, [phase, user.id]);
   const [genres, setGenres] = useState(null);
   const [loadingGenres, setLoadingGenres] = useState(true);
   // Empty set = "Todas"
@@ -488,7 +500,7 @@ export default function SoloGame() {
               <circle cx="18" cy="16" r="3" />
             </svg>
             <h1>Modo Solitario</h1>
-            <p className="subtitle">Escucha y adivina la cancion</p>
+            <p className="subtitle">Escuchá un fragmento y adiviná la canción</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
 
@@ -549,7 +561,7 @@ export default function SoloGame() {
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
-            <p className="game-prompt">Escuchando... presiona PARAR cuando sepas la cancion</p>
+            <p className="game-prompt">Escuchando… tocá PARAR cuando sepas la canción</p>
             <div className="game-replay">
               <div className="game-progress-bar">
                 <div className="game-progress-fill" style={{ width: `${progress}%` }}></div>
@@ -568,7 +580,7 @@ export default function SoloGame() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <p className="game-prompt">¿Que cancion es?</p>
+            <p className="game-prompt">¿Qué canción es?</p>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown">
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
@@ -620,8 +632,8 @@ export default function SoloGame() {
               <p className="game-congrats">
                 {answerResult === "correct" && "¡Correcto!"}
                 {answerResult === "wrong" && "Incorrecto"}
-                {answerResult === "timeout" && "Incorrecto: se acabo el tiempo"}
-                {(answerResult === "give_up" || answerResult === null) && "La cancion era:"}
+                {answerResult === "timeout" && "Incorrecto: se acabó el tiempo"}
+                {(answerResult === "give_up" || answerResult === null) && "La canción era:"}
               </p>
             </div>
 
@@ -660,7 +672,7 @@ export default function SoloGame() {
 
             <div className="game-solo-actions">
               <button className="btn btn-record" onClick={handleNextSong} disabled={loading}>
-                {loading ? "Cargando..." : "Siguiente cancion"}
+                {loading ? "Cargando..." : "Siguiente canción"}
               </button>
               <button className="btn game-btn-rindo" onClick={handleChangeGenre}>
                 Cambiar géneros
@@ -669,6 +681,13 @@ export default function SoloGame() {
                 {finishing ? "Terminando..." : "Terminar partida"}
               </button>
             </div>
+
+            {showHumBridge && (
+              <p className="bridge">
+                ¿Tenés otra canción en la cabeza?{" "}
+                <Link to="/" className="auth-link">Tarareala y te decimos cuál es</Link>
+              </p>
+            )}
 
             {error && <p className="auth-error">{error}</p>}
           </>

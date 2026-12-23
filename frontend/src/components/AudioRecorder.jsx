@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from "react";
+import { Link } from "react-router-dom";
 import { addToHistory } from "../utils/history";
 import WaveformPlayer from "./WaveformPlayer";
 import PublishSongPrompt from "./PublishSongPrompt";
@@ -125,7 +126,7 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
       // /recognize already logged the match, so the top of the day may have changed.
       if (data.found) onRecognized?.();
     } catch {
-      setError("Error al enviar el audio. Verifica que el backend esté corriendo.");
+      setError("No pudimos enviar el audio. Revisá tu conexión y probá de nuevo.");
     } finally {
       setLoading(false);
     }
@@ -153,7 +154,7 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
         )}
       </div>
 
-      {recording && <p className="status recording">Escuchando... tararea la canción</p>}
+      {recording && <p className="status recording">Escuchando… tarareá la canción</p>}
 
       {audioUrl && (
         <div className="playback">
@@ -241,9 +242,15 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
                   </li>
                 ))}
               </ul>
+              <p className="bridge">
+                ¿Y si ahora adivinás vos?{" "}
+                <Link to="/game/solo" className="auth-link">Jugá una ronda</Link>
+              </p>
             </>
           ) : (
-            <p className="status">No se encontraron coincidencias. Intenta de nuevo.</p>
+            <p className="status">
+              No la encontramos. Probá de nuevo con el estribillo, más cerca del micrófono.
+            </p>
           )}
         </div>
       )}

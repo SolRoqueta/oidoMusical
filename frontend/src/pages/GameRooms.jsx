@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getAvatarEmoji } from "./Profile";
 import { getFriends } from "../utils/social";
+import EmptyState, { NoteIcon } from "../components/EmptyState";
 import { createRoom, getMyRooms, closeRoom } from "../utils/gameRooms";
 
 export default function GameRooms() {
@@ -107,8 +108,8 @@ export default function GameRooms() {
             <p className="game-rooms-create-title">Invitar amigos a la sala:</p>
             {friends.length === 0 ? (
               <p className="admin-history-empty">
-                No tienes amigos aun.{" "}
-                <Link to="/friends" className="auth-link">Agrega amigos</Link> para jugar.
+                Para armar una sala necesitás al menos un amigo.{" "}
+                <Link to="/friends" className="auth-link">Buscá amigos</Link> o jugá solo mientras tanto.
               </p>
             ) : (
               <>
@@ -151,7 +152,10 @@ export default function GameRooms() {
           {loading ? (
             <p className="admin-history-empty">Cargando...</p>
           ) : rooms.length === 0 ? (
-            <p className="admin-history-empty">No hay salas disponibles. Crea una para jugar con amigos.</p>
+            <EmptyState flat icon={<NoteIcon />} title="Todavía no tenés salas">
+              Creá una e invitá amigos: todos escuchan el mismo fragmento al mismo tiempo y el
+              primero que la adivina se lleva el punto.
+            </EmptyState>
           ) : (
             <div className="game-rooms-list">
               {rooms.map((r) => (

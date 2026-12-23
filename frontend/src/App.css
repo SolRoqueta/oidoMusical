@@ -3456,28 +3456,142 @@ h1 {
   gap: 1rem;
 }
 
-.feed-empty {
+/* ── Empty states (shared) ── */
+.empty-state {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.6rem;
-  padding: 2rem 1rem;
+  gap: 0.5rem;
+  padding: 1.75rem 1.25rem;
   background: var(--card-bg);
   border: 1px dashed var(--card-border);
   border-radius: 14px;
   color: var(--text-secondary);
+  text-align: center;
 }
 
-.feed-empty p {
+/* Inside an existing card: no second box. */
+.empty-state.flat {
+  background: none;
+  border: none;
+  padding: 1.25rem 0.5rem;
+}
+
+.empty-state-icon {
+  display: inline-flex;
+  color: var(--accent-soft);
+  margin-bottom: 0.25rem;
+}
+
+.empty-state-title {
   margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-heading);
+  text-wrap: balance;
 }
 
-.feed-empty-icon {
-  font-size: 2rem;
+.empty-state-text {
+  margin: 0;
+  max-width: 40ch;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  text-wrap: pretty;
 }
 
-.feed-empty .btn-save {
+.empty-state .btn-save {
+  margin-top: 0.5rem;
   text-decoration: none;
+}
+
+/* ── First visit welcome (Home) ── */
+.welcome {
+  width: 100%;
+  max-width: 420px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.25rem 1.5rem;
+  text-align: left;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 20px;
+  box-shadow: 0 4px 24px var(--card-shadow);
+  transition: background 0.3s, border-color 0.3s;
+}
+
+.welcome-lead {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.welcome-paths {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.welcome-paths li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.75rem;
+  align-items: start;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.welcome-paths strong {
+  display: block;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.welcome-path-icon {
+  display: inline-flex;
+  color: var(--accent-soft);
+}
+
+.welcome-path-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.welcome-skip {
+  align-self: flex-end;
+  min-height: 40px;
+  padding: 0.4rem 1rem;
+  border-radius: 20px;
+  border: 1px solid var(--btn-clear-border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.2s, border-color 0.2s;
+}
+
+.welcome-skip:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* ── Links between humming and playing ── */
+.bridge {
+  margin: 1rem 0 0;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.auth-footnote {
+  margin: 1.25rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
 }
 
 .feed-more {

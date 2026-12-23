@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getAvatarEmoji } from "./Profile";
+import EmptyState, { FriendsIcon } from "../components/EmptyState";
 import {
   searchUsers,
   sendFriendRequest,
@@ -154,7 +155,11 @@ export default function Friends() {
                 />
                 <div className="friends-list">
                   {filteredUsers.length === 0 ? (
-                    <p className="admin-history-empty">No se encontraron usuarios.</p>
+                    <p className="admin-history-empty">
+                      {userFilter.trim()
+                        ? `Nadie coincide con «${userFilter.trim()}». Probá con otra parte del nombre.`
+                        : "Todavía no hay otros usuarios."}
+                    </p>
                   ) : (
                     filteredUsers.map((u) => (
                       <div key={u.id} className="friends-list-item">
@@ -198,7 +203,18 @@ export default function Friends() {
             {tab === "friends" && (
               <div className="friends-list">
                 {friends.length === 0 ? (
-                  <p className="admin-history-empty">No tienes amigos aun. Busca usuarios para agregar.</p>
+                  <EmptyState
+                    flat
+                    icon={<FriendsIcon />}
+                    title="Todavía no tenés amigos"
+                    action={
+                      <button type="button" className="btn-save" onClick={() => setTab("users")}>
+                        Buscar usuarios
+                      </button>
+                    }
+                  >
+                    Con amigos podés armar salas para jugar juntos y ver las canciones que descubren.
+                  </EmptyState>
                 ) : (
                   friends.map((friend) => (
                     <div key={friend.id} className="friends-list-item">
@@ -227,7 +243,7 @@ export default function Friends() {
             {tab === "requests" && (
               <div className="friends-list">
                 {requests.length === 0 ? (
-                  <p className="admin-history-empty">No tienes solicitudes pendientes.</p>
+                  <p className="admin-history-empty">No tenés solicitudes pendientes.</p>
                 ) : (
                   requests.map((req) => (
                     <div key={req.id} className="friends-list-item">

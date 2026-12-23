@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { getFeed } from "../utils/posts";
 import PostCard from "./PostCard";
+import EmptyState, { HeadphonesIcon } from "./EmptyState";
 
 export default function FriendsFeed({ refreshKey }) {
   const [posts, setPosts] = useState([]);
@@ -48,11 +49,14 @@ export default function FriendsFeed({ refreshKey }) {
       {loading && <p className="status loading">Cargando publicaciones...</p>}
       {!loading && error && <p className="status error">{error}</p>}
       {!loading && !error && posts.length === 0 && (
-        <div className="feed-empty">
-          <span className="feed-empty-icon" aria-hidden="true">🎧</span>
-          <p>Todavía no hay publicaciones de tus amigos.</p>
-          <Link to="/friends" className="btn-save">Buscar amigos</Link>
-        </div>
+        <EmptyState
+          icon={<HeadphonesIcon />}
+          title="Todavía no hay nada por acá"
+          action={<Link to="/friends" className="btn-save">Buscar amigos</Link>}
+        >
+          Acá aparecen las canciones que descubren tus amigos. Sumá a alguien y, cuando
+          reconozcas una canción, publicala para que la vean.
+        </EmptyState>
       )}
       <div className="feed-list">
         {posts.map((post) => (
