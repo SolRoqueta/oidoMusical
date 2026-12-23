@@ -1,0 +1,725 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-23T18:19:42+00:00",
+  "title": "Design System: OidoMusical",
+  "extensions": {
+    "colorMeta": {
+      "lavender": {
+        "role": "primary",
+        "displayName": "Lavender",
+        "canonical": "#b48ee0",
+        "oklch": "oklch(71.3% 0.123 304.8)",
+        "tonalRamp": [
+          "#180032",
+          "#330a52",
+          "#512d74",
+          "#714d97",
+          "#936ebc",
+          "#b691e2",
+          "#dbb5ff",
+          "#ffdaff"
+        ]
+      },
+      "lavender-deep": {
+        "role": "primary",
+        "displayName": "Deep Lavender",
+        "canonical": "#9b6dd7",
+        "oklch": "oklch(62.7% 0.159 302.1)",
+        "tonalRamp": [
+          "#170033",
+          "#310c54",
+          "#4f2e76",
+          "#6e4e99",
+          "#9070be",
+          "#b392e4",
+          "#d8b6ff",
+          "#fddcff"
+        ]
+      },
+      "lavender-glow": {
+        "role": "primary",
+        "displayName": "Lavender Glow",
+        "canonical": "#c9a8f0",
+        "oklch": "oklch(78.6% 0.106 305.1)",
+        "tonalRamp": [
+          "#16002d",
+          "#31114d",
+          "#4f306e",
+          "#6f5091",
+          "#9171b5",
+          "#b494da",
+          "#d9b8ff",
+          "#ffddff"
+        ]
+      },
+      "plum-ink": {
+        "role": "primary",
+        "displayName": "Plum Ink",
+        "canonical": "#70549a",
+        "oklch": "oklch(50.6% 0.111 301.0)",
+        "tonalRamp": [
+          "#150031",
+          "#2f1051",
+          "#4d3073",
+          "#6c5096",
+          "#8e72ba",
+          "#b194e0",
+          "#d5b8ff",
+          "#fbdeff"
+        ]
+      },
+      "gradient-lilac": {
+        "role": "primary",
+        "displayName": "Gradient Lilac",
+        "canonical": "#c4a0e8",
+        "oklch": "oklch(76.4% 0.108 306.9)",
+        "tonalRamp": [
+          "#17002d",
+          "#330f4d",
+          "#512f6e",
+          "#714f91",
+          "#9370b5",
+          "#b793da",
+          "#dbb7ff",
+          "#ffdcff"
+        ]
+      },
+      "gradient-rose": {
+        "role": "primary",
+        "displayName": "Gradient Rose",
+        "canonical": "#e8a0c4",
+        "oklch": "oklch(78.6% 0.097 348.1)",
+        "tonalRamp": [
+          "#230012",
+          "#44092d",
+          "#65294b",
+          "#89496b",
+          "#ad6a8c",
+          "#d28cb0",
+          "#f9b0d4",
+          "#ffd5fa"
+        ]
+      },
+      "stop-coral": {
+        "role": "secondary",
+        "displayName": "Stop Coral",
+        "canonical": "#f0a0a0",
+        "oklch": "oklch(78.4% 0.096 19.4)",
+        "tonalRamp": [
+          "#270000",
+          "#490711",
+          "#6c292d",
+          "#90494b",
+          "#b56a6b",
+          "#db8c8d",
+          "#ffb0b0",
+          "#ffd5d5"
+        ]
+      },
+      "stop-blush": {
+        "role": "secondary",
+        "displayName": "Stop Blush",
+        "canonical": "#e8b0c0",
+        "oklch": "oklch(81.3% 0.068 359.9)",
+        "tonalRamp": [
+          "#1f000a",
+          "#3e1424",
+          "#5f3241",
+          "#815160",
+          "#a57181",
+          "#ca94a3",
+          "#f0b7c7",
+          "#ffdced"
+        ]
+      },
+      "night-ink": {
+        "role": "neutral",
+        "displayName": "Night Ink",
+        "canonical": "#2d2640",
+        "oklch": "oklch(28.9% 0.047 295.7)",
+        "tonalRamp": [
+          "#0d061c",
+          "#272039",
+          "#443d59",
+          "#635c7a",
+          "#847d9c",
+          "#a7a0c0",
+          "#cbc4e5",
+          "#f1e9ff"
+        ]
+      },
+      "heading-plum": {
+        "role": "neutral",
+        "displayName": "Heading Plum",
+        "canonical": "#5b4a72",
+        "oklch": "oklch(44.3% 0.067 303.3)",
+        "tonalRamp": [
+          "#110222",
+          "#2c1b3f",
+          "#49395f",
+          "#695881",
+          "#8a79a4",
+          "#ad9bc8",
+          "#d2bfee",
+          "#f7e4ff"
+        ]
+      },
+      "muted-plum": {
+        "role": "neutral",
+        "displayName": "Muted Plum",
+        "canonical": "#6e5a8a",
+        "oklch": "oklch(50.7% 0.078 302.9)",
+        "tonalRamp": [
+          "#120025",
+          "#2d1944",
+          "#4a3764",
+          "#6a5686",
+          "#8b77a9",
+          "#af9ace",
+          "#d3bdf4",
+          "#f9e3ff"
+        ]
+      },
+      "dawn-mist": {
+        "role": "neutral",
+        "displayName": "Dawn Mist",
+        "canonical": "#faf0ff",
+        "oklch": "oklch(96.7% 0.022 314.7)",
+        "tonalRamp": [
+          "#0f0812",
+          "#29222d",
+          "#473f4a",
+          "#665e6a",
+          "#877f8c",
+          "#aaa1af",
+          "#cfc5d3",
+          "#f4eaf9"
+        ]
+      },
+      "card-white": {
+        "role": "neutral",
+        "displayName": "Card White",
+        "canonical": "#ffffff",
+        "oklch": "oklch(100.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "lilac-wash": {
+        "role": "neutral",
+        "displayName": "Lilac Wash",
+        "canonical": "#f5f0ff",
+        "oklch": "oklch(96.3% 0.021 301.1)",
+        "tonalRamp": [
+          "#0d0912",
+          "#27232e",
+          "#44404b",
+          "#635f6b",
+          "#84808d",
+          "#a7a2b0",
+          "#cbc6d5",
+          "#f1ecfb"
+        ]
+      },
+      "lilac-border": {
+        "role": "neutral",
+        "displayName": "Lilac Border",
+        "canonical": "#e8ddf2",
+        "oklch": "oklch(91.3% 0.031 309.1)",
+        "tonalRamp": [
+          "#0f0715",
+          "#292130",
+          "#473e4f",
+          "#665d6f",
+          "#887e91",
+          "#aba0b4",
+          "#cfc4d9",
+          "#f4e9ff"
+        ]
+      },
+      "moonlit-text": {
+        "role": "neutral",
+        "displayName": "Moonlit Text",
+        "canonical": "#e0d8ee",
+        "oklch": "oklch(89.5% 0.031 302.3)",
+        "tonalRamp": [
+          "#0e0816",
+          "#282132",
+          "#453e50",
+          "#645d70",
+          "#867e92",
+          "#a8a1b6",
+          "#cdc5da",
+          "#f2eaff"
+        ]
+      },
+      "heading-moon": {
+        "role": "neutral",
+        "displayName": "Heading Moon",
+        "canonical": "#c4b0e0",
+        "oklch": "oklch(79.0% 0.070 303.8)",
+        "tonalRamp": [
+          "#120222",
+          "#2d1b40",
+          "#4a3860",
+          "#6a5782",
+          "#8b78a5",
+          "#ae9bca",
+          "#d3beef",
+          "#f8e4ff"
+        ]
+      },
+      "muted-moon": {
+        "role": "neutral",
+        "displayName": "Muted Moon",
+        "canonical": "#a090b8",
+        "oklch": "oklch(68.1% 0.061 303.1)",
+        "tonalRamp": [
+          "#11031f",
+          "#2b1d3d",
+          "#483a5d",
+          "#68597e",
+          "#897aa1",
+          "#ac9cc5",
+          "#d1c0ea",
+          "#f6e5ff"
+        ]
+      },
+      "midnight": {
+        "role": "neutral",
+        "displayName": "Midnight",
+        "canonical": "#1a1525",
+        "oklch": "oklch(21.0% 0.032 298.0)",
+        "tonalRamp": [
+          "#0d0817",
+          "#272233",
+          "#443f51",
+          "#635e71",
+          "#847f93",
+          "#a7a1b7",
+          "#cbc5dc",
+          "#f1eaff"
+        ]
+      },
+      "night-card": {
+        "role": "neutral",
+        "displayName": "Night Card",
+        "canonical": "#252038",
+        "oklch": "oklch(26.1% 0.045 292.6)",
+        "tonalRamp": [
+          "#0c071c",
+          "#262139",
+          "#433e58",
+          "#625d79",
+          "#837e9b",
+          "#a5a0bf",
+          "#c9c4e4",
+          "#efeaff"
+        ]
+      },
+      "night-wash": {
+        "role": "neutral",
+        "displayName": "Night Wash",
+        "canonical": "#2e2844",
+        "oklch": "oklch(29.7% 0.050 292.9)",
+        "tonalRamp": [
+          "#0d061e",
+          "#26203b",
+          "#433d5b",
+          "#625c7c",
+          "#837d9e",
+          "#a6a0c2",
+          "#cac4e8",
+          "#efe9ff"
+        ]
+      },
+      "night-border": {
+        "role": "neutral",
+        "displayName": "Night Border",
+        "canonical": "#3a3050",
+        "oklch": "oklch(33.5% 0.056 297.7)",
+        "tonalRamp": [
+          "#0f051f",
+          "#281e3d",
+          "#453b5c",
+          "#655a7e",
+          "#867ba0",
+          "#a99ec5",
+          "#cdc2ea",
+          "#f2e7ff"
+        ]
+      },
+      "rose-error": {
+        "role": "status",
+        "displayName": "Rose Error",
+        "canonical": "#b04a5e",
+        "oklch": "oklch(54.8% 0.134 10.5)",
+        "tonalRamp": [
+          "#2c0002",
+          "#4f0017",
+          "#731d32",
+          "#983f51",
+          "#be6171",
+          "#e58493",
+          "#ffa8b6",
+          "#ffcddb"
+        ]
+      },
+      "rose-error-dark": {
+        "role": "status",
+        "displayName": "Rose Error (dark)",
+        "canonical": "#d47a8a",
+        "oklch": "oklch(68.2% 0.113 9.1)",
+        "tonalRamp": [
+          "#2a0003",
+          "#4d0019",
+          "#712135",
+          "#954254",
+          "#bb6474",
+          "#e18696",
+          "#ffaaba",
+          "#ffcfde"
+        ]
+      },
+      "danger-red": {
+        "role": "status",
+        "displayName": "Danger Red",
+        "canonical": "#c53030",
+        "oklch": "oklch(54.4% 0.186 26.0)",
+        "tonalRamp": [
+          "#2d0000",
+          "#510000",
+          "#751f1d",
+          "#9a413c",
+          "#c0635c",
+          "#e7867d",
+          "#ffaaa0",
+          "#ffcfc4"
+        ]
+      },
+      "success-green": {
+        "role": "status",
+        "displayName": "Success Green",
+        "canonical": "#237a48",
+        "oklch": "oklch(51.5% 0.114 153.8)",
+        "tonalRamp": [
+          "#001500",
+          "#003304",
+          "#005223",
+          "#1a7342",
+          "#439662",
+          "#67ba84",
+          "#8cdfa7",
+          "#b1ffcc"
+        ]
+      },
+      "success-green-dark": {
+        "role": "status",
+        "displayName": "Success Green (dark)",
+        "canonical": "#4ade80",
+        "oklch": "oklch(80.0% 0.182 151.7)",
+        "tonalRamp": [
+          "#001600",
+          "#003300",
+          "#00531d",
+          "#18743d",
+          "#42965d",
+          "#67ba7f",
+          "#8be0a2",
+          "#b0ffc6"
+        ]
+      },
+      "warning-amber": {
+        "role": "status",
+        "displayName": "Warning Amber",
+        "canonical": "#b45309",
+        "oklch": "oklch(55.5% 0.146 49.0)",
+        "tonalRamp": [
+          "#2c0000",
+          "#4e0100",
+          "#712700",
+          "#964816",
+          "#bb6a3c",
+          "#e18d5f",
+          "#ffb182",
+          "#ffd6a6"
+        ]
+      },
+      "warning-amber-dark": {
+        "role": "status",
+        "displayName": "Warning Amber (dark)",
+        "canonical": "#fbbf24",
+        "oklch": "oklch(83.7% 0.164 84.4)",
+        "tonalRamp": [
+          "#200000",
+          "#3f1a00",
+          "#5f3900",
+          "#815900",
+          "#a47b11",
+          "#c89e41",
+          "#eec368",
+          "#ffe88d"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Scores, countdowns, big game moments."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Card titles and section headings."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Navbar wordmark, song titles, primary button labels."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default text and inputs."
+      },
+      "body-sm": {
+        "displayName": "Body small",
+        "purpose": "Secondary copy, list rows, footers; the most common size."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Game options, chips, metadata, ghost buttons."
+      }
+    },
+    "gradients": [
+      {
+        "name": "signature",
+        "value": "linear-gradient(135deg, #c4a0e8, #e8a0c4)",
+        "purpose": "Primary actions, record and play. Night Ink text only."
+      },
+      {
+        "name": "recording",
+        "value": "linear-gradient(135deg, #f0a0a0, #e8b0c0)",
+        "purpose": "Live mic only, with pulse."
+      },
+      {
+        "name": "page-light",
+        "value": "linear-gradient(135deg, #faf0ff 0%, #eef0fb 50%, #f5f0ff 100%)",
+        "purpose": "Light page background."
+      },
+      {
+        "name": "page-dark",
+        "value": "linear-gradient(135deg, #1a1525 0%, #1e1a2e 50%, #1a1528 100%)",
+        "purpose": "Dark page background."
+      }
+    ],
+    "shadows": [
+      {
+        "name": "ambient-card",
+        "value": "0 4px 24px var(--card-shadow)",
+        "purpose": "Cards and panels. --card-shadow: rgba(180,142,224,0.08) light / rgba(0,0,0,0.2) dark."
+      },
+      {
+        "name": "ambient-small",
+        "value": "0 2px 8px var(--card-shadow)",
+        "purpose": "Waveform player, list items."
+      },
+      {
+        "name": "action-glow",
+        "value": "0 4px 18px rgba(180,142,224,0.35)",
+        "purpose": "Gradient primary buttons at rest."
+      },
+      {
+        "name": "hover-glow",
+        "value": "0 2px 12px rgba(180,142,224,0.25)",
+        "purpose": "Hovered game option."
+      },
+      {
+        "name": "selection-halo",
+        "value": "0 0 0 3px rgba(180,142,224,0.3)",
+        "purpose": "Chosen game option (0.2 alpha for input focus)."
+      },
+      {
+        "name": "recording-pulse",
+        "value": "0 0 0 12px rgba(240,160,160,0)",
+        "purpose": "Keyframed 1.5s infinite from 0 0 0 0 rgba(240,160,160,0.4); live mic only."
+      }
+    ],
+    "motion": [
+      {
+        "name": "theme-glide",
+        "value": "0.3s",
+        "purpose": "Background/border/color on theme change."
+      },
+      {
+        "name": "state",
+        "value": "0.2s",
+        "purpose": "Color, border and opacity state changes."
+      },
+      {
+        "name": "press",
+        "value": "0.15s",
+        "purpose": "Scale and glow on buttons and options (hover scale 1.02–1.05)."
+      },
+      {
+        "name": "progress",
+        "value": "0.1s linear",
+        "purpose": "Waveform/progress width."
+      }
+    ],
+    "focus": {
+      "light": "3px solid #70549a, offset 2px",
+      "dark": "3px solid #b48ee0, offset 2px"
+    },
+    "breakpoints": [
+      {
+        "name": "mobile",
+        "value": "768px",
+        "purpose": "max-width; padding tightens and layouts stack."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Hero action: record, play, enter a game. Gradient pill, Night Ink text, action glow.",
+      "html": "<button class=\"ds-btn-primary\">Grabá tu tarareo</button>",
+      "css": ".ds-btn-primary { background: linear-gradient(135deg, #c4a0e8, #e8a0c4); color: #2d2640; border: none; border-radius: 50px; padding: 1rem 2.5rem; font: 600 1.2rem/1.3 'Segoe UI', system-ui, sans-serif; box-shadow: 0 4px 18px rgba(180,142,224,0.35); cursor: pointer; transition: transform 0.15s, box-shadow 0.15s; } .ds-btn-primary:hover { transform: scale(1.05); } .ds-btn-primary:focus-visible { outline: 3px solid #70549a; outline-offset: 2px; } .ds-btn-primary:active { transform: scale(0.98); }"
+    },
+    {
+      "name": "Stop Button",
+      "kind": "button",
+      "refersTo": "button-stop",
+      "description": "Shown only while recording. Coral gradient with the recording pulse.",
+      "html": "<button class=\"ds-btn-stop\">Parar</button>",
+      "css": ".ds-btn-stop { background: linear-gradient(135deg, #f0a0a0, #e8b0c0); color: #2d2640; border: none; border-radius: 50px; padding: 1rem 2.5rem; font: 600 1.2rem/1.3 'Segoe UI', system-ui, sans-serif; cursor: pointer; animation: ds-pulse 1.5s infinite; } .ds-btn-stop:focus-visible { outline: 3px solid #70549a; outline-offset: 2px; } @keyframes ds-pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(240,160,160,0.4); } 50% { box-shadow: 0 0 0 12px rgba(240,160,160,0); } }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Low-priority and destructive-lite actions, e.g. clearing history.",
+      "html": "<button class=\"ds-btn-ghost\">Borrar historial</button>",
+      "css": ".ds-btn-ghost { background: transparent; border: 1px solid #d4c4e8; color: #6e5a8a; border-radius: 20px; padding: 0.4rem 1rem; font: 600 0.8rem 'Segoe UI', system-ui, sans-serif; cursor: pointer; transition: color 0.2s, border-color 0.2s, background 0.2s; } .ds-btn-ghost:hover { color: #b04a5e; border-color: #b04a5e; background: #fdf0f2; } .ds-btn-ghost:focus-visible { outline: 3px solid #70549a; outline-offset: 2px; }"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Solid destructive action in games: Me rindo, delete.",
+      "html": "<button class=\"ds-btn-danger\">Me rindo</button>",
+      "css": ".ds-btn-danger { background: #c53030; color: #fff; border: none; border-radius: 50px; padding: 0.65rem 1.5rem; font: 600 1rem 'Segoe UI', system-ui, sans-serif; cursor: pointer; transition: transform 0.15s; } .ds-btn-danger:hover { transform: scale(1.03); } .ds-btn-danger:focus-visible { outline: 3px solid #70549a; outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Filled lilac-wash field with an accent focus halo.",
+      "html": "<input class=\"ds-input\" placeholder=\"Buscá un usuario\" />",
+      "css": ".ds-input { width: 280px; padding: 0.75rem 1rem; border: 1px solid #e8ddf2; border-radius: 12px; background: #f5f0ff; color: #2d2640; font: 400 1rem 'Segoe UI', system-ui, sans-serif; outline: none; transition: border-color 0.2s, box-shadow 0.2s; } .ds-input::placeholder { color: #6e5a8a; } .ds-input:focus-visible { border-color: #70549a; box-shadow: 0 0 0 3px rgba(180,142,224,0.2); }"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "The single floating container each screen is built around.",
+      "html": "<div class=\"ds-card\"><h2 class=\"ds-card-title\">OidoMusical</h2><p class=\"ds-card-sub\">Tarareá una canción y descubrí su nombre</p></div>",
+      "css": ".ds-card { width: 320px; background: #fff; border: 1px solid #e8ddf2; border-radius: 20px; padding: 2rem; box-shadow: 0 4px 24px rgba(180,142,224,0.08); text-align: center; font-family: 'Segoe UI', system-ui, sans-serif; } .ds-card-title { margin: 0 0 0.5rem; font-size: 1.5rem; font-weight: 600; color: #5b4a72; } .ds-card-sub { margin: 0; font-size: 0.95rem; color: #6e5a8a; }"
+    },
+    {
+      "name": "Navigation Bar",
+      "kind": "nav",
+      "refersTo": "navbar",
+      "description": "Sticky frosted bar: avatar + username, icon buttons, theme switch.",
+      "html": "<nav class=\"ds-nav\"><span class=\"ds-nav-user\"><span>🎧</span> sol</span><button class=\"ds-nav-icon\" title=\"Inicio\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"currentColor\"><path d=\"M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z\"/></svg></button><span class=\"ds-nav-switch\"></span></nav>",
+      "css": ".ds-nav { display: flex; align-items: center; gap: 0.5rem; width: 360px; padding: 0.75rem 2rem; background: rgba(255,255,255,0.75); backdrop-filter: blur(12px); border-bottom: 1px solid #e8ddf2; font: 600 0.95rem 'Segoe UI', system-ui, sans-serif; color: #5b4a72; } .ds-nav-user { display: flex; gap: 0.4rem; align-items: center; } .ds-nav-icon { display: flex; padding: 0.45rem; border-radius: 50%; border: 1px solid transparent; background: #f5f0ff; color: #5b4a72; cursor: pointer; } .ds-nav-icon:hover { border-color: #70549a; } .ds-nav-icon:focus-visible { outline: 3px solid #70549a; outline-offset: 2px; } .ds-nav-switch { margin-left: auto; width: 52px; height: 28px; border-radius: 14px; background: #e8ddf2; }"
+    },
+    {
+      "name": "Game Option",
+      "kind": "custom",
+      "refersTo": "game-option",
+      "description": "One of four answer choices; shows chosen, correct and wrong states.",
+      "html": "<div class=\"ds-opts\"><button class=\"ds-opt\">Soda Stereo — De música ligera</button><button class=\"ds-opt ds-opt-correct\">Charly García — Demoliendo hoteles</button><button class=\"ds-opt ds-opt-wrong\">Fito Páez — Mariposa Tecknicolor</button></div>",
+      "css": ".ds-opts { display: flex; flex-direction: column; gap: 0.5rem; width: 340px; } .ds-opt { width: 100%; text-align: left; padding: 0.65rem 1rem; border-radius: 12px; border: 1px solid #e8ddf2; background: #f5f0ff; color: #2d2640; font: 600 0.9rem 'Segoe UI', system-ui, sans-serif; cursor: pointer; transition: transform 0.15s, border-color 0.2s, box-shadow 0.2s; } .ds-opt:hover { transform: scale(1.02); border-color: #70549a; box-shadow: 0 2px 12px rgba(180,142,224,0.25); } .ds-opt:focus-visible { outline: 3px solid #70549a; outline-offset: 2px; } .ds-opt-correct { border-color: #48bb78; background: rgba(72,187,120,0.15); color: #237a48; } .ds-opt-wrong { border-color: #e53e3e; background: rgba(229,62,62,0.12); color: #c53030; }"
+    },
+    {
+      "name": "Waveform Player",
+      "kind": "custom",
+      "refersTo": "waveform-player",
+      "description": "Playback pill: gradient play circle plus waveform bars.",
+      "html": "<div class=\"ds-wf\"><button class=\"ds-wf-play\" aria-label=\"Reproducir\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"currentColor\"><path d=\"M8 5v14l11-7z\"/></svg></button><div class=\"ds-wf-bars\"><i style=\"height:40%\"></i><i style=\"height:70%\"></i><i style=\"height:55%\"></i><i style=\"height:90%\"></i><i style=\"height:60%\"></i><i style=\"height:35%\"></i><i style=\"height:75%\"></i><i style=\"height:50%\"></i></div></div>",
+      "css": ".ds-wf { display: flex; align-items: center; gap: 0.75rem; width: 320px; padding: 0.5rem 1rem 0.5rem 0.5rem; background: #fff; border: 1px solid #e8ddf2; border-radius: 24px; box-shadow: 0 2px 8px rgba(180,142,224,0.08); } .ds-wf-play { flex-shrink: 0; width: 40px; height: 40px; border-radius: 50%; border: none; background: linear-gradient(135deg, #c4a0e8, #e8a0c4); color: #2d2640; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: opacity 0.2s; } .ds-wf-play:hover { opacity: 0.85; } .ds-wf-play:focus-visible { outline: 3px solid #70549a; outline-offset: 2px; } .ds-wf-bars { flex: 1; display: flex; align-items: flex-end; gap: 2px; height: 32px; } .ds-wf-bars i { flex: 1; background: #e0d4ee; border-radius: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Lavender Night Session",
+    "overview": "**Creative North Star: \"Lavender Night Session\"**\n\nOidoMusical feels like a late-night listening session with friends: soft lilac light, rounded edges, nothing sharp, nothing corporate. The same world exists twice. By day it is a pale dawn of lilac and pink mist. By night the room dims to deep violet-black, and the lavender becomes the only light source. Neither theme is secondary; every surface, state and color has to work in both.\n\nThe mood is **soft and playful**. Primary actions are fat pastel pills that swell a little when you reach for them (scale 1.02–1.05). Cards float on a faint lavender haze, and the record button pulses while it listens. Density is low and centered. Each screen is basically one card in a calm field, sized for a thumb on a phone held in one hand.\n\nThe signature is the lilac-to-rose gradient (#c4a0e8 → #e8a0c4). It marks the moments that matter, such as recording, playing a preview or entering a game, and it always carries dark Night Ink text so it stays legible.",
+    "keyCharacteristics": [
+      "Pastel lilac-to-rose gradient reserved for primary actions and playback",
+      "Two equal themes, dawn mist and midnight violet, both meeting WCAG AA",
+      "Pill buttons, 20px cards and a minimum 8px radius; no sharp corners",
+      "Soft ambient lift on cards, colored glow only on actions",
+      "Bouncy micro-scale on hover; theme changes glide over 0.3s",
+      "System sans in semibold for voice; no custom web fonts"
+    ],
+    "rules": [
+      {
+        "name": "The Night Ink on Pastel Rule",
+        "body": "Text on the lilac-rose or coral-blush gradient is always Night Ink, never white. White on the gradient measures 2.1:1; Night Ink measures 6.5:1.",
+        "section": "colors"
+      },
+      {
+        "name": "The Lilac Is Not Ink Rule",
+        "body": "On light surfaces, Lavender never carries text or a focus ring. Use Plum Ink instead. In dark mode, Lavender is legible (5.9:1 on Night Card) and serves as the accent.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Moons Rule",
+        "body": "Every color decision ships with a light and a dark value. A token without a dark counterpart is not done.",
+        "section": "colors"
+      },
+      {
+        "name": "The Fill Is Not the Ink Rule",
+        "body": "When a surface is filled with the accent behind white text, use `--accent-solid`, never `--accent`. In dark mode, `--accent` is a light lavender that white text can't sit on.",
+        "section": "colors"
+      },
+      {
+        "name": "The Semibold Voice Rule",
+        "body": "600 is the default emphasis weight, used across the UI. Reserve 700 for the wordmark, titles and display numbers.",
+        "section": "typography"
+      },
+      {
+        "name": "The Glow Means Go Rule",
+        "body": "A colored glow says \"press me\". Only primary actions and the current selection glow; cards never do.",
+        "section": "elevation"
+      },
+      {
+        "name": "The No Sharp Corners Rule",
+        "body": "The minimum radius is 8px; the 2–3px radii on waveform bars and progress tracks are the only exception. Nothing in the UI is square.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "**Do** put Night Ink (`#2d2640`) text on every pastel gradient surface.",
+      "**Do** use Plum Ink (`#70549a`) for links, focus rings and accent text on light surfaces, and Lavender (`#b48ee0`) for them in dark mode.",
+      "**Do** define a light and a dark value for every new color, and check both against 4.5:1 for text and 3:1 for UI boundaries.",
+      "**Do** keep primary actions as gradient pills with the action glow, and keep hover motion to a small scale-up (1.02–1.05).",
+      "**Do** give recording and game states a visible, non-audio cue: the pulse, a timer, or color plus a text label.",
+      "**Do** reference tokens or CSS custom properties instead of hard-coding hex values."
+    ],
+    "donts": [
+      "**Don't** put white text on the lilac-rose or coral-blush gradients.",
+      "**Don't** use Lavender `#b48ee0` as a text, link or focus color on white or Dawn Mist.",
+      "**Don't** use corners sharper than 8px on any interactive or container element.",
+      "**Don't** add colored glows to cards or static containers; glow is for actions and selection only.",
+      "**Don't** introduce pure grays. Every neutral in the system is violet-tinted.",
+      "**Don't** ship a component in only one theme."
+    ]
+  }
+}
