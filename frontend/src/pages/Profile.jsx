@@ -264,7 +264,7 @@ export default function Profile() {
 
   return (
     <div className="profile-page">
-      {saving && <MusicLoadingOverlay detail="Guardando tu perfil" />}
+      {saving && <MusicLoadingOverlay message="Guardando perfil..." />}
       <div className="profile-card">
         <Link to="/" className="user-detail-back">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">

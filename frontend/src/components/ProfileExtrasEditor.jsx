@@ -31,6 +31,10 @@ function SearchPicker({ label, placeholder, selected, onChange, search, renderIt
   const add = (item) => {
     if (full || selected.some((s) => s.id === item.id)) return;
     onChange([...selected, item]);
+    // Close the results so the list below doesn't shift under the next click.
+    setResults([]);
+    setQuery("");
+    setError(null);
   };
 
   const remove = (id) => onChange(selected.filter((s) => s.id !== id));
