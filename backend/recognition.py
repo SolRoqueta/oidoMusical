@@ -24,13 +24,18 @@ ACR_HOST = os.getenv("ACR_HOST", "identify-us-west-2.acrcloud.com")
 ACR_MIN_MUSIC_SCORE = float(os.getenv("ACR_MIN_MUSIC_SCORE", "70"))
 ACR_MIN_HUMMING_SCORE = float(os.getenv("ACR_MIN_HUMMING_SCORE", "0.5"))
 
+# ACRCloud status codes that mean "nothing recognizable in this recording":
+# 1001 no result, 2004 can't generate a fingerprint (silence / too short audio).
+# Any other non-zero code is an account or service error.
+NO_MATCH_CODES = {1001, 2004}
+
 
 class RecognitionNotConfigured(Exception):
     """ACRCloud credentials are missing."""
 
 
 class RecognitionError(Exception):
-    """ACRCloud could not be reached or returned an unreadable response."""
+    """ACRCloud could not be reached, returned an unreadable response or an error status."""
 
 
 def is_configured() -> bool:
@@ -127,9 +132,15 @@ async def identify(content: bytes, filename: str, content_type: str) -> list[dic
         raise RecognitionError(str(e)) from e
 
     status = result.get("status", {})
-    if status.get("code") != 0:
-        logger.info("ACRCloud returned no match: code=%s msg=%s", status.get("code"), status.get("msg"))
+    code = status.get("code")
+    if code in NO_MATCH_CODES:
+        logger.info("ACRCloud returned no match: code=%s msg=%s", code, status.get("msg"))
         return []
+    if code != 0:
+        # Account/service problems (invalid key, quota, signature...) are not a
+        # "no match": surface them so callers don't treat a real song as wrong.
+        logger.error("ACRCloud error: code=%s msg=%s", code, status.get("msg"))
+        raise RecognitionError(status.get("msg") or f"respuesta inesperada (code={code})")
 
     metadata = result.get("metadata", {})
     music_list = metadata.get("music", [])
