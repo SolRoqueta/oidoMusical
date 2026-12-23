@@ -34,7 +34,7 @@ TERMS = {
             "hijodeputa", "hdp", "lpm", "lpqtp", "ctm",
             "fuck", "fucks", "fucked", "fucker", "fuckers", "fucking", "motherfucker", "fck",
             "cunt", "cunts", "dick", "dicks", "cock", "cocks", "pussy", "whore", "whores",
-            "slut", "sluts", "blowjob", "dildo", "boobs", "tits",
+            "slut", "sluts", "blowjob", "dildo", "boobs", "tits", "orgasms",
         ],
         "stems": ["put", "masturb", "orgasm", "prostitut", "pornograf"],
         "phrases": [
@@ -47,13 +47,13 @@ TERMS = {
         "words": [
             "matate", "matense", "matenlo", "matenla", "suicidate", "degollar", "degollado",
             "descuartizar", "descuartizado", "decapitar", "decapitado", "apunalar", "acuchillar",
-            "balear", "masacrar", "violar", "violador", "violadores", "violacion", "asesinar",
+            "balear", "masacrar", "violador", "violadores", "violacion", "asesinar",
             "asesinato", "gore", "kys",
             "murder", "murderer", "behead", "beheading", "rape", "raped", "rapist", "massacre",
         ],
         "stems": [],
         "phrases": [
-            "te voy a matar", "los voy a matar", "las voy a matar", "te mato", "ojala te mueras",
+            "te voy a matar", "los voy a matar", "las voy a matar", "ojala te mueras",
             "ojala se mueran", "te voy a cagar a trompadas", "pegarte un tiro", "pegate un tiro",
             "kill yourself", "kill you", "i will kill", "go die", "shoot you",
         ],
@@ -73,18 +73,19 @@ TERMS = {
             "bolita de mierda", "bolitas de mierda", "paragua de mierda", "villero de mierda",
             "white power", "heil hitler", "sieg heil", "white pride",
         ],
-        "substrings": ["hitler", "nigger", "nigga", "faggot", "heilhitler", "siegheil"],
+        "substrings": ["hitler", "nigga", "faggot", "heilhitler", "siegheil"],
     },
     "drugs": {
         "words": [
             "cocaina", "merca", "falopa", "falopero", "faloperos", "faso", "fasos", "porro",
             "porros", "marihuana", "ketamina", "fentanilo", "drogarse", "drogarme", "drogado",
-            "drogados", "drogadicto", "mdma", "lsd", "pepas",
+            "drogados", "drogadicto", "mdma", "lsd",
             "cocaine", "heroin", "meth", "marijuana", "ketamine", "fentanyl",
         ],
         "stems": [],
         "phrases": [
-            "fumar un porro", "tomar merca", "tomar falopa", "get high", "smoke weed",
+            "fumar un porro", "tomar merca", "tomar falopa", "tomar pepas", "tomarse unas pepas",
+            "get high", "smoke weed",
         ],
         "substrings": ["cocaina", "cocaine", "marihuana", "marijuana", "fentanyl", "fentanilo"],
     },
@@ -103,7 +104,7 @@ TERMS = {
             "cristina kirchner", "alberto fernandez", "sergio massa", "make america great again",
             "republican party", "democratic party",
         ],
-        "substrings": ["vivaperon", "kirchner", "milei"],
+        "substrings": ["vivaperon", "kirchner"],
     },
 }
 
