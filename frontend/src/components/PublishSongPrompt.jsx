@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { publishSong, POST_COMMENT_MAX_LENGTH } from "../utils/posts";
 
 // Shown under a recognized song once the user picks it: offers to post it to the
@@ -8,6 +8,7 @@ export default function PublishSongPrompt({ song, onDone }) {
   const [comment, setComment] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState(null);
+  const commentId = useId();
 
   const handlePublish = async () => {
     setPublishing(true);
@@ -36,9 +37,9 @@ export default function PublishSongPrompt({ song, onDone }) {
 
   return (
     <div className="publish-prompt">
-      <label className="publish-question" htmlFor="publish-comment">Comentario (opcional)</label>
+      <label className="publish-question" htmlFor={commentId}>Comentario (opcional)</label>
       <textarea
-        id="publish-comment"
+        id={commentId}
         className="publish-comment"
         value={comment}
         onChange={(e) => setComment(e.target.value)}
