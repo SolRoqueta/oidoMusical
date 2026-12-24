@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId } from "react";
 import { getGenres, searchTracks, searchArtists } from "../utils/profile";
 
 // Keep in sync with backend/profile_extras.py
@@ -6,6 +6,9 @@ const BIO_MAX_LENGTH = 160;
 const MAX_FAVORITES = 5;
 
 function SearchPicker({ label, placeholder, selected, onChange, search, renderItem }) {
+  const inputId = useId();
+  const countId = useId();
+  const errorId = useId();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -40,17 +43,25 @@ function SearchPicker({ label, placeholder, selected, onChange, search, renderIt
   const remove = (id) => onChange(selected.filter((s) => s.id !== id));
 
   return (
-    <div className="profile-field">
-      <label className="profile-label">
-        {label} ({selected.length}/{MAX_FAVORITES})
+    <div className="profile-field" aria-busy={searching}>
+      <label className="profile-label" htmlFor={full ? undefined : inputId}>
+        {label} <span aria-hidden="true">({selected.length}/{MAX_FAVORITES})</span>
       </label>
+      <span id={countId} className="sr-only">
+        {selected.length} de {MAX_FAVORITES} elegidos
+      </span>
       {selected.length > 0 && (
         <ul className="profile-extras-list">
           {selected.map((item) => (
             <li key={item.id} className="profile-extras-item">
               {renderItem(item)}
-              <button type="button" className="profile-extras-remove" onClick={() => remove(item.id)} aria-label="Quitar">
-                ✕
+              <button
+                type="button"
+                className="profile-extras-remove"
+                onClick={() => remove(item.id)}
+                aria-label={`Quitar ${item.title || item.name || ""}`.trim()}
+              >
+                <span aria-hidden="true">✕</span>
               </button>
             </li>
           ))}
@@ -59,8 +70,10 @@ function SearchPicker({ label, placeholder, selected, onChange, search, renderIt
       {!full && (
         <div className="profile-extras-search">
           <input
+            id={inputId}
             type="text"
             className="auth-input"
+            aria-describedby={`${countId} ${errorId}`}
             placeholder={placeholder}
             value={query}
             maxLength={100}
@@ -74,11 +87,11 @@ function SearchPicker({ label, placeholder, selected, onChange, search, renderIt
             }}
           />
           <button type="button" className="profile-extras-search-btn" onClick={runSearch} disabled={searching || !query.trim()}>
-            {searching ? "..." : "Buscar"}
+            {searching ? "Buscando…" : "Buscar"}
           </button>
         </div>
       )}
-      {error && <p className="auth-error">{error}</p>}
+      <p id={errorId} className="auth-error" role="alert">{error}</p>
       {!full && results.length > 0 && (
         <ul className="profile-extras-list results">
           {results.map((item) => {
@@ -118,7 +131,15 @@ const renderArtist = (a) => (
 );
 
 // Form fields for the profile extras. `value` has the same shape as GET /profile/extras.
-export default function ProfileExtrasEditor({ value, onChange }) {
+// `invalidField` ("bio" | "spotifyUrl" | "youtubeMusicUrl") marks the field a save
+// error points to; `errorId` is the id of that error message.
+export default function ProfileExtrasEditor({ value, onChange, invalidField = null, errorId }) {
+  const bioId = useId();
+  const bioCountId = useId();
+  const genresLabelId = useId();
+  const genresCountId = useId();
+  const spotifyId = useId();
+  const youtubeId = useId();
   const [genres, setGenres] = useState([]);
   const [genresError, setGenresError] = useState(null);
 
@@ -129,6 +150,14 @@ export default function ProfileExtrasEditor({ value, onChange }) {
   }, []);
 
   const set = (field) => (v) => onChange({ ...value, [field]: v });
+
+  const invalidProps = (field, describedBy) => {
+    const ids = [describedBy, invalidField === field && errorId].filter(Boolean).join(" ");
+    return {
+      "aria-invalid": invalidField === field || undefined,
+      "aria-describedby": ids || undefined,
+    };
+  };
 
   const toggleGenre = (genre) => {
     const selected = value.favoriteGenres;
@@ -142,10 +171,15 @@ export default function ProfileExtrasEditor({ value, onChange }) {
   return (
     <>
       <div className="profile-field">
-        <label className="profile-label">
-          Bio ({value.bio.length}/{BIO_MAX_LENGTH})
+        <label className="profile-label" htmlFor={bioId}>
+          Bio <span aria-hidden="true">({value.bio.length}/{BIO_MAX_LENGTH})</span>
         </label>
+        <span id={bioCountId} className="sr-only">
+          {value.bio.length} de {BIO_MAX_LENGTH} caracteres
+        </span>
         <textarea
+          id={bioId}
+          {...invalidProps("bio", bioCountId)}
           className="auth-input profile-extras-textarea"
           value={value.bio}
           maxLength={BIO_MAX_LENGTH}
@@ -155,11 +189,14 @@ export default function ProfileExtrasEditor({ value, onChange }) {
         />
       </div>
 
-      <div className="profile-field">
-        <label className="profile-label">
-          Géneros favoritos ({value.favoriteGenres.length}/{MAX_FAVORITES})
-        </label>
-        {genresError && <p className="auth-error">{genresError}</p>}
+      <div className="profile-field" role="group" aria-labelledby={genresLabelId} aria-describedby={genresCountId}>
+        <span id={genresLabelId} className="profile-label">
+          Géneros favoritos <span aria-hidden="true">({value.favoriteGenres.length}/{MAX_FAVORITES})</span>
+        </span>
+        <span id={genresCountId} className="sr-only">
+          {value.favoriteGenres.length} de {MAX_FAVORITES} elegidos
+        </span>
+        <p className="auth-error" role="alert">{genresError}</p>
         <div className="profile-extras-chips">
           {genres.map((g) => {
             const selected = value.favoriteGenres.some((s) => s.id === g.id);
@@ -168,6 +205,7 @@ export default function ProfileExtrasEditor({ value, onChange }) {
                 key={g.id}
                 type="button"
                 className={`profile-extras-chip selectable ${selected ? "selected" : ""}`}
+                aria-pressed={selected}
                 onClick={() => toggleGenre(g)}
                 disabled={!selected && value.favoriteGenres.length >= MAX_FAVORITES}
               >
@@ -197,8 +235,10 @@ export default function ProfileExtrasEditor({ value, onChange }) {
       />
 
       <div className="profile-field">
-        <label className="profile-label">Perfil de Spotify</label>
+        <label className="profile-label" htmlFor={spotifyId}>Perfil de Spotify</label>
         <input
+          id={spotifyId}
+          {...invalidProps("spotifyUrl")}
           type="text"
           inputMode="url"
           className="auth-input"
@@ -210,8 +250,10 @@ export default function ProfileExtrasEditor({ value, onChange }) {
       </div>
 
       <div className="profile-field">
-        <label className="profile-label">Perfil de YouTube Music</label>
+        <label className="profile-label" htmlFor={youtubeId}>Perfil de YouTube Music</label>
         <input
+          id={youtubeId}
+          {...invalidProps("youtubeMusicUrl")}
           type="text"
           inputMode="url"
           className="auth-input"

@@ -1,8 +1,9 @@
-import { useState, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useCallback, useEffect, useId } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { stopGameAudio } from "./Game";
 import VariantAnswer from "../components/VariantAnswer";
 import GameResultPrompt from "../components/GameResultPrompt";
+import TimerBar from "../components/TimerBar";
 import { announceAchievements } from "../utils/achievements";
 import { SOLO_VARIANTS, variantById, answerPrompt, answerPayload, decadeLabel, guessText } from "../utils/gameVariants";
 
@@ -56,6 +57,14 @@ export default function SoloGame() {
   const [finishedResult, setFinishedResult] = useState(null);
   const [variant, setVariant] = useState("normal");          // picked before playing (#80)
   const [roundVariant, setRoundVariant] = useState("normal"); // the current song's, as the server sent it
+  const [roundSeconds, setRoundSeconds] = useState(PREVIEW_MS / 1000); // the listening bar's length
+  // The listening audio couldn't play: "error" (play() rejected / load failed)
+  // or "paused" (paused from outside, e.g. OS media controls). The bar stops
+  // meanwhile and a "Reproducir" button retries from the user's gesture.
+  const [audioIssue, setAudioIssue] = useState(null);
+  const [statusMsg, setStatusMsg] = useState(""); // polite live region (phase changes)
+  const genresLabelId = useId();
+  const variantsLabelId = useId();
 
   const audioRef = useRef(null);
   const progressIntervalRef = useRef(null);
@@ -74,6 +83,12 @@ export default function SoloGame() {
   // Round length and audible part of it, from the server ("Solo la intro" plays only the start)
   const roundMsRef = useRef(PREVIEW_MS);
   const listenMsRef = useRef(PREVIEW_MS);
+  // The audible part is over and we paused the audio on purpose: from here on
+  // the round clock runs in silence until roundMs (not an audio issue)
+  const introOverRef = useRef(false);
+  const mountedRef = useRef(false);     // false once the page unmounted: async work must bail out
+  const headingRef = useRef(null);      // the current phase's heading, focused on phase change
+  const prevPhaseRef = useRef(PHASES.GENRE_SELECT); // the first render doesn't move the focus
 
   // ── Helpers ──
 
@@ -109,23 +124,40 @@ export default function SoloGame() {
   // Plays the whole preview in a loop on the reveal screen, so the player
   // hears the song they were guessing. It can be paused with toggleReveal.
   const playReveal = useCallback(() => {
+    if (!mountedRef.current) return;
     stopAudio();
     const url = previewUrlRef.current;
     if (!url) return;
     const audio = new Audio(url);
     audio.loop = true;
     audio.addEventListener("play", () => setRevealPlaying(true));
+    audio.addEventListener("playing", () => {
+      if (audioRef.current === audio) setAudioIssue(null);
+    });
     audio.addEventListener("pause", () => setRevealPlaying(false));
+    audio.addEventListener("error", () => {
+      if (audioRef.current !== audio || !mountedRef.current) return;
+      // Drop it so "Escuchar canción" loads it again
+      audioRef.current = null;
+      if (_activeAudio === audio) _activeAudio = null;
+      setRevealPlaying(false);
+      setAudioIssue("error");
+    }, { once: true });
     audioRef.current = audio;
     _activeAudio = audio;
-    audio.play().catch(() => setRevealPlaying(false));
+    audio.play().catch(() => {
+      if (audioRef.current !== audio || !mountedRef.current) return;
+      setRevealPlaying(false);
+      setAudioIssue("error");
+    });
   }, [stopAudio]);
 
   // Reveals the song without an answer. `result` says why (see answerResult).
   const autoReveal = useCallback(async (result = null) => {
-    if (resolvedRef.current) return;
+    if (resolvedRef.current || !mountedRef.current) return;
     resolvedRef.current = true;
     clearAllTimers();
+    setAudioIssue(null);
     playReveal();
     setAnswerResult(result);
     setPhase(PHASES.REVEAL);
@@ -139,8 +171,10 @@ export default function SoloGame() {
       });
       if (!res.ok) throw new Error("Error al revelar la cancion");
       const data = await res.json();
+      if (!mountedRef.current) return;
       setSongInfo(data.song);
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err.message);
     }
   }, [clearAllTimers, playReveal]);
@@ -161,20 +195,41 @@ export default function SoloGame() {
     }, 100);
   }, [autoReveal]);
 
-  // Starts (or resumes) a listening segment on the given audio. The song is
-  // revealed automatically once the accumulated time reaches the round length
-  // (30s); the audio stops after the audible part ("Solo la intro": 3s).
-  const startListening = useCallback((audio) => {
+  // Closes the current listening segment (the audio stopped sounding): its
+  // time is added to the total and the bar stops.
+  const endSegment = useCallback(() => {
+    if (progressIntervalRef.current) {
+      clearInterval(progressIntervalRef.current);
+      progressIntervalRef.current = null;
+    }
+    if (segmentStartRef.current !== null) {
+      listenedMsRef.current += Date.now() - segmentStartRef.current;
+      segmentStartRef.current = null;
+    }
+  }, []);
+
+  // Pauses the audio because the audible part ("Solo la intro": 3s) is over.
+  // The round clock keeps running: the pause handler ignores this one.
+  const endIntro = useCallback((audio) => {
+    introOverRef.current = true;
+    if (!audio.paused) audio.pause();
+  }, []);
+
+  // Opens a listening segment once the audio is actually sounding ("playing"),
+  // so the bar never advances without sound (once the audible part is over it
+  // runs in silence, see startListening). The song is revealed automatically
+  // once the accumulated time reaches the round length (30s); the audio stops
+  // after the audible part.
+  const beginSegment = useCallback((audio) => {
+    if (segmentStartRef.current !== null) return; // already counting
     if (progressIntervalRef.current) clearInterval(progressIntervalRef.current);
-    const roundMs = roundMsRef.current;
-    const listenMs = listenMsRef.current;
-    if (listenedMsRef.current < listenMs) audio.play().catch(() => {});
     segmentStartRef.current = Date.now();
 
     progressIntervalRef.current = setInterval(() => {
+      const roundMs = roundMsRef.current;
       const listened = listenedMsRef.current + (Date.now() - segmentStartRef.current);
       setProgress(Math.min((listened / roundMs) * 100, 100));
-      if (listened >= listenMs) audio.pause();
+      if (listened >= listenMsRef.current && !introOverRef.current) endIntro(audio);
 
       if (listened >= roundMs) {
         clearInterval(progressIntervalRef.current);
@@ -185,43 +240,106 @@ export default function SoloGame() {
         autoReveal(null);
       }
     }, 100);
-  }, [autoReveal]);
+  }, [autoReveal, endIntro]);
 
-  const playPreview = useCallback((url) => {
+  // Starts (or resumes) playing the listening audio. The bar starts on the
+  // "playing" event; if play() is rejected (autoplay blocked, Safari) the
+  // player gets a "Reproducir" button. Past the audible part there is nothing
+  // to play: the round clock resumes in silence right away.
+  const startListening = useCallback((audio) => {
+    if (!mountedRef.current) return;
+    setAudioIssue(null);
+    if (introOverRef.current || listenedMsRef.current >= listenMsRef.current) {
+      introOverRef.current = true;
+      beginSegment(audio);
+      return;
+    }
+    audio.play().catch(() => {
+      // PARAR / revealed / replaced in the meantime: the rejection is ours
+      // (also the end of the intro pausing it before it started)
+      if (!mountedRef.current || audioRef.current !== audio || pausedRef.current || resolvedRef.current || introOverRef.current) return;
+      endSegment();
+      setAudioIssue("error");
+    });
+  }, [beginSegment, endSegment]);
+
+  // `fromGesture`: called from a click (the "Reproducir" retry), so play()
+  // is called right away, inside the gesture, instead of on canplaythrough.
+  const playPreview = useCallback((url, fromGesture = false) => {
+    if (!mountedRef.current) return;
     stopAudio();
     listenedMsRef.current = 0;
     segmentStartRef.current = null;
     audioReadyRef.current = false;
     pausedRef.current = false;
+    introOverRef.current = false;
 
     const audio = new Audio(url);
     audioRef.current = audio;
     _activeAudio = audio;
+
+    const isCurrent = () => mountedRef.current && audioRef.current === audio;
+
+    // "Solo la intro": the audio stops once it played the audible part
     audio.addEventListener("timeupdate", () => {
-      if (audio.currentTime * 1000 >= listenMsRef.current) audio.pause();
+      if (isCurrent() && audio.currentTime * 1000 >= listenMsRef.current) endIntro(audio);
     });
 
     audio.addEventListener("canplaythrough", () => {
-      if (audioRef.current !== audio) return;
+      if (!isCurrent()) return;
       audioReadyRef.current = true;
       // If the player already pressed PARAR, wait for "Seguir escuchando"
-      if (!pausedRef.current) startListening(audio);
+      if (!pausedRef.current && !fromGesture) startListening(audio);
     }, { once: true });
 
+    // The bar only advances while the audio is really sounding
+    audio.addEventListener("playing", () => {
+      if (!isCurrent() || pausedRef.current || resolvedRef.current) return;
+      setAudioIssue(null);
+      beginSegment(audio);
+    });
+    audio.addEventListener("waiting", () => {
+      if (isCurrent() && !introOverRef.current) endSegment();
+    });
+    audio.addEventListener("pause", () => {
+      // Our own pauses (PARAR, reveal, stopAudio, end of the intro) and the
+      // natural end are not issues; past the intro the round clock keeps going
+      if (!isCurrent() || pausedRef.current || resolvedRef.current || audio.ended || introOverRef.current) return;
+      endSegment();
+      setAudioIssue("paused");
+    });
+    // The preview ran out before the round length was counted: reveal it as before
+    audio.addEventListener("ended", () => {
+      if (!isCurrent() || pausedRef.current || resolvedRef.current) return;
+      endSegment();
+      listenedMsRef.current = roundMsRef.current;
+      setProgress(100);
+      autoReveal(null);
+    });
+
     audio.addEventListener("error", () => {
-      clearAllTimers();
-      // Drop the failed audio so "Seguir escuchando" loads the preview again
-      if (audioRef.current === audio) audioRef.current = null;
+      // Past the intro the audio has nothing left to play: the round clock goes on
+      if (!isCurrent() || introOverRef.current) return;
+      endSegment();
+      // Drop the failed audio so "Seguir escuchando" / "Reproducir" load the preview again
+      audioRef.current = null;
       if (_activeAudio === audio) _activeAudio = null;
+      audioReadyRef.current = false;
+      if (!pausedRef.current && !resolvedRef.current) setAudioIssue("error");
     }, { once: true });
 
     audio.load();
-  }, [stopAudio, clearAllTimers, startListening]);
+    if (fromGesture) startListening(audio);
+  }, [stopAudio, startListening, beginSegment, endSegment, endIntro, autoReveal]);
 
   // ── Cleanup on unmount ──
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      // Nothing async may start audio or touch state after this
+      mountedRef.current = false;
+      resolvedRef.current = true;
       clearAllTimers();
       stopAudio();
       // Leaving the page mid-run: the server still saves it (no prompt, the page is gone)
@@ -236,6 +354,34 @@ export default function SoloGame() {
     };
   }, [clearAllTimers, stopAudio]);
 
+  // ── Phase announcements and focus ──
+
+  // The polite live region says what changed; on the reveal it waits for the song
+  useEffect(() => {
+    if (phase === PHASES.PLAYING) {
+      setStatusMsg(roundVariant === "normal"
+        ? "Escuchando la canción"
+        : `Escuchando la canción. ${variantById(roundVariant).label}: ${variantById(roundVariant).description}`);
+    } else if (phase === PHASES.THINKING) setStatusMsg(`${answerPrompt(roundVariant)} Tenés 30 segundos`);
+    else if (phase === PHASES.REVEAL) {
+      if (!songInfo) return;
+      const song = `${songInfo.title} de ${songInfo.artist}`;
+      if (answerResult === "correct") setStatusMsg(`¡Correcto! Era ${song}`);
+      else if (answerResult === "wrong") setStatusMsg(`Incorrecto: era ${song}`);
+      else if (answerResult === "timeout") setStatusMsg(`Se acabó el tiempo: era ${song}`);
+      else setStatusMsg(`La canción era ${song}`);
+    } else setStatusMsg("");
+  }, [phase, answerResult, songInfo, roundVariant]);
+
+  // Each phase's heading takes the focus (the button that was pressed is
+  // gone). Not on THINKING: AnswerInput focuses its own input there (the
+  // decade buttons have no input, so the heading takes it then too).
+  useEffect(() => {
+    if (prevPhaseRef.current === phase) return;
+    prevPhaseRef.current = phase;
+    if (phase !== PHASES.THINKING || roundVariant === "decade") headingRef.current?.focus();
+  }, [phase, roundVariant]);
+
   // ── Fetch genres on mount ──
 
   useEffect(() => {
@@ -247,11 +393,12 @@ export default function SoloGame() {
         });
         if (!res.ok) throw new Error();
         const data = await res.json();
+        if (!mountedRef.current) return;
         setGenres(data.genres);
       } catch {
-        setError("No se pudieron cargar los generos");
+        if (mountedRef.current) setError("No se pudieron cargar los generos");
       } finally {
-        setLoadingGenres(false);
+        if (mountedRef.current) setLoadingGenres(false);
       }
     }
     load();
@@ -287,6 +434,7 @@ export default function SoloGame() {
     setRoundVariant(data.variant || "normal");
     roundMsRef.current = (data.roundSeconds || PREVIEW_MS / 1000) * 1000;
     listenMsRef.current = (data.listenSeconds || PREVIEW_MS / 1000) * 1000;
+    setRoundSeconds(roundMsRef.current / 1000);
   };
 
   const handlePlay = async () => {
@@ -298,6 +446,7 @@ export default function SoloGame() {
       const res = await fetch(url, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
+      if (!mountedRef.current) return;
       // The post's song is only for the first round (and isn't retried if it failed)
       if (challengePostId) setSearchParams({}, { replace: true });
       if (!res.ok) {
@@ -305,6 +454,7 @@ export default function SoloGame() {
         throw new Error(challengePostId && typeof errData.detail === "string" ? errData.detail : "No hay canciones disponibles");
       }
       const data = await res.json();
+      if (!mountedRef.current) return;
       runActiveRef.current = true;
       setRunActive(true);
       startRound(data);
@@ -320,14 +470,15 @@ export default function SoloGame() {
       setPhase(PHASES.PLAYING);
       playPreview(data.previewUrl);
     } catch (err) {
-      setError(err.message);
+      if (mountedRef.current) setError(err.message);
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   };
 
   const handleStop = () => {
     clearAllTimers();
+    setAudioIssue(null);
     // Pause (don't destroy) the audio so "Seguir escuchando" can resume it
     pausedRef.current = true;
     if (segmentStartRef.current !== null) {
@@ -346,11 +497,21 @@ export default function SoloGame() {
     pausedRef.current = false;
     const audio = audioRef.current;
     if (audio) {
-      // If the audio hasn't loaded yet, canplaythrough will start it
-      if (audioReadyRef.current) startListening(audio);
+      // play() right here, inside the click (Safari); if it hasn't loaded
+      // yet it starts once it can, and the bar waits for "playing"
+      startListening(audio);
     } else if (previewUrl) {
-      playPreview(previewUrl);
+      playPreview(previewUrl, true);
     }
+  };
+
+  // "Reproducir" after the listening audio failed or was paused from outside:
+  // retried from the click so the browser lets it play
+  const handleRetryAudio = () => {
+    setAudioIssue(null);
+    const audio = audioRef.current;
+    if (audio) startListening(audio);
+    else if (previewUrlRef.current) playPreview(previewUrlRef.current, true);
   };
 
   const handleGiveUp = () => {
@@ -368,12 +529,13 @@ export default function SoloGame() {
     setError(null);
     try {
       const res = await send(getToken());
+      if (!mountedRef.current) return;
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(typeof errData.detail === "string" ? errData.detail : "Error al validar la respuesta");
       }
       const data = await res.json();
-      if (resolvedRef.current) return;
+      if (resolvedRef.current || !mountedRef.current) return;
       resolvedRef.current = true;
       playReveal();
       setAnswerResult(data.correct ? "correct" : "wrong");
@@ -383,12 +545,12 @@ export default function SoloGame() {
       setPhase(PHASES.REVEAL);
       announceAchievements(data.achievements);
     } catch (err) {
-      if (resolvedRef.current) return;
+      if (resolvedRef.current || !mountedRef.current) return;
       setError(err.message);
       startThinkCountdown(remaining);
     } finally {
       answerBusyRef.current = false;
-      setAnswerBusy(null);
+      if (mountedRef.current) setAnswerBusy(null);
     }
   };
 
@@ -416,6 +578,7 @@ export default function SoloGame() {
   const handleNextSong = async () => {
     clearAllTimers();
     stopAudio();
+    setAudioIssue(null);
     setLoading(true);
     setError(null);
     try {
@@ -424,8 +587,10 @@ export default function SoloGame() {
       const res = await fetch(url, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
+      if (!mountedRef.current) return;
       if (!res.ok) throw new Error("No hay canciones disponibles");
       const data = await res.json();
+      if (!mountedRef.current) return;
       startRound(data);
       previewUrlRef.current = data.previewUrl;
       setPreviewUrl(data.previewUrl);
@@ -439,17 +604,20 @@ export default function SoloGame() {
       setPhase(PHASES.PLAYING);
       playPreview(data.previewUrl);
     } catch (err) {
-      setError(err.message);
+      if (mountedRef.current) setError(err.message);
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   };
 
   const toggleReveal = () => {
     const audio = audioRef.current;
     if (!audio) playReveal();
-    else if (audio.paused) audio.play().catch(() => {});
-    else audio.pause();
+    else if (audio.paused) {
+      audio.play().catch(() => {
+        if (audioRef.current === audio && mountedRef.current) setAudioIssue("error");
+      });
+    } else audio.pause();
   };
 
   // Ends the run: the server saves it and returns the result to offer publishing it
@@ -464,8 +632,10 @@ export default function SoloGame() {
         method: "POST",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
+      if (!mountedRef.current) return;
       if (!res.ok) throw new Error("No se pudo terminar la partida");
       const data = await res.json();
+      if (!mountedRef.current) return;
       runActiveRef.current = false;
       setRunActive(false);
       announceAchievements(data.achievements);
@@ -475,15 +645,16 @@ export default function SoloGame() {
         setPhase(PHASES.FINISHED);
       }
     } catch (err) {
-      setError(err.message);
+      if (mountedRef.current) setError(err.message);
     } finally {
-      setFinishing(false);
+      if (mountedRef.current) setFinishing(false);
     }
   };
 
   const handleChangeGenre = () => {
     clearAllTimers();
     stopAudio();
+    setAudioIssue(null);
     setPhase(PHASES.GENRE_SELECT);
     setSongInfo(null);
     sessionTokenRef.current = null;
@@ -501,6 +672,12 @@ export default function SoloGame() {
   return (
     <div className="game-page">
       <div className="game-card">
+        <p role="status" className="sr-only">{statusMsg}</p>
+        <p role="alert" className="sr-only">
+          {audioIssue === "error" && (phase === PHASES.PLAYING || phase === PHASES.REVEAL)
+            ? "No se pudo reproducir la canción."
+            : ""}
+        </p>
 
         {/* GENRE SELECT */}
         {phase === PHASES.GENRE_SELECT && (
@@ -510,7 +687,7 @@ export default function SoloGame() {
               <circle cx="6" cy="18" r="3" />
               <circle cx="18" cy="16" r="3" />
             </svg>
-            <h1>Modo Solitario</h1>
+            <h1 ref={headingRef} tabIndex={-1}>Modo Solitario</h1>
             <p className="subtitle">Escucha y adivina la cancion</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
@@ -529,8 +706,8 @@ export default function SoloGame() {
               <div className="game-loading-spinner"></div>
             ) : (
               <>
-                <p className="game-genres-label">Variante:</p>
-                <div className="variant-options">
+                <p className="game-genres-label" id={variantsLabelId}>Variante:</p>
+                <div className="variant-options" role="group" aria-labelledby={variantsLabelId}>
                   {SOLO_VARIANTS.map((v) => (
                     <button
                       key={v.id}
@@ -546,19 +723,23 @@ export default function SoloGame() {
                   ))}
                 </div>
                 {variantById(variant).rule && <p className="variant-hint">{variantById(variant).rule}</p>}
-                <p className="game-genres-label">Elegí uno o más géneros:</p>
-                <div className="game-genres-grid">
+                <p className="game-genres-label" id={genresLabelId}>Elegí uno o más géneros:</p>
+                <div className="game-genres-grid" role="group" aria-labelledby={genresLabelId}>
                   <button
+                    type="button"
                     className={`game-genre-card${selectedGenres.size === 0 ? " game-genre-selected" : ""}`}
                     onClick={() => setSelectedGenres(new Set())}
+                    aria-pressed={selectedGenres.size === 0}
                   >
                     Todas
                   </button>
                   {genres && genres.map((g) => (
                     <button
+                      type="button"
                       key={g.id}
                       className={`game-genre-card${selectedGenres.has(g.id) ? " game-genre-selected" : ""}`}
                       onClick={() => toggleGenre(g.id)}
+                      aria-pressed={selectedGenres.has(g.id)}
                     >
                       {g.name}
                     </button>
@@ -575,7 +756,7 @@ export default function SoloGame() {
               </>
             )}
 
-            {error && <p className="auth-error">{error}</p>}
+            {error && <p className="auth-error" role="alert">{error}</p>}
           </>
         )}
 
@@ -589,15 +770,27 @@ export default function SoloGame() {
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
-            <p className="game-prompt">Escuchando... presiona PARAR cuando sepas la cancion</p>
+            <h2 className="game-prompt" ref={headingRef} tabIndex={-1}>Escuchando... presiona PARAR cuando sepas la cancion</h2>
             {roundVariant !== "normal" && (
-              <p className="variant-hint">{variantById(roundVariant).emoji} {variantById(roundVariant).label}: {variantById(roundVariant).description}</p>
+              <p className="variant-hint">
+                <span aria-hidden="true">{variantById(roundVariant).emoji} </span>
+                {variantById(roundVariant).label}: {variantById(roundVariant).description}
+              </p>
             )}
             <div className="game-replay">
-              <div className="game-progress-bar">
-                <div className="game-progress-fill" style={{ width: `${progress}%` }}></div>
-              </div>
+              <TimerBar
+                percent={progress}
+                remainingMs={roundSeconds * 1000 * (1 - progress / 100)}
+                totalSeconds={roundSeconds}
+                label="Tiempo de escucha"
+              />
             </div>
+            {audioIssue === "error" && (
+              <p className="auth-error" aria-hidden="true">No se pudo reproducir la canción.</p>
+            )}
+            {audioIssue && (
+              <button type="button" className="btn btn-record" onClick={handleRetryAudio}>Reproducir</button>
+            )}
             <button className="btn game-btn-parar" onClick={handleStop}>PARAR</button>
           </>
         )}
@@ -611,11 +804,17 @@ export default function SoloGame() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <p className="game-prompt">{answerPrompt(roundVariant)}</p>
+            <h2 className="game-prompt" ref={headingRef} tabIndex={-1}>{answerPrompt(roundVariant)}</h2>
             <div className="game-replay">
-              <div className="game-progress-bar game-progress-countdown">
-                <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
-              </div>
+              <TimerBar
+                percent={thinkTime}
+                remainingMs={THINK_MS * (thinkTime / 100)}
+                totalSeconds={THINK_MS / 1000}
+                label="Tiempo para responder"
+                barClassName="game-progress-countdown"
+                showSeconds
+                announceAt={[10, 5]}
+              />
             </div>
             <VariantAnswer
               variant={roundVariant}
@@ -625,7 +824,7 @@ export default function SoloGame() {
               busy={!!answerBusy}
               busyText={answerBusy === "hum" ? "Analizando tu tarareo..." : "Validando tu respuesta..."}
             />
-            {error && <p className="auth-error">{error}</p>}
+            {error && <p className="auth-error" role="alert">{error}</p>}
             <div className="game-thinking-buttons">
               <button className="btn btn-record" onClick={handleKeepListening} disabled={!!answerBusy}>Seguir escuchando</button>
               <button className="btn game-btn-rindo" onClick={handleGiveUp} disabled={!!answerBusy}>Me rindo</button>
@@ -661,12 +860,12 @@ export default function SoloGame() {
                   </svg>
                 </div>
               )}
-              <p className="game-congrats">
+              <h2 className="game-congrats" ref={headingRef} tabIndex={-1}>
                 {answerResult === "correct" && "¡Correcto!"}
                 {answerResult === "wrong" && "Incorrecto"}
                 {answerResult === "timeout" && "Incorrecto: se acabo el tiempo"}
                 {(answerResult === "give_up" || answerResult === null) && "La cancion era:"}
-              </p>
+              </h2>
             </div>
 
             {answerResult === "correct" && answerMethod === "hum" && (
@@ -682,7 +881,7 @@ export default function SoloGame() {
 
             {songInfo && (
               <div className="game-song-card">
-                {songInfo.cover && <img src={songInfo.cover} alt="Cover" className="game-song-cover" />}
+                {songInfo.cover && <img src={songInfo.cover} alt="" className="game-song-cover" />}
                 <div className="game-song-info">
                   <span className="game-song-title">{songInfo.title}</span>
                   <span className="game-song-artist">{songInfo.artist}</span>
@@ -701,6 +900,9 @@ export default function SoloGame() {
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
+            {audioIssue === "error" && (
+              <p className="auth-error" aria-hidden="true">No se pudo reproducir la canción.</p>
+            )}
             <button type="button" className="btn game-reveal-toggle" onClick={toggleReveal}>
               {revealPlaying ? "⏸ Pausar canción" : "▶ Escuchar canción"}
             </button>
@@ -717,7 +919,7 @@ export default function SoloGame() {
               </button>
             </div>
 
-            {error && <p className="auth-error">{error}</p>}
+            {error && <p className="auth-error" role="alert">{error}</p>}
           </>
         )}
 
@@ -729,7 +931,7 @@ export default function SoloGame() {
               <circle cx="6" cy="18" r="3" />
               <circle cx="18" cy="16" r="3" />
             </svg>
-            <h1>Partida terminada</h1>
+            <h1 ref={headingRef} tabIndex={-1}>Partida terminada</h1>
             <GameResultPrompt key={finishedResult.resultId} result={finishedResult} />
             <div className="game-solo-actions">
               <button className="btn btn-record" onClick={() => setPhase(PHASES.GENRE_SELECT)}>

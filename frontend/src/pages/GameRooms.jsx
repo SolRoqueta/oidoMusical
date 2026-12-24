@@ -17,10 +17,20 @@ export default function GameRooms() {
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState(null);
+  const [roomsError, setRoomsError] = useState(null); // the room list couldn't be loaded
+  const [refreshing, setRefreshing] = useState(false);
 
   const loadRooms = useCallback(async () => {
-    const data = await getMyRooms();
-    setRooms(data);
+    setRefreshing(true);
+    try {
+      const data = await getMyRooms({ throwOnError: true });
+      setRooms(data);
+      setRoomsError(null);
+    } catch (err) {
+      setRoomsError(err.message);
+    } finally {
+      setRefreshing(false);
+    }
   }, []);
 
   const loadFriends = useCallback(async () => {
@@ -55,6 +65,7 @@ export default function GameRooms() {
   };
 
   const handleClose = async (roomId) => {
+    if (!window.confirm("¿Cerrar la sala? Se termina para todos los que estén adentro.")) return;
     setError(null);
     try {
       await closeRoom(roomId);
@@ -83,15 +94,17 @@ export default function GameRooms() {
     <div className="game-rooms-page">
       <div className="game-rooms-card">
         <Link to="/" className="user-detail-back">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
             <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
           </svg>
           Volver
         </Link>
 
-        <h2 className="auth-title">Salas de Juego</h2>
+        <h1 className="auth-title">Salas de Juego</h1>
 
-        {error && <p className="auth-error">{error}</p>}
+        <div className="game-rooms-alert" role="alert">
+          {error && <p className="auth-error">{error}</p>}
+        </div>
 
         {/* Solo Mode */}
         <Link to="/game/solo" className="btn btn-record game-rooms-solo-btn">
@@ -154,6 +167,13 @@ export default function GameRooms() {
           <p className="game-rooms-list-title">Mis Salas</p>
           {loading ? (
             <p className="admin-history-empty">Cargando...</p>
+          ) : roomsError ? (
+            <div className="game-rooms-load-error">
+              <p className="admin-history-empty">{roomsError}.</p>
+              <button type="button" className="game-rooms-refresh" onClick={loadRooms} disabled={refreshing}>
+                Reintentar
+              </button>
+            </div>
           ) : rooms.length === 0 ? (
             <p className="admin-history-empty">No hay salas disponibles. Crea una para jugar con amigos.</p>
           ) : (
@@ -175,11 +195,13 @@ export default function GameRooms() {
                     </Link>
                     {r.creatorId === user.id && (
                       <button
+                        type="button"
                         className="btn-friend-remove"
                         onClick={() => handleClose(r.roomId)}
                         title="Cerrar sala"
+                        aria-label={`Cerrar sala de ${r.creatorUsername}`}
                       >
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
                           <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
                         </svg>
                       </button>
@@ -194,8 +216,8 @@ export default function GameRooms() {
         {!loading && <TournamentsSection friends={friends} />}
 
         {/* Refresh button */}
-        <button className="game-rooms-refresh" onClick={loadRooms} title="Actualizar salas">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+        <button type="button" className="game-rooms-refresh" onClick={loadRooms} title="Actualizar salas" aria-busy={refreshing}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
             <path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
           </svg>
           Actualizar

@@ -38,6 +38,7 @@ export default function PostReactions({ postId, initial }) {
             disabled={busy}
             title={mine ? `${label} (tocá para sacarla)` : label}
             aria-pressed={mine}
+            aria-label={`${label}${count ? `, ${count}` : ""}`}
           >
             <span aria-hidden="true">{emoji}</span>
             {count > 0 && <span className="post-reaction-count">{count}</span>}

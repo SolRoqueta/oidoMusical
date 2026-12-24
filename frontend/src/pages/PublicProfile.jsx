@@ -2,7 +2,13 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, Link, Navigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getAvatarEmoji } from "./Profile";
-import { getPublicProfile, sendFriendRequest, removeFriend } from "../utils/social";
+import {
+  getPublicProfile,
+  sendFriendRequest,
+  removeFriend,
+  acceptRequest,
+  rejectRequest,
+} from "../utils/social";
 import ConfirmDialog from "../components/ConfirmDialog";
 import ProfileExtras from "../components/ProfileExtras";
 import Achievements from "../components/Achievements";
@@ -17,26 +23,43 @@ export default function PublicProfile() {
   const [actionLoading, setActionLoading] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const actionRef = useRef(null);
+  // Bumped on every load and on userId change/unmount: a stale response is dropped.
+  const requestRef = useRef(0);
 
-  const loadProfile = useCallback(async () => {
-    try {
-      const data = await getPublicProfile(userId);
-      setProfile(data);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [userId]);
+  const loadProfile = useCallback(
+    async ({ initial = false } = {}) => {
+      const requestId = ++requestRef.current;
+      if (initial) {
+        setLoading(true);
+        setError(null);
+        setProfile(null);
+      }
+      try {
+        const data = await getPublicProfile(userId);
+        if (requestId !== requestRef.current) return;
+        setProfile(data);
+      } catch (err) {
+        if (requestId !== requestRef.current) return;
+        setError(err.message);
+      } finally {
+        if (requestId === requestRef.current) setLoading(false);
+      }
+    },
+    [userId]
+  );
 
   useEffect(() => {
-    loadProfile();
+    loadProfile({ initial: true });
+    return () => {
+      requestRef.current += 1;
+    };
   }, [loadProfile]);
 
-  const handleSendRequest = async () => {
+  const runAction = async (action) => {
+    setError(null);
     setActionLoading(true);
     try {
-      await sendFriendRequest(profile.id);
+      await action();
       await loadProfile();
     } catch (err) {
       setError(err.message);
@@ -45,18 +68,14 @@ export default function PublicProfile() {
     }
   };
 
+  const handleSendRequest = () => runAction(() => sendFriendRequest(profile.id));
   const handleRemoveFriend = async () => {
-    setActionLoading(true);
-    try {
-      await removeFriend(profile.friendshipId);
-      await loadProfile();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setActionLoading(false);
-      setConfirmingRemove(false);
-    }
+    await runAction(() => removeFriend(profile.friendshipId));
+    setConfirmingRemove(false);
   };
+  // For pending_received, friendshipId is the id of the request they sent us.
+  const handleAcceptRequest = () => runAction(() => acceptRequest(profile.friendshipId));
+  const handleRejectRequest = () => runAction(() => rejectRequest(profile.friendshipId));
 
   if (!user) return null;
 
@@ -64,7 +83,7 @@ export default function PublicProfile() {
     return (
       <div className="friends-page">
         <div className="friends-card">
-          <p className="admin-history-empty">Cargando perfil...</p>
+          <p className="admin-history-empty" role="status">Cargando perfil...</p>
         </div>
       </div>
     );
@@ -80,7 +99,7 @@ export default function PublicProfile() {
             </svg>
             Volver
           </Link>
-          <p className="auth-error">{error}</p>
+          <p className="auth-error" role="alert">{error}</p>
         </div>
       </div>
     );
@@ -136,7 +155,7 @@ export default function PublicProfile() {
           )}
         </div>
 
-        {error && <p className="auth-error">{error}</p>}
+        <p className="auth-error" role="alert">{error}</p>
 
         {profile.role !== "admin" && <div className="public-profile-action" ref={actionRef} tabIndex={-1}>
           {profile.friendshipStatus === "accepted" ? (
@@ -145,7 +164,7 @@ export default function PublicProfile() {
               onClick={() => setConfirmingRemove(true)}
               disabled={actionLoading}
             >
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
                 <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
               </svg>
               Eliminar amigo
@@ -153,14 +172,38 @@ export default function PublicProfile() {
           ) : profile.friendshipStatus === "pending_sent" ? (
             <span className="btn-friend-status pending">Solicitud enviada</span>
           ) : profile.friendshipStatus === "pending_received" ? (
-            <span className="btn-friend-status pending">Te envio una solicitud</span>
+            <div
+              className="public-profile-request"
+              role="group"
+              aria-label={`Solicitud de amistad de ${profile.username}`}
+            >
+              <span className="btn-friend-status pending">Te envio una solicitud</span>
+              <button
+                type="button"
+                className="btn-friend-add-lg"
+                onClick={handleAcceptRequest}
+                disabled={actionLoading}
+                aria-label={`Aceptar solicitud de ${profile.username}`}
+              >
+                Aceptar
+              </button>
+              <button
+                type="button"
+                className="btn-friend-remove-lg"
+                onClick={handleRejectRequest}
+                disabled={actionLoading}
+                aria-label={`Rechazar solicitud de ${profile.username}`}
+              >
+                Rechazar
+              </button>
+            </div>
           ) : (
             <button
               className="btn-friend-add-lg"
               onClick={handleSendRequest}
               disabled={actionLoading}
             >
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
                 <path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
               </svg>
               Agregar amigo

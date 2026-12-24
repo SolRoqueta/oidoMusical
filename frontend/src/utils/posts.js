@@ -89,10 +89,13 @@ export function getPost(postId) {
   return request(`/posts/${postId}`, {}, "Esta publicación ya no está disponible");
 }
 
-export async function getTopSongsToday() {
+// Returns [] on failure unless `throwOnError`, so a caller can tell "nobody
+// hummed yet" from a network error.
+export async function getTopSongsToday({ throwOnError = false } = {}) {
   try {
     return await request("/songs/top-today", {}, "No se pudo cargar el top del día");
-  } catch {
+  } catch (err) {
+    if (throwOnError) throw err;
     return [];
   }
 }

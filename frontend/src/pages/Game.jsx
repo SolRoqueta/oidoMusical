@@ -36,12 +36,17 @@ const PHASES = {
   HUM_DONE: "HUM_DONE",
   ROUND_END: "ROUND_END",
   LEFT: "LEFT", // I left the room with "Salir de la sala"
+  OFFLINE: "OFFLINE", // gave up reconnecting after RECONNECT_MAX_TRIES
   ERROR: "ERROR",
 };
 
 const PREVIEW_MS = 30000;
 const THINK_MS = 30000; // time to type or hum the answer (the server sends the real value)
-const RECONNECT_MS = 2000;
+// Reconnect with exponential backoff: 2s, 4s, 8s, then 15s, up to 6 tries
+const RECONNECT_BASE_MS = 2000;
+const RECONNECT_MAX_MS = 15000;
+const RECONNECT_MAX_TRIES = 6;
+const TIMER_ANNOUNCE_S = [10, 5]; // the answer countdown is announced only at these seconds
 const NOTICE_MS = 4000;
 const HUM_MS = 45000;          // per hum attempt and to guess (the server sends the real values)
 const HUM_PREVIEW_MS = 15000;  // how much of the song the hummer can listen to
@@ -144,6 +149,21 @@ function playerEventText(event, name) {
   return `${name} salió de la sala`;
 }
 
+function songText(song) {
+  return song ? `${song.title} de ${song.artist}` : "";
+}
+
+// Screen reader summary when the game ends (back to the lobby)
+function gameEndText(scores) {
+  const top = scores.length ? scores[0].score : 0;
+  if (!top) return "Terminó la partida";
+  const leaders = scores.filter((s) => s.score === top).map((s) => s.username);
+  const pts = `${top} punto${top !== 1 ? "s" : ""}`;
+  return leaders.length === 1
+    ? `Terminó la partida. Ganó ${leaders[0]} con ${pts}`
+    : `Terminó la partida. Empataron ${leaders.join(" y ")} con ${pts}`;
+}
+
 function gameOverText(winnerName, isMe, isMatch) {
   if (!winnerName) return "Quedaron todos afuera";
   if (isMatch) return isMe ? "¡Ganaste el partido y pasás de ronda!" : `¡${winnerName} ganó el partido!`;
@@ -188,6 +208,9 @@ export default function Game() {
   const [gameResult, setGameResult] = useState(null);      // my result when the game ended (game_result)
   const [challenge, setChallenge] = useState(false);       // the first round is a post's song (#58)
   const [roomClosed, setRoomClosed] = useState(false);     // the error is the room closing: retrying won't help
+  const [announcement, setAnnouncement] = useState(null);  // { id, text } for screen readers
+  const [reconnectAttempt, setReconnectAttempt] = useState(0); // > 0 while reconnecting
+  const offline = reconnectAttempt > 0;
   const [variant, setVariant] = useState("normal");        // game variant (#80), picked by the creator
   const [eliminated, setEliminated] = useState(false);     // I'm out of this sudden death game
   const [gameOver, setGameOver] = useState(null);          // sudden death or match ended: { winnerId, winnerName, reason? }
@@ -200,6 +223,8 @@ export default function Game() {
   const [humClipReady, setHumClipReady] = useState(false);
   const [humClipError, setHumClipError] = useState(false);
   const [humRecording, setHumRecording] = useState(false); // I'm recording my hum: no preview meanwhile
+  const [roundSeconds, setRoundSeconds] = useState(PREVIEW_MS / 1000); // round length, for the bar's ARIA values
+  const [thinkTotalMs, setThinkTotalMs] = useState(THINK_MS);        // the countdown's full length (answer or hum)
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
@@ -210,6 +235,11 @@ export default function Game() {
   const leftRef = useRef(false);  // I pressed "Salir de la sala": ignore the room closing after it
   const toastIdRef = useRef(0);
   const toastTimersRef = useRef(new Set());
+  const announceIdRef = useRef(0);
+  const reconnectTriesRef = useRef(0);
+  const retryConnectRef = useRef(null); // set by the socket effect: "Reintentar" after giving up
+  const phaseHeadingRef = useRef(null); // the current phase's heading, focused on phase change
+  const prevPhaseRef = useRef(PHASES.CONNECTING);
   const userRef = useRef(user);
   useEffect(() => { userRef.current = user; }, [user]);
   const modeRef = useRef("online");
@@ -272,6 +302,13 @@ export default function Game() {
     audio.play().catch(() => setHumAudioPlaying(false));
   }, []);
 
+  // Screen reader announcement (the live region swaps a keyed child, so the
+  // same text twice in a row is read again)
+  const announce = useCallback((text) => {
+    if (!text) return;
+    setAnnouncement({ id: ++announceIdRef.current, text });
+  }, []);
+
   const loadHumClip = useCallback(async (clipId) => {
     humClipIdRef.current = clipId;
     setHumClipError(false);
@@ -288,9 +325,12 @@ export default function Game() {
       setHumClipReady(true);
       playHumAudio(humClipUrlRef.current);
     } catch {
-      if (humClipIdRef.current === clipId) setHumClipError(true);
+      if (humClipIdRef.current === clipId) {
+        setHumClipError(true);
+        announce("No se pudo cargar el tarareo");
+      }
     }
-  }, [roomId, playHumAudio]);
+  }, [roomId, playHumAudio, announce]);
 
   const handleHumRecording = (recording) => {
     setHumRecording(recording);
@@ -358,16 +398,24 @@ export default function Game() {
   const startThinkCountdown = useCallback((remainingMs = THINK_MS, totalMs = THINK_MS) => {
     if (thinkIntervalRef.current) clearInterval(thinkIntervalRef.current);
     const startTime = Date.now();
+    setThinkTotalMs(totalMs);
     setThinkTime(Math.max((remainingMs / totalMs) * 100, 0));
+    // Only announce the marks still ahead (a resumed clock may start below 10 s)
+    let pending = TIMER_ANNOUNCE_S.filter((s) => s * 1000 < remainingMs);
     thinkIntervalRef.current = setInterval(() => {
       const left = remainingMs - (Date.now() - startTime);
       setThinkTime(Math.max((left / totalMs) * 100, 0));
+      const due = pending.filter((s) => left <= s * 1000);
+      if (due.length) {
+        pending = pending.filter((s) => left > s * 1000);
+        if (left > 0) announce(`Quedan ${Math.min(...due)} segundos`);
+      }
       if (left <= 0) {
         clearInterval(thinkIntervalRef.current);
         thinkIntervalRef.current = null;
       }
     }, 100);
-  }, []);
+  }, [announce]);
 
   // Round end: the song plays in a loop until the next round (pausable)
   const playSongLoop = useCallback((url) => {
@@ -444,6 +492,8 @@ export default function Game() {
     // StrictMode dev re-mount (socket still CONNECTING) never closes the room.
     let joined = false;
     let amCreator = false;
+    let roundNo = 0;      // round of the current game, null if unknown (joined mid-game or reconnected)
+    let lastScores = [];  // for the end-of-game announcement
     const toastTimers = toastTimersRef.current;
 
     function applyVariant(data) {
@@ -452,6 +502,7 @@ export default function Game() {
       setVariant(data.variant);
       roundMsRef.current = (data.roundSeconds || PREVIEW_MS / 1000) * 1000;
       listenMsRef.current = (data.listenSeconds || PREVIEW_MS / 1000) * 1000;
+      setRoundSeconds(roundMsRef.current / 1000);
     }
 
     function applyPlayers(list) {
@@ -499,6 +550,7 @@ export default function Game() {
       const remainingMs = (data.remaining ?? totalMs / 1000) * 1000;
       if (data.checking) {
         setCheckingName(data.hummerName);
+        setThinkTotalMs(totalMs);
         setThinkTime(Math.max((remainingMs / totalMs) * 100, 0));
       } else {
         setCheckingName(null);
@@ -519,6 +571,7 @@ export default function Game() {
       setPhase(PHASES.ROUND_END);
       setSongInfo(data.song);
       setScores(data.scores);
+      if (data.scores) lastScores = data.scores;
       setAnswerBusy(false);
       setCheckingName(null);
       setGameOver(data.type === "game_over"
@@ -534,11 +587,40 @@ export default function Game() {
         setRoundResult("lost");
         setWinnerName(null);
         setWinMethod(null);
-        const mine = !!u && data.userId === u.id;
-        setRoundNotice((data.reason === "hum_limit" || data.reason === "hum_original") && mine && data.message
-          ? data.message
-          : data.reason ? wrongAnswerText(data.reason, data.username, mine, data.guess, data.eliminated) : null);
+        setRoundNotice(roundEndNotice(data, u));
       }
+    }
+
+    // Why a round ended without a winner (null if it just ran out)
+    function roundEndNotice(data, u) {
+      const mine = !!u && data.userId === u.id;
+      return (data.reason === "hum_limit" || data.reason === "hum_original") && mine && data.message
+        ? data.message
+        : data.reason ? wrongAnswerText(data.reason, data.username, mine, data.guess, data.eliminated) : null;
+    }
+
+    // Screen reader summary of a round end (and of the game, if it ended with it)
+    function roundEndAnnouncement(data) {
+      const u = userRef.current;
+      const song = songText(data.song);
+      let text;
+      if (data.type === "round_won") {
+        text = u && data.winnerId === u.id
+          ? `¡Adivinaste!${song ? ` Era ${song}` : ""}`
+          : `${data.winnerName} adivinó${song ? `: era ${song}` : ""}`;
+      } else if (data.type === "game_over") {
+        const why = roundEndNotice(data, u);
+        text = `${why ? `${why}. ` : ""}${song ? `La canción era ${song}` : ""}`;
+      } else {
+        const why = roundEndNotice(data, u);
+        text = `${why ? `${why}. ` : ""}Nadie adivinó${song ? `: era ${song}` : ""}`;
+      }
+      const over = data.type === "game_over" ? data : data.matchOver;
+      if (over) {
+        const end = gameOverText(over.winnerName, !!u && over.winnerId === u.id, !!data.match || !!data.matchOver);
+        text = text ? `${text}. ${end}` : end;
+      }
+      return text;
     }
 
     // Full snapshot from the server on (re)connect: render whatever phase
@@ -564,6 +646,11 @@ export default function Game() {
       setHumTurn(null);
       dropHumClip();
       if (data.previewUrl) previewUrlRef = data.previewUrl;
+      // The snapshot has no round number, and the game may have changed while
+      // I was away: forget the count and the scores until the next round ends.
+      if (!data.state || data.state === "LOBBY") roundNo = 0;
+      else roundNo = null;
+      lastScores = [];
 
       if (data.state === "HUMMING" || data.state === "GUESSING") {
         applyHumPhase(data, data.state === "GUESSING");
@@ -583,6 +670,7 @@ export default function Game() {
         if (data.checking) {
           // A hum is being analyzed: the clock is paused
           setCheckingName(data.stopperName);
+          setThinkTotalMs(THINK_MS);
           setThinkTime(Math.max((remainingMs / THINK_MS) * 100, 0));
         } else {
           startThinkCountdown(remainingMs);
@@ -602,7 +690,10 @@ export default function Game() {
 
     function connect() {
       if (fatalRef.current) return;
-      setPhase(PHASES.CONNECTING);
+      // First connection: show CONNECTING. On a reconnect keep the current
+      // phase on screen (actions disabled, banner on top): the server's
+      // "state" snapshot then re-renders whatever phase the room is in.
+      if (!joined) setPhase(PHASES.CONNECTING);
       // The token goes in the first message, not in the URL, so it never
       // ends up in server access logs.
       const ws = new WebSocket(`${WS_BASE}/game/ws/${roomId}`);
@@ -625,6 +716,8 @@ export default function Game() {
           case "state":
             // Sync with the server on connect/reconnect
             joined = true;
+            reconnectTriesRef.current = 0;
+            setReconnectAttempt(0);
             applyStateSync(data);
             break;
 
@@ -665,6 +758,8 @@ export default function Game() {
             setRoundNotice(null);
             previewUrlRef = data.previewUrl;
             playPreview(data.previewUrl);
+            roundNo = roundNo === null ? null : roundNo + 1;
+            announce(roundNo ? `Ronda ${roundNo}: escuchá la canción` : "Nueva ronda: escuchá la canción");
             break;
 
           case "hum_turn":
@@ -678,6 +773,10 @@ export default function Game() {
             previewUrlRef = null;
             applyVariant(data);
             applyHumPhase(data, false);
+            {
+              const u = userRef.current;
+              announce(u && data.hummerId === u.id ? "Te toca tararear" : `Le toca tararear a ${data.hummerName}`);
+            }
             break;
 
           case "hum_checking":
@@ -686,6 +785,10 @@ export default function Game() {
               thinkIntervalRef.current = null;
             }
             setCheckingName(data.hummerName);
+            {
+              const u = userRef.current;
+              if (!u || data.hummerId !== u.id) announce(`Analizando el tarareo de ${data.hummerName}…`);
+            }
             break;
 
           case "hum_retry": {
@@ -696,9 +799,11 @@ export default function Game() {
             setAnswerBusy(false);
             setHumTurn((prev) => (prev ? { ...prev, attemptsLeft: data.attemptsLeft } : prev));
             const missed = data.original ? data.message : heard ? `Tu tarareo sonó a ${heard}, pero no era.` : "No reconocimos la canción en tu tarareo.";
-            setRoundNotice(isMe
+            const notice = isMe
               ? `${missed} Te queda ${attemptsText(data.attemptsLeft)} más`
-              : `No reconocimos el tarareo de ${data.hummerName}. Le queda ${attemptsText(data.attemptsLeft)} más`);
+              : `No reconocimos el tarareo de ${data.hummerName}. Le queda ${attemptsText(data.attemptsLeft)} más`;
+            setRoundNotice(notice);
+            announce(notice);
             startThinkCountdown((data.remaining ?? HUM_MS / 1000) * 1000, HUM_MS);
             break;
           }
@@ -714,6 +819,12 @@ export default function Game() {
             stopAudio();
             setRoundNotice(null);
             applyHumPhase(data, true);
+            {
+              const u = userRef.current;
+              announce(u && data.hummerId === u.id
+                ? "¡Tu tarareo valió! Los demás están adivinando"
+                : `${data.hummerName} tarareó: ¿qué canción es?`);
+            }
             break;
 
           case "guess_wrong": {
@@ -724,6 +835,7 @@ export default function Game() {
               setHumTurn((prev) => (prev ? { ...prev, triesLeft: data.triesLeft } : prev));
             }
             setRoundNotice(missText("wrong", data.username, isMe, data.guess));
+            announce(missText("wrong", data.username, isMe, data.guess));
             break;
           }
 
@@ -736,12 +848,13 @@ export default function Game() {
             setCheckingName(null);
             setHumEnabled(!!data.humEnabled);
             if (u && data.userId === u.id) {
-              // I stopped — enter THINKING phase
+              // I stopped — enter THINKING phase (AnswerInput takes the focus)
               setPhase(PHASES.THINKING);
             } else {
               // Someone else stopped — WATCHING
               setPhase(PHASES.WATCHING);
               setStopperName(data.username);
+              announce(`${data.username} paró y está pensando`);
             }
             // Start the countdown locally
             startThinkCountdown((data.thinkSeconds || THINK_MS / 1000) * 1000);
@@ -755,6 +868,10 @@ export default function Game() {
               thinkIntervalRef.current = null;
             }
             setCheckingName(data.username);
+            {
+              const u = userRef.current;
+              if (!u || data.userId !== u.id) announce(`${data.username} está tarareando, analizando…`);
+            }
             break;
 
           case "answer_resume":
@@ -772,7 +889,11 @@ export default function Game() {
             setStopperName(null);
             setAnswerBusy(false);
             setCheckingName(null);
-            setRoundNotice(wrongAnswerText(data.reason, data.username, isMe, data.guess, data.eliminated));
+            {
+              const text = wrongAnswerText(data.reason, data.username, isMe, data.guess, data.eliminated);
+              setRoundNotice(text);
+              announce(`${text}. Sigue la canción`);
+            }
             if (isMe) setCanStop(false);
             // Resume the audio where it was paused
             if (previewUrlRef) {
@@ -789,6 +910,8 @@ export default function Game() {
             // The player who chose keep_listening loses their stop
             if (u && data.userId === u.id) {
               setCanStop(false);
+            } else if (data.username) {
+              announce(`${data.username} siguió escuchando. Sigue la canción`);
             }
             // Resume the audio where it was paused
             if (previewUrlRef) {
@@ -804,9 +927,13 @@ export default function Game() {
             stopAudio();
             applyRoundEnd(data);
             if (previewUrlRef) playSongLoop(previewUrlRef);
+            announce(roundEndAnnouncement(data));
             break;
 
           case "back_to_lobby":
+            announce(gameEndText(lastScores));
+            roundNo = 0;
+            lastScores = [];
             clearAllTimers();
             stopAudio();
             dropHumClip();
@@ -865,11 +992,26 @@ export default function Game() {
         clearAllTimers();
         stopAudio();
         if (event.code >= WS_CLOSE_FATAL) fatalRef.current = true;
+        if (fatalRef.current) setReconnectAttempt(0);
         if (fatalRef.current || pageHidden) return;
-        // Try reconnecting after 2s
+        setAnswerBusy(false);
+        setCheckingName(null);
+        const tries = reconnectTriesRef.current;
+        if (tries >= RECONNECT_MAX_TRIES) {
+          // Give up: "Reintentar" starts a new round of attempts
+          reconnectTriesRef.current = 0;
+          setReconnectAttempt(0);
+          setPhase(PHASES.OFFLINE);
+          return;
+        }
+        reconnectTriesRef.current = tries + 1;
+        setReconnectAttempt(tries + 1);
+        // Exponential backoff: 2s, 4s, 8s, then 15s
+        const delay = Math.min(RECONNECT_BASE_MS * 2 ** tries, RECONNECT_MAX_MS);
         reconnectTimeoutRef.current = setTimeout(() => {
+          reconnectTimeoutRef.current = null;
           connect();
-        }, RECONNECT_MS);
+        }, delay);
       };
 
       ws.onerror = () => {
@@ -900,10 +1042,27 @@ export default function Game() {
 
     function onPageShow(event) {
       pageHidden = false;
-      if (event.persisted && !wsRef.current) connect();
+      if (event.persisted && !wsRef.current) {
+        // Back from bfcache: the old screen is stale until the server's "state"
+        // arrives, so show the reconnect banner and lock the actions meanwhile.
+        if (joined) {
+          reconnectTriesRef.current = 1;
+          setReconnectAttempt(1);
+        }
+        connect();
+      }
     }
 
+    retryConnectRef.current = () => {
+      if (fatalRef.current || wsRef.current) return;
+      reconnectTriesRef.current = 0;
+      setReconnectAttempt(0);
+      setPhase(PHASES.CONNECTING);
+      connect();
+    };
+
     fatalRef.current = false;
+    reconnectTriesRef.current = 0;
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener("pageshow", onPageShow);
     connect();
@@ -912,6 +1071,7 @@ export default function Game() {
     return () => {
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("pageshow", onPageShow);
+      retryConnectRef.current = null;
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
       }
@@ -939,6 +1099,18 @@ export default function Game() {
       setToasts([]);
     };
   }, [roomId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Move the focus to the new phase's heading (e.g. when someone else stops
+  // and the PARAR button unmounts). Not on the first render, and not when the
+  // phase shows the answer search box (THINKING, GUESSING): AnswerInput
+  // focuses its own input. The decade buttons have none, so the heading does.
+  useEffect(() => {
+    if (prevPhaseRef.current === phase) return;
+    prevPhaseRef.current = phase;
+    if (phase === PHASES.THINKING && variant !== "decade") return;
+    if (phase === PHASES.GUESSING && humTurn?.triesLeft > 0) return;
+    phaseHeadingRef.current?.focus();
+  }, [phase, variant, humTurn]);
 
   // ── Handlers ──
 
@@ -1030,6 +1202,12 @@ export default function Game() {
   const handleLeave = () => {
     leftRef.current = true;
     fatalRef.current = true; // the server closes the socket: don't reconnect
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = null;
+    }
+    reconnectTriesRef.current = 0;
+    setReconnectAttempt(0);
     clearAllTimers();
     stopAudio();
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -1045,37 +1223,50 @@ export default function Game() {
   // ── Render ──
 
   const creatorName = players.find((p) => p.isCreator)?.username || "el creador";
+  // Whole seconds for the progress bars' ARIA values (the fill stays smooth)
+  const previewElapsed = Math.min(Math.floor((progress / 100) * roundSeconds), roundSeconds);
+  const thinkSeconds = Math.round(thinkTotalMs / 1000);
+  const thinkLeft = Math.max(Math.ceil((thinkTime / 100) * thinkSeconds), 0);
+  const thinkBarProps = {
+    role: "progressbar",
+    "aria-label": "Tiempo para responder",
+    "aria-valuemin": 0,
+    "aria-valuemax": thinkSeconds,
+    "aria-valuenow": thinkLeft,
+    "aria-valuetext": `Quedan ${thinkLeft} segundos`,
+  };
   const variantInfo = variantById(variant);
   const humIt = variant === "hum_it";
   const minPlayers = humIt ? 2 : 1;
 
   // "Tarareala vos": who hums, and who ran out of picks
   const humChips = (
-    <div className="game-players-list game-players-inline">
+    <ul className="game-players-list game-players-inline">
       {players.map((p) => {
         const hummer = humTurn && p.id === humTurn.hummerId;
         return (
-          <div
+          <li
             key={p.id}
             className={`game-player-chip mini${hummer ? " hum-it-hummer" : !p.canStop ? " eliminated" : ""}${p.connected === false ? " disconnected" : ""}`}
           >
             {hummer && <span aria-hidden="true">🎙️ </span>}
             {p.username}
+            {hummer && <span className="sr-only">, tararea</span>}
             {p.connected === false && <span className="game-player-offline">(desconectado)</span>}
-          </div>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 
   const humCountdown = (
     <div className="game-replay">
-      <div className="game-progress-bar game-progress-countdown">
+      <div className="game-progress-bar game-progress-countdown" {...thinkBarProps}>
         <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
       </div>
+      <span className="game-timer-seconds" aria-hidden="true">{thinkLeft} s</span>
     </div>
   );
-
   const humSongCard = humTurn?.song && (
     <div className="game-song-card hum-it-song">
       {humTurn.song.cover && <img src={humTurn.song.cover} alt="" className="game-song-cover" />}
@@ -1096,11 +1287,33 @@ export default function Game() {
     <div className="game-page">
       <div className="game-card game-card-multi">
 
+        {/* Reconnecting banner: always mounted live region, the current phase stays below */}
+        <div className="game-live" role="status">
+          {offline && (
+            <p className="game-reconnect-banner">
+              Se cortó la conexión. Reconectando… (intento {reconnectAttempt})
+            </p>
+          )}
+        </div>
+
         {/* CONNECTING */}
         {phase === PHASES.CONNECTING && (
           <>
             <div className="game-loading-spinner"></div>
-            <p className="game-prompt">Conectando...</p>
+            <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}>Conectando...</h2>
+            {offline && <Link to="/game" className="game-back-link">Volver a salas</Link>}
+          </>
+        )}
+
+        {/* OFFLINE: gave up reconnecting */}
+        {phase === PHASES.OFFLINE && (
+          <>
+            <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}>No pudimos reconectar</h2>
+            <p className="game-hint">Revisá tu conexión a internet y probá de nuevo.</p>
+            <div className="game-round-end-buttons">
+              <button type="button" className="btn btn-record" onClick={() => retryConnectRef.current?.()}>Reintentar</button>
+              <Link to="/game" className="btn game-btn-rindo" style={{ textDecoration: "none", textAlign: "center" }}>Volver a salas</Link>
+            </div>
           </>
         )}
 
@@ -1112,7 +1325,7 @@ export default function Game() {
               <circle cx="6" cy="18" r="3" />
               <circle cx="18" cy="16" r="3" />
             </svg>
-            <h1>Adivina la Canción</h1>
+            <h1 tabIndex={-1} ref={phaseHeadingRef}>Adivina la Canción</h1>
             <p className="subtitle">Sala de {players.find((p) => p.isCreator)?.username || "..."}</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
@@ -1142,15 +1355,15 @@ export default function Game() {
             {/* Player list */}
             <div className="game-players-section">
               <p className="game-players-title">Jugadores conectados ({players.length})</p>
-              <div className="game-players-list">
+              <ul className="game-players-list">
                 {players.map((p) => (
-                  <div key={p.id} className={`game-player-chip${p.isCreator ? " admin" : ""}${p.connected === false ? " disconnected" : ""}`}>
+                  <li key={p.id} className={`game-player-chip${p.isCreator ? " admin" : ""}${p.connected === false ? " disconnected" : ""}`}>
                     <span className="game-player-name">{p.username}</span>
                     {p.isCreator && <span className="game-admin-badge">🎧 Anfitrión</span>}
                     {p.connected === false && <span className="game-player-offline">(desconectado)</span>}
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </div>
 
             {!match && <RoomInviteLink roomId={roomId} hostName={creatorName} />}
@@ -1165,7 +1378,7 @@ export default function Game() {
                     type="button"
                     className={`game-mode-card${mode === m.id ? " game-mode-selected" : ""}${isAdmin ? "" : " readonly"}`}
                     onClick={() => handleSetMode(m.id)}
-                    disabled={!isAdmin}
+                    disabled={!isAdmin || offline}
                     aria-pressed={mode === m.id}
                   >
                     <span className="game-mode-emoji" aria-hidden="true">{m.emoji}</span>
@@ -1179,8 +1392,8 @@ export default function Game() {
 
             {/* Game variant (#80): the creator picks, everyone sees it */}
             {!match && <div className="game-mode-section">
-              <p className="game-genres-label">Variante:</p>
-              <div className="variant-options">
+              <p className="game-genres-label" id="game-variant-label">Variante:</p>
+              <div className="variant-options" role="group" aria-labelledby="game-variant-label">
                 {VARIANTS.map((v) => {
                   const unavailable = v.needsHum && !humAvailable;
                   return (
@@ -1189,7 +1402,7 @@ export default function Game() {
                       type="button"
                       className={`game-mode-card variant-card${variant === v.id ? " game-mode-selected" : ""}${isAdmin ? "" : " readonly"}`}
                       onClick={() => handleSetVariant(v.id)}
-                      disabled={!isAdmin || unavailable}
+                      disabled={!isAdmin || unavailable || offline}
                       aria-pressed={variant === v.id}
                     >
                       <span className="game-mode-emoji" aria-hidden="true">{v.emoji}</span>
@@ -1204,22 +1417,26 @@ export default function Game() {
             {/* Genre selection — admin only */}
             {isAdmin && (
               <>
-                <p className="game-genres-label">Elegí una o más categorías:</p>
+                <p className="game-genres-label" id="game-genres-label">Elegí una o más categorías:</p>
                 {loadingGenres ? (
                   <div className="game-loading-spinner"></div>
                 ) : (
-                  <div className="game-genres-grid">
+                  <div className="game-genres-grid" role="group" aria-labelledby="game-genres-label">
                     <button
+                      type="button"
                       className={`game-genre-card${selectedGenres.size === 0 ? " game-genre-selected" : ""}`}
                       onClick={() => setSelectedGenres(new Set())}
+                      aria-pressed={selectedGenres.size === 0}
                     >
                       Todas
                     </button>
                     {genres && genres.map((g) => (
                       <button
                         key={g.id}
+                        type="button"
                         className={`game-genre-card${selectedGenres.has(g.id) ? " game-genre-selected" : ""}`}
                         onClick={() => toggleGenre(g.id)}
+                        aria-pressed={selectedGenres.has(g.id)}
                       >
                         {g.name}
                       </button>
@@ -1229,7 +1446,7 @@ export default function Game() {
                 <button
                   className="btn btn-record"
                   onClick={handleStart}
-                  disabled={players.length < minPlayers || (!!match && (match.done || players.filter((p) => p.connected !== false).length < 2))}
+                  disabled={players.length < minPlayers || offline || (!!match && (match.done || players.filter((p) => p.connected !== false).length < 2))}
                 >
                   Empezar
                 </button>
@@ -1244,7 +1461,7 @@ export default function Game() {
               <button
                 className="btn btn-record"
                 onClick={handleStart}
-                disabled={match.done || players.filter((p) => p.connected !== false).length < 2}
+                disabled={offline || match.done || players.filter((p) => p.connected !== false).length < 2}
               >
                 Empezar
               </button>
@@ -1265,40 +1482,52 @@ export default function Game() {
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
-            <p className="game-prompt">Escuchando... presiona PARAR cuando sepas la canción</p>
+            <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}>Escuchando... presiona PARAR cuando sepas la canción</h2>
             {variant !== "normal" && (
-              <p className="variant-hint">{variantInfo.emoji} {variantInfo.label}: {variantInfo.description}</p>
+              <p className="variant-hint">
+                <span aria-hidden="true">{variantInfo.emoji} </span>
+                {variantInfo.label}: {variantInfo.description}
+              </p>
             )}
             {mode === "in_person" && !isAdmin && (
               <p className="game-mode-hint">🔊 La música suena en el dispositivo de {creatorName}</p>
             )}
             {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
             <div className="game-replay">
-              <div className="game-progress-bar">
+              <div
+                className="game-progress-bar"
+                role="progressbar"
+                aria-label="Fragmento de la canción"
+                aria-valuemin={0}
+                aria-valuemax={roundSeconds}
+                aria-valuenow={previewElapsed}
+                aria-valuetext={`Quedan ${roundSeconds - previewElapsed} segundos`}
+              >
                 <div className="game-progress-fill" style={{ width: `${progress}%` }}></div>
               </div>
             </div>
 
             {/* Player chips */}
-            <div className="game-players-list game-players-inline">
+            <ul className="game-players-list game-players-inline">
               {players.map((p) => (
-                <div
+                <li
                   key={p.id}
                   className={`game-player-chip mini${!p.canStop ? " eliminated" : ""}${p.connected === false ? " disconnected" : ""}${p.eliminated ? " variant-out" : ""}`}
                   title={p.connected === false ? "Desconectado, esperando que vuelva" : undefined}
                 >
                   {p.username}
-                  {!p.canStop && <span className="game-status-dot red"></span>}
+                  {!p.canStop && <span className="game-status-dot red" aria-hidden="true"></span>}
+                  {!p.canStop && !p.eliminated && <span className="sr-only">, ya usó su PARAR</span>}
                   {p.eliminated && <span className="variant-out-tag">afuera</span>}
                   {p.connected === false && <span className="game-player-offline">(desconectado)</span>}
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
 
             {eliminated ? (
               <p className="game-hint">Quedaste afuera: mirá cómo sigue la partida</p>
             ) : canStop ? (
-              <button className="btn game-btn-parar" onClick={handleStop}>PARAR</button>
+              <button className="btn game-btn-parar" onClick={handleStop} disabled={offline}>PARAR</button>
             ) : (
               <p className="game-hint">Ya usaste tu PARAR en esta ronda</p>
             )}
@@ -1317,23 +1546,24 @@ export default function Game() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <p className="game-prompt">{answerPrompt(variant)}</p>
+            <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}>{answerPrompt(variant)}</h2>
             <div className="game-replay">
-              <div className="game-progress-bar game-progress-countdown">
+              <div className="game-progress-bar game-progress-countdown" {...thinkBarProps}>
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
               </div>
+              <span className="game-timer-seconds" aria-hidden="true">{thinkLeft} s</span>
             </div>
             <VariantAnswer
               variant={variant}
               onPick={handleAnswer}
               onHum={handleHum}
               humEnabled={humEnabled}
-              busy={answerBusy || !!checkingName}
-              busyText={checkingName ? "Analizando tu tarareo..." : "Validando tu respuesta..."}
+              busy={answerBusy || !!checkingName || offline}
+              busyText={offline ? "Sin conexión, esperá un momento..." : checkingName ? "Analizando tu tarareo..." : "Validando tu respuesta..."}
             />
             <div className="game-thinking-buttons">
-              <button className="btn btn-record" onClick={handleKeepListening} disabled={answerBusy || !!checkingName}>Seguir escuchando</button>
-              <button className="btn game-btn-rindo" onClick={handleGiveUp} disabled={answerBusy || !!checkingName}>Me rindo</button>
+              <button className="btn btn-record" onClick={handleKeepListening} disabled={answerBusy || !!checkingName || offline}>Seguir escuchando</button>
+              <button className="btn game-btn-rindo" onClick={handleGiveUp} disabled={answerBusy || !!checkingName || offline}>Me rindo</button>
             </div>
           </>
         )}
@@ -1347,13 +1577,14 @@ export default function Game() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <p className="game-waiting-text">
+            <h2 className="game-waiting-text" tabIndex={-1} ref={phaseHeadingRef}>
               {checkingName ? `${checkingName} tarareó la canción, analizando...` : `${stopperName} está pensando...`}
-            </p>
+            </h2>
             <div className="game-replay">
-              <div className="game-progress-bar game-progress-countdown">
+              <div className="game-progress-bar game-progress-countdown" {...thinkBarProps}>
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
               </div>
+              <span className="game-timer-seconds" aria-hidden="true">{thinkLeft} s</span>
             </div>
           </>
         )}
@@ -1361,7 +1592,7 @@ export default function Game() {
         {/* HUMMING: my turn to hum ("Tarareala vos") */}
         {phase === PHASES.HUMMING && humTurn && (
           <>
-            <p className="game-prompt">🎙️ Te toca tararear</p>
+            <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}><span aria-hidden="true">🎙️ </span>Te toca tararear</h2>
             <p className="game-hint">Solo vos ves la canción. Escuchá un pedacito si querés y después tarareala sin decir la letra ni el nombre.</p>
             {humSongCard}
             {humTurn.previewUrl && (
@@ -1385,8 +1616,8 @@ export default function Game() {
               humEnabled
               onHum={handleHum}
               onRecordingChange={handleHumRecording}
-              busy={answerBusy || !!checkingName}
-              busyText="Analizando tu tarareo..."
+              busy={answerBusy || !!checkingName || offline}
+              busyText={offline ? "Sin conexión, esperá un momento..." : "Analizando tu tarareo..."}
             />
             {humChips}
             {leaveButton}
@@ -1397,13 +1628,13 @@ export default function Game() {
         {phase === PHASES.HUM_WAIT && humTurn && (
           <>
             <div className="game-listening hum-it-mic" aria-hidden="true">🎙️</div>
-            <p className="game-waiting-text">
+            <h2 className="game-waiting-text" tabIndex={-1} ref={phaseHeadingRef}>
               {checkingName
                 ? `Analizando el tarareo de ${checkingName}...`
                 : mode === "in_person"
                   ? `Le toca tararear a ${humTurn.hummerName}: escuchalo en vivo`
                   : `Le toca tararear a ${humTurn.hummerName}...`}
-            </p>
+            </h2>
             {humCountdown}
             {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
             {humChips}
@@ -1414,10 +1645,10 @@ export default function Game() {
         {/* GUESSING: the hum was validated, I guess */}
         {phase === PHASES.GUESSING && humTurn && (
           <>
-            <p className="game-prompt">¿Qué canción tarareó {humTurn.hummerName}?</p>
+            <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}>¿Qué canción tarareó {humTurn.hummerName}?</h2>
             {humTurn.relay && humClipError ? (
               <>
-                <p className="answer-error">No se pudo cargar el tarareo.</p>
+                <p className="answer-error" aria-hidden="true">No se pudo cargar el tarareo.</p>
                 <button type="button" className="btn game-reveal-toggle" onClick={() => loadHumClip(humTurn.clipId)}>
                   Reintentar
                 </button>
@@ -1441,8 +1672,8 @@ export default function Game() {
                 <AnswerInput
                   onPick={handleAnswer}
                   humEnabled={false}
-                  busy={answerBusy}
-                  busyText="Validando tu respuesta..."
+                  busy={answerBusy || offline}
+                  busyText={offline ? "Sin conexión, esperá un momento..." : "Validando tu respuesta..."}
                 />
                 <p className="game-hint">Te queda {attemptsText(humTurn.triesLeft)}</p>
               </>
@@ -1457,7 +1688,7 @@ export default function Game() {
         {/* HUM_DONE: my hum was validated, the others guess */}
         {phase === PHASES.HUM_DONE && humTurn && (
           <>
-            <p className="game-prompt">🎶 ¡Tu tarareo valió!</p>
+            <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}><span aria-hidden="true">🎶 </span>¡Tu tarareo valió!</h2>
             <p className="game-waiting-text">Los demás están adivinando...</p>
             {humSongCard}
             {humCountdown}
@@ -1487,13 +1718,13 @@ export default function Game() {
                   </div>
                   {humWin ? (
                     <>
-                      <p className="game-congrats">¡{winnerName} adivinó el tarareo de {humWin.hummerName}!</p>
+                      <h2 className="game-congrats" tabIndex={-1} ref={phaseHeadingRef}>¡{winnerName} adivinó el tarareo de {humWin.hummerName}!</h2>
                       <p className="game-round-notice">
                         +{humWin.points} para {winnerName}{humWin.hummerPoints ? `, +${humWin.hummerPoints} para ${humWin.hummerName}` : ""}
                       </p>
                     </>
                   ) : (
-                    <p className="game-congrats">{winnerName} adivinó{winMethod === "hum" ? " tarareando" : ""}!</p>
+                    <h2 className="game-congrats" tabIndex={-1} ref={phaseHeadingRef}>{winnerName} adivinó{winMethod === "hum" ? " tarareando" : ""}!</h2>
                   )}
                 </>
               ) : (
@@ -1505,7 +1736,7 @@ export default function Game() {
                       <circle cx="18" cy="16" r="3" />
                     </svg>
                   </div>
-                  <p className="game-congrats">La canción era:</p>
+                  <h2 className="game-congrats" tabIndex={-1} ref={phaseHeadingRef}>La canción era:</h2>
                 </>
               )}
               {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
@@ -1514,7 +1745,7 @@ export default function Game() {
             {/* Song card */}
             {songInfo && (
               <div className="game-song-card">
-                {songInfo.cover && <img src={songInfo.cover} alt="Cover" className="game-song-cover" />}
+                {songInfo.cover && <img src={songInfo.cover} alt="" className="game-song-cover" />}
                 <div className="game-song-info">
                   <span className="game-song-title">{songInfo.title}</span>
                   <span className="game-song-artist">{songInfo.artist}</span>
@@ -1562,13 +1793,13 @@ export default function Game() {
             {/* Admin controls */}
             {isAdmin && (
               <div className="game-round-end-buttons">
-                {!gameOver && <button className="btn btn-record" onClick={handleNextRound}>Siguiente canción</button>}
-                {(!match || gameOver) && <button className="btn game-btn-rindo" onClick={handleBackToLobby}>Volver al lobby</button>}
+                {!gameOver && <button className="btn btn-record" onClick={handleNextRound} disabled={offline}>Siguiente canción</button>}
+                {(!match || gameOver) && <button className="btn game-btn-rindo" onClick={handleBackToLobby} disabled={offline}>Volver al lobby</button>}
               </div>
             )}
             {!isAdmin && match && !gameOver && (
               <div className="game-round-end-buttons">
-                <button className="btn btn-record" onClick={handleNextRound}>Siguiente canción</button>
+                <button className="btn btn-record" onClick={handleNextRound} disabled={offline}>Siguiente canción</button>
               </div>
             )}
             {!isAdmin && !match && (
@@ -1586,7 +1817,7 @@ export default function Game() {
         {/* LEFT: I left the room */}
         {phase === PHASES.LEFT && (
           <>
-            <h1>Saliste de la sala</h1>
+            <h1 tabIndex={-1} ref={phaseHeadingRef}>Saliste de la sala</h1>
             {gameResult && <GameResultPrompt key={gameResult.resultId} result={gameResult} />}
             <div className="game-round-end-buttons">
               <Link to="/game" className="btn btn-record" style={{ textDecoration: "none", textAlign: "center" }}>Volver a salas</Link>
@@ -1597,7 +1828,7 @@ export default function Game() {
         {/* ERROR */}
         {phase === PHASES.ERROR && (
           <>
-            <p className="status error">{error}</p>
+            <h2 className="status error game-error-heading" tabIndex={-1} ref={phaseHeadingRef}>{error}</h2>
             {gameResult && <GameResultPrompt key={gameResult.resultId} result={gameResult} />}
             <div className="game-round-end-buttons">
               {roomClosed ? (
@@ -1612,19 +1843,29 @@ export default function Game() {
           </>
         )}
 
-        {/* Player join/leave notices */}
-        {toasts.length > 0 && (
-          <div className="game-toasts" role="status" aria-live="polite">
-            {toasts.map((t) => (
-              <p key={t.id} className={`game-toast${t.good ? " good" : ""}`}>{t.text}</p>
-            ))}
-          </div>
-        )}
+        {/* Player join/leave notices (always mounted live region) */}
+        <div className="game-toasts" role="status" aria-live="polite">
+          {toasts.map((t) => (
+            <p key={t.id} className={`game-toast${t.good ? " good" : ""}`}>{t.text}</p>
+          ))}
+        </div>
 
-        {/* Floating error toast */}
-        {error && phase !== PHASES.ERROR && (
-          <p className="game-error-toast" onClick={() => setError(null)}>{error}</p>
-        )}
+        {/* Game events for screen readers (always mounted live region) */}
+        <div className="sr-only" role="status">
+          {announcement && <p key={announcement.id}>{announcement.text}</p>}
+        </div>
+
+        {/* Floating error toast (always mounted live region) */}
+        <div className="game-live" role="alert">
+          {error && phase !== PHASES.ERROR && (
+            <div className="game-error-toast">
+              <span>{error}</span>
+              <button type="button" className="game-error-toast-close" aria-label="Cerrar aviso" onClick={() => setError(null)}>
+                <span aria-hidden="true">✕</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
