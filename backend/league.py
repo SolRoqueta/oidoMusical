@@ -1,11 +1,14 @@
 """Liga semanal entre amigos (#85): points of the week, Monday to Sunday, Argentina time.
 
 Only results the server recorded count:
-- Solo (game_results, mode "solo"): SOLO_POINTS_PER_HIT per song guessed.
+- Solo (game_results, mode "solo"): SOLO_POINTS_PER_HIT per song guessed, up to
+  SOLO_DAILY_CAP points per Argentine day. Only league_score counts: rounds of a post's
+  song (#58) are left out (its song is known in advance), and so are rows saved
+  before the column existed.
 - Room games (game_results, in_person/online): ROOM_PLACE_POINTS by place (1st, 2nd,
-  3rd), ROOM_PLAYED_POINTS for any other place. Only games of at least ROOM_MIN_PLAYERS
-  players and ROOM_MIN_ROUNDS rounds; a player with several rows of one game (left
-  and came back) counts once, with their best place.
+  3rd), ROOM_PLAYED_POINTS for any other place, or for leaving before the game's last
+  round. Only games that had at least ROOM_MIN_PLAYERS players (the most rows of the
+  game said) and in which the player played at least ROOM_MIN_ROUNDS rounds.
 - Desafío del día (daily_results, solved): DAILY_POINTS by the seconds it took.
 
 Each user's league is themselves and their accepted friends. Ties share the place.
@@ -16,7 +19,9 @@ week (INSERT IGNORE, so only one request closes it), and in that same transactio
 every winner gets their badge (league_wins), a "league" post and a league_win
 notification. A winner is a user with points who is first in their own league
 (ties included) and had at least one friend who scored that week. Weeks nobody
-asked about are closed late, up to CATCH_UP_WEEKS back.
+asked about are closed late, up to CATCH_UP_WEEKS back. The first close ever (no
+league_weeks row yet) only marks the week, without winners: its games were played
+before the league existed.
 """
 
 import json
@@ -38,6 +43,7 @@ router = APIRouter(prefix="/league", tags=["league"])
 logger = logging.getLogger("oido.league")
 
 SOLO_POINTS_PER_HIT = 1
+SOLO_DAILY_CAP = 30
 ROOM_PLACE_POINTS = (5, 3, 2)
 ROOM_PLAYED_POINTS = 1
 ROOM_MIN_PLAYERS = 2
@@ -62,10 +68,17 @@ def week_bounds(start: date) -> tuple[datetime, datetime]:
     return begin, datetime.combine(start + timedelta(days=7), time(0), tzinfo=AR_TZ)
 
 
-def room_points(place: int | None, players: int, rounds: int) -> int:
+def room_points(place: int | None, players: int, rounds: int, game_rounds: int | None = None) -> int:
+    """`players`: the most the game had; `rounds`: the player's; `game_rounds`: the game's."""
     if players < ROOM_MIN_PLAYERS or rounds < ROOM_MIN_ROUNDS or not place:
         return 0
+    if game_rounds is not None and rounds < game_rounds:
+        return ROOM_PLAYED_POINTS
     return ROOM_PLACE_POINTS[place - 1] if place <= len(ROOM_PLACE_POINTS) else ROOM_PLAYED_POINTS
+
+
+def solo_points(hits_by_day: dict[date, int]) -> int:
+    return sum(min(hits * SOLO_POINTS_PER_HIT, SOLO_DAILY_CAP) for hits in hits_by_day.values())
 
 
 def league_winners(points: dict[int, int], friend_pairs: list[tuple[int, int]]) -> set[int]:
@@ -88,11 +101,13 @@ def week_points(cursor, start: date, user_ids: list[int] | None = None) -> dict[
     `user_ids` limits it to those users (None: everyone). `cursor` must be a dictionary cursor.
     """
     begin, end = week_bounds(start)
-    filter_sql, filter_args = "", []
+    filter_sql, room_filter_sql, filter_args = "", "", []
     if user_ids is not None:
         if not user_ids:
             return {}
-        filter_sql = f" AND user_id IN ({','.join(['%s'] * len(user_ids))})"
+        placeholders = ",".join(["%s"] * len(user_ids))
+        filter_sql = f" AND user_id IN ({placeholders})"
+        room_filter_sql = f" AND r.user_id IN ({placeholders})"
         filter_args = list(user_ids)
     # FROM_UNIXTIME gives the instant in the DB session time zone, the one TIMESTAMPs are read in.
     span = "created_at >= FROM_UNIXTIME(%s) AND created_at < FROM_UNIXTIME(%s)"
@@ -106,20 +121,32 @@ def week_points(cursor, start: date, user_ids: list[int] | None = None) -> dict[
             row["points"] += value
 
     cursor.execute(
-        f"SELECT user_id, SUM(score) AS hits FROM game_results WHERE mode = %s AND {span}{filter_sql}"
-        " GROUP BY user_id",
+        "SELECT user_id, UNIX_TIMESTAMP(created_at) AS ts, league_score FROM game_results"
+        f" WHERE mode = %s AND league_score > 0 AND {span}{filter_sql}",
         [game_results.MODE_SOLO, *span_args, *filter_args],
     )
+    solo_days: dict[int, dict[date, int]] = {}
     for r in cursor.fetchall():
-        add(r["user_id"], "solo", int(r["hits"] or 0) * SOLO_POINTS_PER_HIT)
+        day = datetime.fromtimestamp(int(r["ts"]), AR_TZ).date()
+        days = solo_days.setdefault(r["user_id"], {})
+        days[day] = days.get(day, 0) + r["league_score"]
+    for uid, days in solo_days.items():
+        add(uid, "solo", solo_points(days))
 
+    # One row per player per game: their best place and rounds, and the game's most
+    # players and rounds (a player who left early has fewer rounds than the game).
+    room_span = span.replace("created_at", "r.created_at")
     cursor.execute(
-        "SELECT user_id, MIN(place) AS place, MAX(players) AS players, MAX(rounds) AS rounds FROM game_results"
-        f" WHERE mode IN (%s, %s) AND game_key IS NOT NULL AND {span}{filter_sql} GROUP BY user_id, game_key",
-        [*game.ROOM_MODES, *span_args, *filter_args],
+        "SELECT r.user_id, MIN(r.place) AS place, MAX(r.rounds) AS rounds, MAX(g.players) AS players,"
+        " MAX(g.rounds) AS game_rounds FROM game_results r JOIN ("
+        "SELECT game_key, MAX(players) AS players, MAX(rounds) AS rounds FROM game_results"
+        f" WHERE mode IN (%s, %s) AND game_key IS NOT NULL AND {span} GROUP BY game_key"
+        f") g ON g.game_key = r.game_key WHERE r.mode IN (%s, %s) AND {room_span}{room_filter_sql}"
+        " GROUP BY r.user_id, r.game_key",
+        [*game.ROOM_MODES, *span_args, *game.ROOM_MODES, *span_args, *filter_args],
     )
     for r in cursor.fetchall():
-        add(r["user_id"], "rooms", room_points(r["place"], r["players"], r["rounds"]))
+        add(r["user_id"], "rooms", room_points(r["place"], r["players"], r["rounds"], r["game_rounds"]))
 
     cursor.execute(
         "SELECT user_id, seconds_used FROM daily_results WHERE solved = 1 AND finished = 1"
@@ -191,8 +218,12 @@ def close_due_weeks(now: datetime | None = None) -> None:
     try:
         cursor.execute("SELECT MAX(week_start) AS latest FROM league_weeks")
         latest = cursor.fetchone()["latest"]
-        first = due if latest is None else latest + timedelta(days=7)
-        week = max(first, due - timedelta(days=7 * (CATCH_UP_WEEKS - 1)))
+        if latest is None:
+            cursor.execute("INSERT IGNORE INTO league_weeks (week_start) VALUES (%s)", (due,))
+            conn.commit()
+            _closed_through = due
+            return
+        week = max(latest + timedelta(days=7), due - timedelta(days=7 * (CATCH_UP_WEEKS - 1)))
         while week <= due:
             _close_week(conn, cursor, week)
             week += timedelta(days=7)

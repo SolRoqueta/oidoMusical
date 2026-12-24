@@ -119,8 +119,8 @@ export default function League() {
         <details className="league-rules">
           <summary>¿Cómo se suman puntos?</summary>
           <ul>
-            <li>Solitario: 1 punto por cada canción que adivinás.</li>
-            <li>Salas (de 2 jugadores o más y al menos 3 rondas): 5 puntos si salís 1.º, 3 si salís 2.º, 2 si salís 3.º y 1 si jugaste.</li>
+            <li>Solitario: 1 punto por cada canción que adivinás, hasta 30 puntos por día. Las canciones de publicaciones no suman.</li>
+            <li>Salas (de 2 jugadores o más, jugando al menos 3 rondas): 5 puntos si salís 1.º, 3 si salís 2.º, 2 si salís 3.º y 1 si jugaste o te fuiste antes de que termine.</li>
             <li>Desafío del día: 10 puntos si la sacás en 1s, 8 en 2s, 6 en 4s, 4 en 8s y 2 en 16s.</li>
             <li>La semana va de lunes a domingo (hora argentina). El lunes gana quien sale 1.º en su propia liga (vos y tus amigos), siempre que algún amigo haya sumado puntos; si hay empate, ganan todos los empatados.</li>
           </ul>
