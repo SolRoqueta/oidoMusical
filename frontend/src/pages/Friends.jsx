@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getAvatarEmoji } from "./Profile";
@@ -24,6 +24,7 @@ export default function Friends() {
   const [error, setError] = useState(null);
   const [friendToRemove, setFriendToRemove] = useState(null);
   const [removing, setRemoving] = useState(false);
+  const friendsListRef = useRef(null);
 
   const loadFriends = useCallback(async () => {
     const data = await getFriends();
@@ -203,7 +204,7 @@ export default function Friends() {
 
             {/* Friends Tab */}
             {tab === "friends" && (
-              <div className="friends-list">
+              <div className="friends-list" ref={friendsListRef} tabIndex={-1} aria-label="Tus amigos">
                 {friends.length === 0 ? (
                   <p className="admin-history-empty">No tienes amigos aun. Busca usuarios para agregar.</p>
                 ) : (
@@ -283,6 +284,7 @@ export default function Friends() {
         busy={removing}
         onConfirm={handleRemove}
         onCancel={() => setFriendToRemove(null)}
+        returnFocusRef={friendsListRef}
       />
     </div>
   );

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { getHistory, clearHistory } from "../utils/history";
 import ConfirmDialog from "./ConfirmDialog";
 
@@ -6,19 +6,26 @@ export default function SearchHistory({ refreshKey, onClear }) {
   const [history, setHistory] = useState([]);
   const [confirming, setConfirming] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [cleared, setCleared] = useState(false);
+  const [clearError, setClearError] = useState(null);
+  const clearedRef = useRef(null);
 
   useEffect(() => {
     getHistory().then(setHistory);
   }, [refreshKey]);
 
-  if (history.length === 0) return null;
+  if (history.length === 0 && !cleared) return null;
 
   const handleClear = async () => {
     setClearing(true);
+    setClearError(null);
     try {
       await clearHistory();
       setHistory([]);
+      setCleared(true);
       onClear?.();
+    } catch {
+      setClearError("No se pudo borrar el historial. Intentá de nuevo.");
     } finally {
       setClearing(false);
       setConfirming(false);
@@ -43,10 +50,18 @@ export default function SearchHistory({ refreshKey, onClear }) {
     <div className="history">
       <div className="history-header">
         <h2>Historial</h2>
-        <button className="btn-clear" onClick={() => setConfirming(true)}>
-          Limpiar historial
-        </button>
+        {history.length > 0 && (
+          <button className="btn-clear" onClick={() => setConfirming(true)}>
+            Limpiar historial
+          </button>
+        )}
       </div>
+      {clearError && <p className="status error" role="alert">{clearError}</p>}
+      {history.length === 0 && (
+        <p ref={clearedRef} className="status" role="status" tabIndex={-1}>
+          Borraste tu historial.
+        </p>
+      )}
       <ConfirmDialog
         open={confirming}
         title="¿Borrar el historial?"
@@ -56,6 +71,7 @@ export default function SearchHistory({ refreshKey, onClear }) {
         busy={clearing}
         onConfirm={handleClear}
         onCancel={() => setConfirming(false)}
+        returnFocusRef={clearedRef}
       />
       <ul className="song-list">
         {history.map((entry) => (

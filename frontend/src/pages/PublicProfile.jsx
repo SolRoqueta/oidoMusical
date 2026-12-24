@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, Link, Navigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getAvatarEmoji } from "./Profile";
@@ -14,6 +14,7 @@ export default function PublicProfile() {
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const actionRef = useRef(null);
 
   const loadProfile = useCallback(async () => {
     try {
@@ -129,7 +130,7 @@ export default function PublicProfile() {
 
         {error && <p className="auth-error">{error}</p>}
 
-        {profile.role !== "admin" && <div className="public-profile-action">
+        {profile.role !== "admin" && <div className="public-profile-action" ref={actionRef} tabIndex={-1}>
           {profile.friendshipStatus === "accepted" ? (
             <button
               className="btn-friend-remove-lg"
@@ -188,6 +189,7 @@ export default function PublicProfile() {
         busy={actionLoading}
         onConfirm={handleRemoveFriend}
         onCancel={() => setConfirmingRemove(false)}
+        returnFocusRef={actionRef}
       />
     </div>
   );

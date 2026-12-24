@@ -3,7 +3,14 @@ import { useEffect, useId, useRef } from "react";
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 // Accessible in-app replacement for window.confirm(). Focus starts on the cancel
-// button so Enter never triggers a destructive action by accident.
+// button so Enter never triggers a destructive action by accident. When the
+// opener is gone after confirming (e.g. its row was deleted), focus goes to
+// returnFocusRef instead of falling back to <body>.
+// Read at close time on purpose: the fallback node may only exist after the confirmed change renders.
+function focusFallback(ref) {
+  ref?.current?.focus();
+}
+
 export default function ConfirmDialog({
   open,
   title,
@@ -14,6 +21,7 @@ export default function ConfirmDialog({
   busy = false,
   onConfirm,
   onCancel,
+  returnFocusRef,
 }) {
   const titleId = useId();
   const messageId = useId();
@@ -30,6 +38,8 @@ export default function ConfirmDialog({
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     cancelRef.current?.focus();
 
     const handleKeyDown = (e) => {
@@ -62,9 +72,11 @@ export default function ConfirmDialog({
     document.addEventListener("keydown", handleKeyDown);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+      else focusFallback(returnFocusRef);
     };
-  }, [open]);
+  }, [open, returnFocusRef]);
 
   if (!open) return null;
 
