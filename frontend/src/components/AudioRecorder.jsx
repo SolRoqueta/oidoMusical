@@ -249,7 +249,7 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
               </ul>
             </>
           ) : (
-            <p className="status">No se encontraron coincidencias. Intenta de nuevo.</p>
+            <p className="status">No se encontraron coincidencias. Intentá de nuevo.</p>
           )}
         </div>
       )}
