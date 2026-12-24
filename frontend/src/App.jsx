@@ -12,9 +12,11 @@ import GameRooms from "./pages/GameRooms";
 import Friends from "./pages/Friends";
 import PublicProfile from "./pages/PublicProfile";
 import Invite from "./pages/Invite";
+import RoomInvite from "./pages/RoomInvite";
 import Home from "./pages/Home";
 import NotificationBell from "./components/NotificationBell";
 import Daily from "./pages/Daily";
+import League from "./pages/League";
 import "./App.css";
 
 function App() {
@@ -161,6 +163,14 @@ function App() {
           }
         />
         <Route
+          path="/league"
+          element={
+            <ProtectedRoute>
+              {user?.role === "admin" ? <Navigate to="/admin" replace /> : <League />}
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/friends"
           element={
             <ProtectedRoute>
@@ -181,6 +191,14 @@ function App() {
           element={
             <ProtectedRoute>
               <Invite />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/room-invite/:token"
+          element={
+            <ProtectedRoute>
+              <RoomInvite />
             </ProtectedRoute>
           }
         />

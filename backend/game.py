@@ -13,12 +13,13 @@ from fastapi import APIRouter, HTTPException, Depends, Query, WebSocket, WebSock
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
-from auth import get_current_user, decode_login_token
+from auth import get_current_user, decode_login_token, create_room_invite_token, decode_room_invite_token
 from database import get_connection
 import game_results
 import recognition
 from posts import can_view_post, parse_json_object
 from notifications import notify
+from social import send_pending_request, friend_offer_status
 
 load_dotenv()
 
@@ -41,6 +42,9 @@ PREVIEW_SECONDS = 30  # Max listening time per round (Deezer previews are 30s)
 THINK_SECONDS = 30    # Time the stopper has to type or hum the answer
 RECONNECT_GRACE_SECONDS = 30  # How long a player who drops mid-game (or the creator, anytime) keeps their seat
 ROOM_CLOSED_MESSAGE = "El creador cerró la sala"
+# Seats for players who came through an invite link (#83); friends the creator invited are not capped.
+MAX_ROOM_PLAYERS = 10
+ROOM_FULL_MESSAGE = f"La sala está llena (máximo {MAX_ROOM_PLAYERS} jugadores)."
 
 # Game modes the creator picks in the lobby: in person the song only plays on
 # the creator's device, online it plays on everyone's.
@@ -111,17 +115,26 @@ _solo_runs: dict[int, dict] = {}
 SOLO_RUN_TTL = 6 * 3600  # an abandoned run is forgotten after this long
 
 
+# Solo variants whose hits count for the weekly league: "decade" is one of six
+# buttons, so it could be farmed without knowing the songs.
+LEAGUE_SOLO_VARIANTS = (VARIANT_NORMAL, VARIANT_INTRO, VARIANT_ARTIST)
+
+
 def _new_solo_run(variant: str = VARIANT_NORMAL) -> dict:
     return {
-        "hits": 0, "rounds": 0, "streak": 0, "best_streak": 0, "pending": None, "played": [],
-        "variant": variant, "updated_at": time.time(),
+        "hits": 0, "league_hits": 0, "rounds": 0, "streak": 0, "best_streak": 0,
+        "pending": None, "pending_post": False, "played": [], "variant": variant, "updated_at": time.time(),
     }
 
 
 def _count_solo_round(run: dict, hit: bool):
+    """`run["pending_post"]`: the round was a post's song (#58), known in advance, so its
+    hit doesn't count for the weekly league (nor do hits in variants outside LEAGUE_SOLO_VARIANTS)."""
     run["rounds"] += 1
     if hit:
         run["hits"] += 1
+        if not run.get("pending_post") and run.get("variant", VARIANT_NORMAL) in LEAGUE_SOLO_VARIANTS:
+            run["league_hits"] += 1
         run["streak"] += 1
         run["best_streak"] = max(run["best_streak"], run["streak"])
     else:
@@ -161,6 +174,7 @@ async def _finish_solo_run(user_id: int) -> dict | None:
         "players": 1,
         "best_streak": run["best_streak"],
         "variant": run["variant"],
+        "league_score": run.get("league_hits", 0),
     }
     try:
         (result_id,) = await asyncio.to_thread(game_results.save_results, [row])
@@ -439,6 +453,7 @@ async def _fetch_track(track_id: int) -> dict | None:
 # Deezer artists seen in search results, like _track_cache
 _artist_cache: dict[int, dict] = {}
 # Release year of chart tracks (None: Deezer has no usable date), so a track is looked up once
+DEEZER_NO_DATA = 800  # Deezer's error code for a track that doesn't exist
 _year_cache: dict[int, int | None] = {}
 
 
@@ -514,7 +529,18 @@ async def _track_year(track_id: int) -> int | None:
         # Not cached: it may work next time
         logger.warning("Deezer track %s release date lookup failed: %s", track_id, e)
         return None
-    year = _release_year(data.get("release_date")) if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        return None
+    error = data.get("error")
+    if error:
+        # Deezer answers errors (quota exceeded, ...) with a 200: only "no data" means the
+        # track really doesn't exist; anything else may work next time, so it isn't cached.
+        if not (isinstance(error, dict) and error.get("code") == DEEZER_NO_DATA):
+            logger.warning("Deezer track %s release date lookup failed: %s", track_id, error)
+            return None
+        year = None
+    else:
+        year = _release_year(data.get("release_date"))
     if len(_year_cache) >= TRACK_CACHE_MAX:
         _year_cache.clear()
     _year_cache[track_id] = year
@@ -695,6 +721,7 @@ async def get_song(
     }
     _settle_pending_round(run)
     run["pending"] = token
+    run["pending_post"] = post_id is not None
 
     return {
         "sessionToken": token,
@@ -856,6 +883,8 @@ class RoomState:
         self.creator_id = creator_id
         self.creator_username = creator_username
         self.invited_ids = invited_ids
+        # Users who got access through an invite link (#83), the ones MAX_ROOM_PLAYERS applies to.
+        self.link_ids: set[int] = set()
         self.created_at = time.time()
         self.state: str = self.LOBBY
         self.players: dict[int, PlayerConnection] = {}
@@ -923,6 +952,9 @@ class RoomState:
 
         if self.state != self.LOBBY:
             await _reject_ws(pc.ws, "La partida ya comenzó. Espera a que vuelvan al lobby.", fatal=True)
+            return None
+        if pc.user_id in self.link_ids and len(self.players) >= MAX_ROOM_PLAYERS:
+            await _reject_ws(pc.ws, ROOM_FULL_MESSAGE, fatal=True)
             return None
         self.players[pc.user_id] = pc
         logger.info("room=%s user_id=%s joined (%d players)", self.room_id, pc.user_id, len(self.players))
@@ -1591,19 +1623,25 @@ class RoomState:
         return True
 
     def _places(self) -> dict[int, int]:
-        """user_id -> place among the players in the room.
+        """user_id -> place.
 
-        By score; in sudden death those still standing go first (by score),
-        then the knocked out, the last one out first.
+        By score among the players in the room. In sudden death, among everyone
+        who started: those still standing first (by score), then the knocked out
+        (including those who left), the last one out first.
         """
         if self.variant != VARIANT_SUDDEN_DEATH:
             return game_results.competition_places({p.user_id: p.score for p in self.players.values()})
         standing = {p.user_id: p.score for p in self.players.values() if not p.eliminated}
         places = game_results.competition_places(standing)
-        out = [uid for uid in reversed(self.eliminated_order) if uid in self.players]
-        for i, uid in enumerate(out):
+        for i, uid in enumerate(reversed(self.eliminated_order)):
             places[uid] = len(standing) + i + 1
         return places
+
+    def _result_players(self) -> int:
+        """How many players a result is out of: in sudden death, everyone who started (#80)."""
+        if self.variant == VARIANT_SUDDEN_DEATH:
+            return max(self.starting_players, len(self.players))
+        return len(self.players)
 
     # ── Results (#54) ──
 
@@ -1625,8 +1663,8 @@ class RoomState:
                 "game_key": self.game_key,
                 "score": pc.score,
                 "rounds": self.rounds_played,
-                "place": places.get(pc.user_id, len(self.players)),
-                "players": len(self.players),
+                "place": places.get(pc.user_id, self._result_players()),
+                "players": self._result_players(),
             })
             for pc in players
         ]
@@ -1800,6 +1838,110 @@ async def close_room(room_id: str, user: dict = Depends(get_current_user)):
     logger.info("room=%s closed by creator user_id=%s", room_id, user["id"])
     await current_room.close()
     return {"message": "Sala cerrada"}
+
+
+# ── Room invite links (#83) ──
+#
+# Anyone in a room can share a signed link (/room-invite/<token>, valid
+# ROOM_INVITE_EXPIRATION_HOURS hours and only while that room exists). Opening it
+# grants access to that room alone, as if the creator had invited the user. The
+# seat cap is checked here as an early answer and again when the WebSocket takes the seat.
+
+ROOM_INVITE_INVALID = "El link de la sala no es válido. Pedile a quien te invitó que te comparta uno nuevo."
+ROOM_INVITE_EXPIRED = "El link de la sala venció. Pedile a quien te invitó que te comparta uno nuevo."
+ROOM_INVITE_CLOSED = "La sala ya se cerró. Pedile a quien te invitó que arme una nueva."
+ROOM_INVITE_STARTED = "La partida ya comenzó. Esperá a que vuelvan al lobby y abrí el link de nuevo."
+
+
+def _has_room_access(room: RoomState, user_id: int) -> bool:
+    return user_id == room.creator_id or user_id in room.invited_ids
+
+
+def _decode_room_invite(token: str) -> dict:
+    try:
+        return decode_room_invite_token(token)
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=410, detail=ROOM_INVITE_EXPIRED)
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=400, detail=ROOM_INVITE_INVALID)
+
+
+def _resolve_room_invite(token: str) -> tuple[RoomState, int]:
+    """The room a valid invite token opens, and who shared it. Raises HTTPException otherwise."""
+    claims = _decode_room_invite(token)
+    room = rooms.get(claims["room_id"])
+    if not room or int(room.created_at) != claims["room_created_at"]:
+        raise HTTPException(status_code=410, detail=ROOM_INVITE_CLOSED)
+    if not _has_room_access(room, claims["inviter_id"]):
+        raise HTTPException(status_code=400, detail=ROOM_INVITE_INVALID)
+    return room, claims["inviter_id"]
+
+
+def _join_via_invite(room: RoomState, user_id: int):
+    """Grant `user_id` access to the room, or raise why they can't join now."""
+    if user_id in room.players:
+        return  # Already seated (e.g. reconnecting mid-game)
+    if room.state != RoomState.LOBBY:
+        raise HTTPException(status_code=409, detail=ROOM_INVITE_STARTED)
+    if _has_room_access(room, user_id) and user_id not in room.link_ids:
+        return
+    if len(room.players) >= MAX_ROOM_PLAYERS:
+        raise HTTPException(status_code=409, detail=ROOM_FULL_MESSAGE)
+    room.invited_ids.add(user_id)
+    room.link_ids.add(user_id)
+
+
+@router.post("/rooms/{room_id}/invite-link")
+def create_room_invite(room_id: str, user: dict = Depends(get_current_user)):
+    current_room = rooms.get(room_id)
+    if not current_room:
+        raise HTTPException(status_code=404, detail="Sala no encontrada")
+    if not _has_room_access(current_room, user["id"]):
+        raise HTTPException(status_code=403, detail="No tienes acceso a esta sala")
+    token, expires_at = create_room_invite_token(user["id"], room_id, current_room.created_at)
+    return {"token": token, "path": f"/room-invite/{token}", "expiresAt": expires_at.isoformat()}
+
+
+@router.post("/room-invite/{token}/join")
+def join_room_invite(token: str, user: dict = Depends(get_current_user)):
+    room, inviter_id = _resolve_room_invite(token)
+    _join_via_invite(room, user["id"])
+    logger.info("room=%s user_id=%s joined via link from user_id=%s", room.room_id, user["id"], inviter_id)
+
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT id, username, avatar FROM users WHERE id = %s", (inviter_id,))
+        inviter = cursor.fetchone()
+        friend_status = friend_offer_status(cursor, user["id"], inviter_id) if inviter else None
+    finally:
+        cursor.close()
+        conn.close()
+    return {
+        "roomId": room.room_id,
+        "inviter": {
+            "id": inviter_id,
+            "username": inviter["username"] if inviter else None,
+            "avatar": (inviter.get("avatar") if inviter else None) or "default",
+        },
+        "friendStatus": friend_status,
+    }
+
+
+@router.post("/room-invite/{token}/request")
+def request_from_room_invite(token: str, user: dict = Depends(get_current_user)):
+    """Pending friend request to whoever shared the link (never auto-accepted)."""
+    inviter_id = _decode_room_invite(token)["inviter_id"]
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        status = friend_offer_status(cursor, user["id"], inviter_id)
+        if status in (None, "self"):
+            raise HTTPException(status_code=400, detail="No podés mandarle una solicitud de amistad desde este link")
+        return send_pending_request(conn, cursor, user["id"], inviter_id)
+    finally:
+        cursor.close()
+        conn.close()
 
 
 @router.post("/rooms/{room_id}/hum")

@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { closeRoom } from "../utils/gameRooms";
 import VariantAnswer from "../components/VariantAnswer";
 import GameResultPrompt from "../components/GameResultPrompt";
+import RoomInviteLink from "../components/RoomInviteLink";
 import { VARIANTS, variantById, answerPrompt, answerPayload, decadeLabel, guessText } from "../utils/gameVariants";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
@@ -870,6 +871,8 @@ export default function Game() {
                 ))}
               </div>
             </div>
+
+            <RoomInviteLink roomId={roomId} hostName={creatorName} />
 
             {/* Game mode: the creator picks, everyone sees it */}
             <div className="game-mode-section">

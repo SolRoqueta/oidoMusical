@@ -33,6 +33,7 @@ from daily import router as daily_router
 from post_comments import router as post_comments_router
 from reports import router as reports_router, admin_router as admin_reports_router
 from notifications import router as notifications_router
+from league import router as league_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -91,6 +92,7 @@ app.include_router(post_comments_router)
 app.include_router(reports_router)
 app.include_router(admin_reports_router)
 app.include_router(notifications_router)
+app.include_router(league_router)
 
 
 MAX_AUDIO_BYTES = 5 * 1024 * 1024  # 5 MB
