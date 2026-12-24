@@ -465,20 +465,21 @@ async def get_song(
             logger.exception("could not save the previous solo run of user_id=%s", user["id"])
             _solo_runs.pop(user["id"], None)
 
-    played = list(_solo_runs.get(user["id"], {}).get("played", []))
     if post_id is not None:
         deezer_id, _ = await asyncio.to_thread(_post_song, user["id"], post_id)
         track = await _fetch_track(deezer_id)
         if track is None:
             raise HTTPException(status_code=502, detail="No se pudo cargar la canción de la publicación")
-        _remember_played(played, track.get("id"))
+        run = _solo_runs.setdefault(user["id"], _new_solo_run())
+        _remember_played(run["played"], track.get("id"))
     else:
         chosen = [g for g in genre_ids if g] or ([genre_id] if genre_id else [])
         genre = random.choice(chosen) if chosen else 0
         tracks = await _fetch_chart_tracks(genre)
         if not tracks:
             raise HTTPException(status_code=503, detail="No hay canciones disponibles")
-        track = _pick_unplayed(tracks, played)
+        run = _solo_runs.setdefault(user["id"], _new_solo_run())
+        track = _pick_unplayed(tracks, run["played"])
 
     token = secrets.token_urlsafe(32)
     _sessions[token] = {
@@ -491,8 +492,6 @@ async def get_song(
         "user_id": user["id"],
         "created_at": time.time(),
     }
-    run = _solo_runs.setdefault(user["id"], _new_solo_run())
-    run["played"] = played
     _settle_pending_round(run)
     run["pending"] = token
 
