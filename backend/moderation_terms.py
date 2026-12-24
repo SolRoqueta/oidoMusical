@@ -14,6 +14,8 @@ Per category:
                 Keep them free of innocent words that contain them.
 
 Criteria and limits:
+- "insults" goes first so an insult that uses a sexual word ("hijo de puta", "puto")
+  gets the insult message, not the sexual one.
 - Everyday rioplatense words with an innocent meaning are left out on purpose
   ("boludo", "paja", "crack", "bomba", "me mata", "coca", "paco", "negro").
 - Politics only covers explicit terms (parties, movements, well-known politicians,
@@ -24,24 +26,33 @@ Criteria and limits:
 """
 
 TERMS = {
+    "insults": {
+        "words": [
+            "puto", "putos", "sorete", "soretes", "garca", "garcas", "pajero", "pajera",
+            "pajeros", "pajeras", "culiado", "culiada", "culeado", "culiao", "hdp", "lpm",
+            "lpqtp", "ctm",
+            "asshole", "assholes", "bitch", "bitches",
+        ],
+        "stems": [],
+        "phrases": [
+            "hijo de puta", "hija de puta", "hijos de puta", "la concha de", "concha de tu",
+            "concha de la lora", "la puta madre",
+        ],
+        "substrings": ["pelotud", "conchud", "hijodeput", "conchadetu"],
+    },
     "sexual": {
         "words": [
             "pija", "pijas", "verga", "vergas", "chota", "chotas", "garcha", "garchar",
             "garche", "garchamos", "coger", "cogerte", "cogemos", "cogiendo", "cogida", "cogidas",
-            "conchudo", "conchuda", "conchudos", "conchudas", "orto", "ortos", "culo", "culos",
-            "culiado", "culeado", "culiao", "petera", "peteros", "pajero", "pajera",
-            "pajeros", "tetas", "tetona", "tetonas", "porno", "porn", "xxx", "nudes", "hentai",
-            "hijodeputa", "hdp", "lpm", "lpqtp", "ctm",
+            "orto", "ortos", "culo", "culos", "petera", "peteros",
+            "tetas", "tetona", "tetonas", "porno", "porn", "xxx", "nudes", "hentai",
             "fuck", "fucks", "fucked", "fucker", "fuckers", "fucking", "motherfucker", "fck",
             "cunt", "cunts", "dick", "dicks", "cock", "cocks", "pussy", "whore", "whores",
             "slut", "sluts", "blowjob", "dildo", "boobs", "tits", "orgasms",
         ],
         "stems": ["put", "masturb", "orgasm", "prostitut", "pornograf"],
-        "phrases": [
-            "hijo de puta", "hija de puta", "la concha de", "concha de tu", "concha de la lora",
-            "la puta madre", "chupame la", "sexo oral",
-        ],
-        "substrings": ["hijodeput", "fuck", "porno", "conchadetu", "pornhub", "xvideos"],
+        "phrases": ["chupame la", "sexo oral"],
+        "substrings": ["fuck", "porno", "pornhub", "xvideos"],
     },
     "violence": {
         "words": [
@@ -109,9 +120,18 @@ TERMS = {
 }
 
 CATEGORY_LABELS = {
-    "sexual": "sexual o explícito",
-    "violence": "violento",
-    "hate": "discriminatorio",
-    "drugs": "sobre drogas",
-    "politics": "político",
+    "insults": "insultos o groserías, que no están permitidos",
+    "sexual": "contenido sexual o explícito, que no está permitido",
+    "violence": "contenido violento, que no está permitido",
+    "hate": "contenido discriminatorio, que no está permitido",
+    "drugs": "contenido sobre drogas, que no está permitido",
+    "politics": "contenido político, que no está permitido",
+}
+
+# Stricter extras for usernames only: words that are innocent in running text
+# ("forro": a lining or the Brazilian genre forró) but read as an insult as a name.
+USERNAME_TERMS = {
+    "insults": {
+        "words": ["forro", "forra", "forros", "forras", "forrazo"],
+    },
 }

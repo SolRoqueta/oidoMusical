@@ -11,7 +11,7 @@ The check is delegated to a provider chosen with MODERATION_PROVIDER:
 
 To add another provider (e.g. "claude": the word list first, then an LLM with the
 PG-13 criteria for what the list cannot judge), write a class with
-`check(text) -> category | None` and register it in PROVIDERS. Callers do not change.
+`check(text, field) -> category | None` and register it in PROVIDERS. Callers do not change.
 """
 
 import os
@@ -21,7 +21,7 @@ import unicodedata
 
 from fastapi import HTTPException
 
-from moderation_terms import TERMS, CATEGORY_LABELS
+from moderation_terms import TERMS, USERNAME_TERMS, CATEGORY_LABELS
 
 logger = logging.getLogger("oido.moderation")
 
@@ -91,24 +91,31 @@ def normalize(text: str) -> list[tuple[str, str, str]]:
 class WordlistProvider:
     name = "wordlist"
 
-    def __init__(self, terms: dict):
-        self._categories = []
-        for category, entries in terms.items():
-            self._categories.append((
+    def __init__(self, terms: dict, username_terms: dict):
+        self._categories = self._compile(terms)
+        self._username_categories = self._compile(username_terms) + self._categories
+
+    @staticmethod
+    def _compile(terms: dict) -> list:
+        return [
+            (
                 category,
                 frozenset(entries.get("words", [])),
                 tuple(entries.get("stems", [])),
                 tuple(f" {p} " for p in entries.get("phrases", [])),
                 tuple(entries.get("substrings", [])),
-            ))
+            )
+            for category, entries in terms.items()
+        ]
 
-    def check(self, text: str) -> str | None:
+    def check(self, text: str, field: str) -> str | None:
         """Return the category of the first blocked term found, or None."""
         words = normalize(text)
         if not words:
             return None
         lines = [" " + " ".join(w[i] for w in words) + " " for i in (1, 2)]
-        for category, exact, stems, phrases, substrings in self._categories:
+        categories = self._username_categories if field == "username" else self._categories
+        for category, exact, stems, phrases, substrings in categories:
             for word_forms in words:
                 for form in set(word_forms):
                     if form in exact:
@@ -123,7 +130,7 @@ class WordlistProvider:
 
 
 PROVIDERS = {
-    "wordlist": lambda: WordlistProvider(TERMS),
+    "wordlist": lambda: WordlistProvider(TERMS, USERNAME_TERMS),
 }
 
 
@@ -145,13 +152,13 @@ def check_text(text: str | None, field: str) -> tuple[bool, str | None]:
     """
     if not text or not text.strip():
         return True, None
-    category = _provider.check(text)
+    category = _provider.check(text, field)
     if category is None:
         return True, None
     logger.info("Moderation blocked a %s (category=%s, provider=%s)", field, category, _provider.name)
     label = FIELD_LABELS.get(field, "El texto")
-    kind = CATEGORY_LABELS.get(category, "no apto")
-    return False, f"{label} tiene contenido {kind} y no está permitido. Probá con otro texto."
+    kind = CATEGORY_LABELS.get(category, "contenido no apto, que no está permitido")
+    return False, f"{label} tiene {kind}. Probá con otro texto."
 
 
 def ensure_clean(text: str | None, field: str) -> None:
