@@ -417,15 +417,23 @@ async def _read_hum(audio: UploadFile) -> bytes:
         raise HTTPException(status_code=413, detail="La grabación es demasiado grande (máximo 5 MB)")
     if not content:
         raise HTTPException(status_code=400, detail="La grabación está vacía")
+    if len(content) < recognition.MIN_AUDIO_BYTES:
+        raise HTTPException(status_code=400, detail=recognition.TOO_SHORT_MESSAGE)
     return content
 
 
-async def _identify_hum(content: bytes, audio: UploadFile) -> list[dict]:
+async def _identify_hum(content: bytes, audio: UploadFile, user_id: int) -> list[dict]:
     """ACRCloud matches for a hummed answer. Service problems raise HTTPException (not counted as an answer)."""
     try:
-        return await recognition.identify(content, audio.filename or "audio", audio.content_type or "application/octet-stream")
+        return await recognition.identify(
+            content, audio.filename or "audio", audio.content_type or "application/octet-stream", user_id,
+        )
     except recognition.RecognitionNotConfigured:
         raise HTTPException(status_code=503, detail="El reconocimiento por tarareo no está disponible")
+    except recognition.AudioTooShort:
+        raise HTTPException(status_code=400, detail=recognition.TOO_SHORT_MESSAGE)
+    except recognition.RecognitionLimitReached as e:
+        raise HTTPException(status_code=429, detail=str(e))
     except recognition.RecognitionError:
         raise HTTPException(status_code=502, detail="No se pudo analizar el tarareo. Probá de nuevo o escribí el nombre")
 
@@ -563,7 +571,7 @@ async def hum_song(
     """Hummed answer: correct if ACRCloud recognizes the round's song in the recording."""
     session = _user_session(sessionToken, user)
     content = await _read_hum(audio)
-    matches = await _identify_hum(content, audio)
+    matches = await _identify_hum(content, audio, user["id"])
     _end_session(sessionToken)
     correct = any(_same_song(session, m) for m in matches)
     _resolve_solo_round(user["id"], sessionToken, correct)
@@ -1066,7 +1074,7 @@ class RoomState:
         self._cancel_think_timer()
         await self.broadcast({"type": "answer_checking", "userId": user_id, "username": pc.username})
         try:
-            matches = await _identify_hum(content, audio)
+            matches = await _identify_hum(content, audio, user_id)
         except HTTPException:
             if self._still_answering(user_id, song):
                 await self._resume_think()

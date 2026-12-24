@@ -22,3 +22,8 @@ export function micErrorText(err) {
   if (err?.name === "NotFoundError") return "No se encontró ningún micrófono en este dispositivo.";
   return "No se pudo acceder al micrófono.";
 }
+
+// Shorter recordings can't be recognized: they're not sent, so they don't use up
+// a recognition (the server also rejects recordings that are too small).
+export const MIN_RECORDING_MS = 3000;
+export const TOO_SHORT_TEXT = "La grabación es muy corta: tarareá al menos 3 segundos 🎤";
