@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getAvatarEmoji } from "./Profile";
+import ConfirmDialog from "../components/ConfirmDialog";
 import {
   searchUsers,
   sendFriendRequest,
@@ -21,6 +22,9 @@ export default function Friends() {
   const [userFilter, setUserFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [friendToRemove, setFriendToRemove] = useState(null);
+  const [removing, setRemoving] = useState(false);
+  const friendsListRef = useRef(null);
 
   const loadFriends = useCallback(async () => {
     const data = await getFriends();
@@ -87,14 +91,18 @@ export default function Friends() {
     }
   };
 
-  const handleRemove = async (friendshipId) => {
+  const handleRemove = async () => {
     setError(null);
+    setRemoving(true);
     try {
-      await removeFriend(friendshipId);
+      await removeFriend(friendToRemove.friendshipId);
       await loadFriends();
       await refreshAllUsers();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setRemoving(false);
+      setFriendToRemove(null);
     }
   };
 
@@ -196,7 +204,7 @@ export default function Friends() {
 
             {/* Friends Tab */}
             {tab === "friends" && (
-              <div className="friends-list">
+              <div className="friends-list" ref={friendsListRef} tabIndex={-1} aria-label="Tus amigos">
                 {friends.length === 0 ? (
                   <p className="admin-history-empty">No tienes amigos aun. Busca usuarios para agregar.</p>
                 ) : (
@@ -210,8 +218,9 @@ export default function Friends() {
                       </Link>
                       <button
                         className="btn-friend-remove"
-                        onClick={() => handleRemove(friend.friendshipId)}
+                        onClick={() => setFriendToRemove(friend)}
                         title="Eliminar amigo"
+                        aria-label={`Eliminar a ${friend.username} de tus amigos`}
                       >
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
                           <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
@@ -266,6 +275,17 @@ export default function Friends() {
           </>
         )}
       </div>
+      <ConfirmDialog
+        open={!!friendToRemove}
+        title="¿Eliminar amigo?"
+        message={friendToRemove && `${friendToRemove.username} va a dejar de estar en tu lista de amigos.`}
+        confirmLabel="Eliminar"
+        destructive
+        busy={removing}
+        onConfirm={handleRemove}
+        onCancel={() => setFriendToRemove(null)}
+        returnFocusRef={friendsListRef}
+      />
     </div>
   );
 }

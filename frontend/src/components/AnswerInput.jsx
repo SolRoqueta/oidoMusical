@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { pickMimeType, extensionFor, micErrorText } from "../utils/recording";
+import { pickMimeType, extensionFor, micErrorText, MIN_RECORDING_MS, TOO_SHORT_TEXT } from "../utils/recording";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const SEARCH_DEBOUNCE_MS = 300;
@@ -30,6 +30,7 @@ export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText 
   const autoStopRef = useRef(null);
   const unmountedRef = useRef(false);
   const startingRef = useRef(false);
+  const startedAtRef = useRef(0);
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -146,10 +147,15 @@ export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText 
         setHumError("No se grabó nada. Probá de nuevo.");
         return;
       }
+      if (Date.now() - startedAtRef.current < MIN_RECORDING_MS) {
+        setHumError(TOO_SHORT_TEXT);
+        return;
+      }
       onHum(blob, `tarareo.${extensionFor(type)}`);
     };
     recorderRef.current = rec;
     rec.start();
+    startedAtRef.current = Date.now();
     setRecording(true);
     autoStopRef.current = setTimeout(stopHum, HUM_MAX_MS);
   };

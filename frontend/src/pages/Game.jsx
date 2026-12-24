@@ -811,7 +811,7 @@ export default function Game() {
                 {players.map((p) => (
                   <div key={p.id} className={`game-player-chip${p.isCreator ? " admin" : ""}${p.connected === false ? " disconnected" : ""}`}>
                     <span className="game-player-name">{p.username}</span>
-                    {p.isCreator && <span className="game-admin-badge">Admin</span>}
+                    {p.isCreator && <span className="game-admin-badge">🎧 Anfitrión</span>}
                     {p.connected === false && <span className="game-player-offline">(desconectado)</span>}
                   </div>
                 ))}

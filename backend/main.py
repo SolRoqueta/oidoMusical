@@ -29,6 +29,7 @@ import recognition
 from profile_extras import router as profile_router
 from posts import router as posts_router
 from top_songs import router as top_songs_router
+from daily import router as daily_router
 from post_comments import router as post_comments_router
 from reports import router as reports_router, admin_router as admin_reports_router
 
@@ -84,6 +85,7 @@ app.include_router(social_router)
 app.include_router(profile_router)
 app.include_router(posts_router)
 app.include_router(top_songs_router)
+app.include_router(daily_router)
 app.include_router(post_comments_router)
 app.include_router(reports_router)
 app.include_router(admin_reports_router)
@@ -114,9 +116,13 @@ async def recognize_audio(audio: UploadFile = File(...), user: dict = Depends(ge
     logger.debug("Audio received: %d bytes, content_type=%s, filename=%s", len(content), content_type, audio.filename)
 
     try:
-        songs = await recognition.identify(content, audio.filename or "audio", content_type)
+        songs = await recognition.identify(content, audio.filename or "audio", content_type, user["id"])
     except recognition.RecognitionNotConfigured:
         raise HTTPException(status_code=503, detail="El reconocimiento de canciones no está configurado en el servidor")
+    except recognition.AudioTooShort:
+        raise HTTPException(status_code=400, detail=recognition.TOO_SHORT_MESSAGE)
+    except recognition.RecognitionLimitReached as e:
+        raise HTTPException(status_code=429, detail=str(e))
     except recognition.RecognitionError as e:
         raise HTTPException(status_code=500, detail=f"Error al contactar ACRCloud: {str(e)}")
 

@@ -7,6 +7,7 @@ from typing import Optional
 from database import get_connection
 from auth import require_admin, normalize_username, normalize_email, validated_or_400
 from moderation import ensure_clean
+import recognition
 
 logger = logging.getLogger("oido.admin")
 
@@ -26,6 +27,11 @@ class UpdateUserBody(BaseModel):
     username: Optional[str] = None
     email: Optional[str] = None
     role: Optional[str] = None
+
+
+@router.get("/recognition-usage")
+def recognition_usage(admin: dict = Depends(require_admin)):
+    return recognition.usage_today()
 
 
 @router.get("/users")

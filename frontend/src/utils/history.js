@@ -34,12 +34,9 @@ export async function addToHistory(song) {
 }
 
 export async function clearHistory() {
-  try {
-    await fetch(`${API_URL}/history`, {
-      method: "DELETE",
-      headers: authHeaders(),
-    });
-  } catch {
-    // silently fail
-  }
+  const res = await fetch(`${API_URL}/history`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error("No se pudo borrar el historial");
 }
