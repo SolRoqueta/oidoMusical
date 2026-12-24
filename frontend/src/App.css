@@ -611,6 +611,14 @@ h1 {
   color: var(--text-secondary);
   font-size: 0.9rem;
   flex: 1;
+  min-width: 0;
+}
+
+.btn-home,
+.btn-game,
+.btn-friends,
+.btn-logout {
+  flex-shrink: 0;
 }
 
 .btn-logout {
@@ -1112,9 +1120,17 @@ h1 {
   display: flex;
   align-items: center;
   gap: 0.4rem;
+  min-width: 0;
   text-decoration: none;
   color: var(--text-secondary);
   transition: color 0.2s;
+}
+
+.navbar-user-link > span:not(.navbar-avatar) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .navbar-user-link:hover {
@@ -1233,6 +1249,7 @@ h1 {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 1rem;
   padding: 0.6rem 0;
   border-bottom: 1px solid var(--card-border);
 }
@@ -1240,6 +1257,9 @@ h1 {
 .profile-value {
   color: var(--text);
   font-size: 0.95rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
 }
 
 .profile-buttons {
@@ -1888,6 +1908,10 @@ h1 {
 
 .game-scoreboard-name {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 0.9rem;
   color: var(--text);
   text-align: left;
@@ -3894,7 +3918,7 @@ body {
   max-height: calc(100dvh - 200px);
 }
 
-/* Touch screens: 44px minimum targets for the navbar controls. */
+/* Touch screens: 44px minimum targets. */
 @media (pointer: coarse) {
   .btn-home,
   .btn-game,
@@ -3906,10 +3930,31 @@ body {
 
   .navbar-user-link {
     min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
   }
 
   .theme-switch {
     padding: 8px 0;
+  }
+
+  .user-detail-back,
+  .btn-friend-accept,
+  .btn-friend-reject,
+  .post-reaction,
+  .post-comments-toggle,
+  .report-toggle {
+    min-height: 44px;
+  }
+
+  .btn-friend-remove {
+    width: 44px;
+    height: 44px;
+  }
+
+  .post-delete {
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .btn-home:hover,
@@ -3957,7 +4002,6 @@ body {
 
   .navbar-user {
     gap: 0.25rem;
-    min-width: 0;
   }
 
   /* Keep the avatar, drop the username: the icons need the room. */
@@ -3992,6 +4036,11 @@ body {
     padding: 1.5rem 1rem;
   }
 
+  /* Leaves 302px inside at 360px for the fixed 300px Google button. */
+  .auth-card {
+    padding: 2rem 0.75rem;
+  }
+
   h1 {
     font-size: 2rem;
   }
@@ -3999,117 +4048,5 @@ body {
   .profile-avatar-big,
   .public-profile-avatar {
     font-size: 3rem;
-  }
-
-  .admin-create-form .auth-input {
-    min-width: 0;
-  }
-}
-
-/* ── Hardening: resilience to long text, keyboard use and reduced motion ── */
-
-/* The theme switch is a real <button> now: drop the default button chrome */
-.theme-switch {
-  background: none;
-  border: 0;
-  padding: 0;
-  border-radius: 14px;
-  color: inherit;
-}
-
-/* Keyboard focus on every interactive element, not only buttons */
-a:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible,
-label:focus-within {
-  outline: 3px solid var(--accent);
-  outline-offset: 2px;
-}
-
-/* Long song titles, artists and usernames wrap instead of pushing the layout */
-.song-title,
-.song-artist,
-.song-album,
-.game-song-artist,
-.game-song-album,
-.game-scoreboard-name,
-.game-player-chip,
-.game-congrats,
-.game-round-notice,
-.game-waiting-text,
-.post-comment,
-.post-comment-body,
-.public-profile-username,
-.profile-extras-bio,
-.profile-extras-name,
-.status,
-.auth-error {
-  overflow-wrap: anywhere;
-}
-
-.game-scoreboard-name,
-.post-username,
-.navbar-user-link span:last-child {
-  min-width: 0;
-}
-
-.post-username,
-.navbar-user-link span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.navbar-user-link {
-  min-width: 0;
-  max-width: 40vw;
-}
-
-/* Visible seconds next to the countdown bars (non-audio timer cue) */
-.game-timer-text {
-  margin: 0.35rem 0 0;
-  font-size: 0.85rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary, var(--text));
-}
-
-.game-timer-text.urgent {
-  color: var(--danger);
-}
-
-/* Playback blocked by the browser's autoplay policy */
-.game-unmute {
-  margin: 0.5rem auto 0;
-}
-
-.game-error-toast {
-  border: 0;
-  font-family: inherit;
-  max-width: calc(100vw - 2rem);
-}
-
-/* Screen-reader-only text */
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
   }
 }
