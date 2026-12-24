@@ -2711,19 +2711,26 @@ h1 {
   font-weight: 600;
   color: #fff;
   text-decoration: none;
-  transition: opacity 0.2s;
+  transition: background-color 0.2s;
 }
 
-.profile-extras-link:hover {
-  opacity: 0.85;
-}
-
+/* Hover shifts the brand color instead of fading it: fading drops text contrast below AA. */
 .profile-extras-link.spotify {
   background: #1db954;
+  color: #0b0b0b;
+}
+
+.profile-extras-link.spotify:hover {
+  background: #1ed760;
 }
 
 .profile-extras-link.ytmusic {
   background: #e02020;
+  color: #fff;
+}
+
+.profile-extras-link.ytmusic:hover {
+  background: #c41a1a;
 }
 
 /* === Game Rooms Page === */
