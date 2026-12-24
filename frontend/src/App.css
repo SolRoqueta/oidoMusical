@@ -611,6 +611,15 @@ h1 {
   color: var(--text-secondary);
   font-size: 0.9rem;
   flex: 1;
+  min-width: 0;
+}
+
+.btn-home,
+.btn-game,
+.btn-friends,
+.btn-notif,
+.btn-logout {
+  flex-shrink: 0;
 }
 
 .btn-logout {
@@ -1112,9 +1121,17 @@ h1 {
   display: flex;
   align-items: center;
   gap: 0.4rem;
+  min-width: 0;
   text-decoration: none;
   color: var(--text-secondary);
   transition: color 0.2s;
+}
+
+.navbar-user-link > span:not(.navbar-avatar) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .navbar-user-link:hover {
@@ -1233,6 +1250,7 @@ h1 {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 1rem;
   padding: 0.6rem 0;
   border-bottom: 1px solid var(--card-border);
 }
@@ -1240,6 +1258,9 @@ h1 {
 .profile-value {
   color: var(--text);
   font-size: 0.95rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
 }
 
 .profile-buttons {
@@ -1886,6 +1907,10 @@ h1 {
 
 .game-scoreboard-name {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 0.9rem;
   color: var(--text);
   text-align: left;
@@ -4505,3 +4530,164 @@ h1 {
   }
 }
 /* === End Notifications === */
+
+/* === Mobile adaptation ===
+   Phones are the main context: recording on the spot, one hand, often a
+   noisy place. These rules come last so they override the desktop values. */
+
+/* Dynamic viewport units: 100vh jumps as the mobile browser bar hides and
+   shows. Browsers without dvh ignore these and keep the vh values above. */
+body {
+  min-height: 100dvh;
+}
+
+.auth-page,
+.user-detail-page,
+.profile-page,
+.game-page,
+.friends-page,
+.game-rooms-page {
+  min-height: calc(100dvh - 60px);
+}
+
+.history {
+  max-height: calc(100dvh - 120px);
+}
+
+.user-detail-card {
+  max-height: calc(100dvh - 200px);
+}
+
+/* Touch screens: 44px minimum targets. */
+@media (pointer: coarse) {
+  .btn-home,
+  .btn-game,
+  .btn-friends,
+  .btn-notif,
+  .btn-logout {
+    width: 44px;
+    height: 44px;
+  }
+
+  .navbar-user-link {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
+  }
+
+  .theme-switch {
+    padding: 8px 0;
+  }
+
+  .user-detail-back,
+  .btn-friend-accept,
+  .btn-friend-reject,
+  .post-reaction,
+  .post-comments-toggle,
+  .report-toggle {
+    min-height: 44px;
+  }
+
+  .btn-friend-remove {
+    width: 44px;
+    height: 44px;
+  }
+
+  .post-delete {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .btn-home:hover,
+  .btn-game:hover,
+  .btn-friends:hover,
+  .btn-logout:hover {
+    background: transparent;
+    border-color: var(--card-border);
+    color: var(--text-secondary);
+  }
+}
+
+/* These are width: 100% plus padding with content-box sizing, so on narrow
+   screens they come out wider than the viewport. Desktop is unchanged. */
+@media (max-width: 768px) {
+  .auth-card,
+  .friends-card,
+  .game-card,
+  .game-result-summary,
+  .game-rooms-card,
+  .game-scoreboard,
+  .game-song-card,
+  .profile-card,
+  .waveform-player {
+    box-sizing: border-box;
+  }
+}
+
+/* iOS Safari zooms into any focused field under 16px. */
+@media (max-width: 768px) {
+  .auth-input,
+  .admin-edit-input,
+  .friends-search-input,
+  .answer-input,
+  .post-comment-input {
+    font-size: 16px;
+  }
+}
+
+/* Small phones: tighter gutters so content gets the width. */
+@media (max-width: 480px) {
+  .navbar {
+    padding: 0.5rem 0.75rem;
+  }
+
+  .navbar-user {
+    gap: 0.25rem;
+  }
+
+  /* Keep the avatar, drop the username: the icons need the room. */
+  .navbar-user-link > span:not(.navbar-avatar) {
+    display: none;
+  }
+
+  .app,
+  .home {
+    padding: 1rem;
+    gap: 1.5rem;
+  }
+
+  .auth-page,
+  .admin-page,
+  .user-detail-page,
+  .profile-page,
+  .game-page,
+  .friends-page,
+  .game-rooms-page {
+    padding: 1rem;
+  }
+
+  .user-detail-card,
+  .profile-card,
+  .friends-card,
+  .game-rooms-card {
+    padding: 1.25rem;
+  }
+
+  .game-card {
+    padding: 1.5rem 1rem;
+  }
+
+  /* Leaves 302px inside at 360px for the fixed 300px Google button. */
+  .auth-card {
+    padding: 2rem 0.75rem;
+  }
+
+  h1 {
+    font-size: 2rem;
+  }
+
+  .profile-avatar-big,
+  .public-profile-avatar {
+    font-size: 3rem;
+  }
+}
