@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import { getAvatarEmoji } from "./Profile";
+import ProfileExtras from "../components/ProfileExtras";
 import { getInvite, requestFromInvite } from "../utils/social";
 
 function BackLink() {
@@ -90,6 +91,8 @@ export default function Invite() {
           <span className="public-profile-avatar">{getAvatarEmoji(sharer.avatar)}</span>
           <h2 className="public-profile-username">{sharer.username}</h2>
         </div>
+
+        <ProfileExtras extras={sharer} />
 
         <div className="public-profile-stats">
           <div className="public-profile-stat">

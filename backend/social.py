@@ -439,6 +439,7 @@ def view_invite(token: str, user: dict = Depends(get_current_user)):
         friends_count = cursor.fetchone()["count"]
 
         rel = None if sharer["id"] == user["id"] else _friendship_between(cursor, user["id"], sharer["id"])
+        extras = load_profile_extras(cursor, sharer["id"])
         return {
             "sharer": {
                 "id": sharer["id"],
@@ -447,6 +448,7 @@ def view_invite(token: str, user: dict = Depends(get_current_user)):
                 "createdAt": sharer["created_at"].isoformat() if sharer["created_at"] else None,
                 "searchCount": search_count,
                 "friendsCount": friends_count,
+                **extras,
             },
             "status": _invite_status(user["id"], sharer["id"], rel),
             "friendshipId": rel["id"] if rel else None,
