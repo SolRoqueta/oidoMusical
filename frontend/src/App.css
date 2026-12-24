@@ -4257,3 +4257,251 @@ h1 {
   }
 }
 /* === End confirm dialog + #89 UX fixes === */
+
+/* === Notifications (navbar bell, #82) === */
+.notif {
+  position: relative;
+}
+
+.btn-notif {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--card-border);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+
+.btn-notif:hover,
+.btn-notif[aria-expanded="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--btn-clear-hover-bg);
+}
+
+.notif-badge {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: var(--error-solid);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.notif-panel {
+  position: absolute;
+  top: calc(100% + 0.6rem);
+  left: 0;
+  z-index: 200;
+  width: 340px;
+  max-height: min(70vh, 480px);
+  display: flex;
+  flex-direction: column;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px var(--card-shadow), 0 2px 6px rgba(0, 0, 0, 0.12);
+  color: var(--text);
+  overflow: hidden;
+}
+
+.notif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.8rem;
+  border-bottom: 1px solid var(--card-border);
+}
+
+.notif-title {
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.notif-readall,
+.notif-more {
+  background: none;
+  border: none;
+  padding: 0.3rem 0.2rem;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.notif-readall:disabled {
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+.notif-readall:not(:disabled):hover,
+.notif-more:hover {
+  text-decoration: underline;
+}
+
+.notif-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+}
+
+.notif-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.6rem 0.8rem;
+  border: none;
+  border-bottom: 1px solid var(--card-border);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notif-item.unread {
+  background: var(--btn-save-bg);
+}
+
+.notif-item:hover,
+.notif-item:focus-visible {
+  background: var(--btn-bg);
+}
+
+.notif-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.notif-avatar {
+  font-size: 1.3rem;
+  line-height: 1.2;
+}
+
+.notif-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  overflow-wrap: anywhere;
+}
+
+.notif-gone {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-style: italic;
+}
+
+.notif-date {
+  color: var(--date-color);
+  font-size: 0.75rem;
+}
+
+.notif-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin-top: 0.4rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.notif-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.notif-empty {
+  margin: 0;
+  padding: 1.2rem 0.8rem;
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  text-align: center;
+}
+
+.notif-panel .status {
+  margin: 0.5rem 0.8rem;
+}
+
+.notif-more {
+  padding: 0.6rem;
+}
+
+.feed-focus {
+  margin-bottom: 1.2rem;
+  scroll-margin-top: 4.5rem;
+}
+
+.feed-focus-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.feed-focus .post-card {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .notif-panel {
+    position: fixed;
+    top: 3.6rem;
+    left: 0.5rem;
+    right: 0.5rem;
+    width: auto;
+  }
+}
+/* The bell is one more navbar button: at phone widths the username gives way. */
+@media (max-width: 480px) {
+  .navbar {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .navbar-user {
+    min-width: 0;
+    gap: 0.3rem;
+  }
+
+  .navbar-user-link {
+    min-width: 0;
+  }
+
+  .navbar-user-link > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+/* === End Notifications === */

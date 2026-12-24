@@ -245,6 +245,20 @@ def init_db():
                 INDEX idx_game_results_game (game_key)
             )
         """)
+        # The navbar bell (#82): see notifications.py for the types and their payloads.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS notifications (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                type VARCHAR(20) NOT NULL,
+                payload JSON NOT NULL,
+                read_at TIMESTAMP NULL DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                INDEX idx_notifications_user_id (user_id, id),
+                INDEX idx_notifications_user_unread (user_id, read_at)
+            )
+        """)
         # Decisions of the claude moderation provider (see moderation.py), for the admin
         # panel to review false positives. decision: ok, blocked, unchecked (Claude failed
         # and the text went through) or rejected (Claude failed, fail-closed). text_excerpt

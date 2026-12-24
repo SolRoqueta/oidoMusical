@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { getAvatarEmoji } from "../pages/Profile";
 import { getComments, addComment, deleteComment, reportComment, formatPostDate, COMMENT_MAX_LENGTH } from "../utils/posts";
 import ReportButton from "./ReportButton";
 
 // Collapsed "Comentarios (n)" toggle; loads the thread the first time it opens.
-export default function PostComments({ postId, initialCount }) {
-  const [open, setOpen] = useState(false);
+// `defaultOpen` starts it open (a comment notification, #82).
+export default function PostComments({ postId, initialCount, defaultOpen = false }) {
+  const [open, setOpen] = useState(defaultOpen);
   const [comments, setComments] = useState(null);
   const [count, setCount] = useState(initialCount || 0);
   const [text, setText] = useState("");
@@ -26,6 +27,17 @@ export default function PostComments({ postId, initialCount }) {
       }
     }
   };
+
+  useEffect(() => {
+    if (!defaultOpen) return;
+    let cancelled = false;
+    getComments(postId)
+      .then((data) => !cancelled && setComments(data))
+      .catch((err) => !cancelled && setError(err.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [defaultOpen, postId]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

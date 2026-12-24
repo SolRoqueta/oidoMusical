@@ -98,7 +98,7 @@ function actionText(post) {
   return "publicó";
 }
 
-export default function PostCard({ post, onDeleted }) {
+export default function PostCard({ post, onDeleted, commentsOpen = false }) {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState(null);
 
@@ -149,6 +149,7 @@ export default function PostCard({ post, onDeleted }) {
         key={`${post.id}-${post.commentCount}`}
         postId={post.id}
         initialCount={post.commentCount}
+        defaultOpen={commentsOpen}
       />
       {error && <p className="status error">{error}</p>}
     </article>

@@ -18,6 +18,7 @@ from database import get_connection
 import game_results
 import recognition
 from posts import can_view_post, parse_json_object
+from notifications import notify
 
 load_dotenv()
 
@@ -1396,6 +1397,10 @@ def create_room(body: CreateRoomBody, user: dict = Depends(get_current_user)):
         if author_id not in body.invited_ids:
             raise HTTPException(status_code=400, detail="Tenés que invitar al autor de la publicación")
 
+    room_id = secrets.token_urlsafe(6)
+    while room_id in rooms:
+        room_id = secrets.token_urlsafe(6)
+
     # Validate all invited_ids are accepted friends
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
@@ -1413,13 +1418,16 @@ def create_room(body: CreateRoomBody, user: dict = Depends(get_current_user)):
         invalid = set(body.invited_ids) - valid_friend_ids
         if invalid:
             raise HTTPException(status_code=400, detail="Algunos usuarios no son tus amigos")
+        for friend_id in set(body.invited_ids):
+            # Only the post's author learns which song: the other invitees may not see the post.
+            if first_track_id is not None and friend_id == author_id:
+                notify(cursor, friend_id, "song_challenge", {"roomId": room_id, "postId": body.post_id, "actorId": user["id"]})
+            else:
+                notify(cursor, friend_id, "room_invite", {"roomId": room_id, "actorId": user["id"]})
+        conn.commit()
     finally:
         cursor.close()
         conn.close()
-
-    room_id = secrets.token_urlsafe(6)
-    while room_id in rooms:
-        room_id = secrets.token_urlsafe(6)
 
     invited_set = set(body.invited_ids)
     new_room = RoomState(room_id, user["id"], user["username"], invited_set, first_track_id)
