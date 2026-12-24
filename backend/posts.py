@@ -86,13 +86,53 @@ def _normalize_comment(value: str | None) -> str | None:
     return comment
 
 
+async def _deezer_search(client: httpx.AsyncClient, query: str, limit: int) -> list[dict]:
+    resp = await client.get(DEEZER_SEARCH_URL, params={"q": query, "limit": limit})
+    resp.raise_for_status()
+    return resp.json().get("data") or []
+
+
+def _plain_query(title: str, artist: str) -> str:
+    """'<first artist> <title>' without "(feat. X)", "- Remix" and similar notes, for Deezer's plain search."""
+    from game import _ARTIST_SPLIT_RE, _DASH_SUFFIX_RE, _FEAT_RE, _PAREN_RE
+
+    first_artist = _ARTIST_SPLIT_RE.split(artist or "")[0].strip() or (artist or "").strip()
+    base_title = _FEAT_RE.sub("", _DASH_SUFFIX_RE.sub("", _PAREN_RE.sub("", title or ""))).strip() or (title or "").strip()
+    return f"{first_artist} {base_title}".strip()
+
+
+def _matching_track(tracks: list[dict], title: str, artist: str) -> dict | None:
+    from game import _same_song
+
+    candidates = [
+        (track, {"title": track.get("title") or "", "artist": (track.get("artist") or {}).get("name") or ""})
+        for track in tracks
+    ]
+    song = {"title": title, "artist": artist}
+    for track, candidate in candidates:
+        if _same_song(song, candidate):
+            return track
+    # Deezer spells "Ke$ha" as "Kesha", and _normalize turns "$" into a word break.
+    if "$" in title + artist:
+        song = {key: value.replace("$", "s") for key, value in song.items()}
+        for track, candidate in candidates:
+            if _same_song(song, {key: value.replace("$", "s") for key, value in candidate.items()}):
+                return track
+    return None
+
+
 async def deezer_lookup(title: str, artist: str) -> dict | None:
-    """Deezer id and cover for a recognized song: {} when Deezer has no such track, None when the lookup failed."""
+    """Deezer id and cover for a recognized song: {} when Deezer has no such track, None when the lookup failed.
+
+    The exact artist/track search often misses (and never matches ACRCloud's "Song (feat. X)" / "A, B"),
+    so it falls back to a plain search and keeps the first result that is the same song.
+    """
     try:
         async with httpx.AsyncClient(timeout=DEEZER_TIMEOUT) as client:
-            resp = await client.get(DEEZER_SEARCH_URL, params={"q": f'artist:"{artist}" track:"{title}"', "limit": 1})
-            resp.raise_for_status()
-            tracks = resp.json().get("data") or []
+            tracks = await _deezer_search(client, f'artist:"{artist}" track:"{title}"', 1)
+            if not tracks:
+                found = _matching_track(await _deezer_search(client, _plain_query(title, artist), 25), title, artist)
+                tracks = [found] if found else []
     except Exception as e:
         logger.info("Deezer lookup failed: %s", e)
         return None
