@@ -1,8 +1,34 @@
+import { useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+
 // Full-page overlay with a dancing stick figure, shown while a slow request runs.
+// It is portaled to <body> so the whole app (#root) can be made inert while it shows:
+// keyboard and screen reader users can't reach the page behind it.
 export default function MusicLoadingOverlay({ message = "Cargando...", detail }) {
-  return (
+  const cardRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const root = document.getElementById("root");
+    const previouslyFocused = document.activeElement;
+    const rootWasInert = root ? root.inert : false;
+    if (root) root.inert = true;
+    cardRef.current?.focus({ preventScroll: true });
+
+    return () => {
+      if (root && !rootWasInert) root.inert = false;
+      if (
+        previouslyFocused instanceof HTMLElement &&
+        previouslyFocused !== document.body &&
+        previouslyFocused.isConnected
+      ) {
+        previouslyFocused.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
+  return createPortal(
     <div className="music-loading-overlay" role="status" aria-live="polite">
-      <div className="music-loading-card">
+      <div className="music-loading-card" ref={cardRef} tabIndex={-1}>
         <div className="music-loading-stage" aria-hidden="true">
           <span className="music-loading-note n1">🎵</span>
           <svg className="music-loading-dancer" viewBox="0 0 100 120" width="80" height="96">
@@ -21,6 +47,7 @@ export default function MusicLoadingOverlay({ message = "Cargando...", detail })
         <p className="music-loading-text">{message}</p>
         {detail && <p className="music-loading-detail">{detail}</p>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

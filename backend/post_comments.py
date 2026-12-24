@@ -14,6 +14,7 @@ from auth import get_current_user
 from database import get_connection
 from moderation import ensure_clean
 from posts import can_view_post, hidden_ids_sql
+from notifications import notify
 
 router = APIRouter(prefix="/posts", tags=["posts"])
 
@@ -86,8 +87,10 @@ def add_comment(post_id: int, body: CommentBody, user: dict = Depends(get_curren
             "INSERT INTO post_comments (post_id, user_id, body) VALUES (%s, %s, %s)",
             (post_id, user["id"], text),
         )
+        comment_id = cursor.lastrowid
+        notify(cursor, post["user_id"], "post_comment", {"postId": post_id, "commentId": comment_id, "actorId": user["id"]})
         conn.commit()
-        cursor.execute(f"{_SELECT} WHERE c.id = %s", (cursor.lastrowid,))
+        cursor.execute(f"{_SELECT} WHERE c.id = %s", (comment_id,))
         return _serialize(cursor.fetchone(), user["id"], post["user_id"])
     finally:
         cursor.close()

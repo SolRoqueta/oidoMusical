@@ -9,7 +9,7 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false);
   const { user, loginWithGoogle, backendReady } = useAuth();
   const navigate = useNavigate();
-  const [pendingInvite] = useState(() => peekPostLoginRedirect()?.startsWith("/invite/") ?? false);
+  const [pendingRedirect] = useState(() => peekPostLoginRedirect() ?? "");
 
   // Once logged in (just now, or already), go back to the page that sent us here, if any.
   useEffect(() => {
@@ -32,30 +32,44 @@ export default function Login() {
     setError("Error al iniciar sesión con Google. Intentá de nuevo.");
   };
 
+  const statusMessage = submitting
+    ? "Iniciando sesión..."
+    : !backendReady
+      ? "Conectando con el servidor..."
+      : "";
+
   return (
     <div className="auth-page">
       <div className="auth-card">
         <div className="auth-logo">
-          <svg viewBox="0 0 24 24" width="40" height="40" fill="currentColor">
+          <svg viewBox="0 0 24 24" width="40" height="40" fill="currentColor" aria-hidden="true">
             <path d="M12 3v10.55A4 4 0 1014 17V7h4V3h-6z" />
           </svg>
         </div>
-        <h2 className="auth-title">Oído Musical</h2>
+        <h1 className="auth-title">Oído Musical</h1>
         <p className="auth-subtitle">Tarareá una canción y descubrí su nombre</p>
 
-        {pendingInvite && (
+        {pendingRedirect.startsWith("/invite/") && (
           <p className="auth-invite-hint">Iniciá sesión para ver la invitación de tu amigo.</p>
         )}
-
-        {!backendReady && (
-          <p className="auth-loading">Conectando con el servidor...</p>
+        {pendingRedirect.startsWith("/room-invite/") && (
+          <p className="auth-invite-hint">Iniciá sesión para entrar a la sala a la que te invitaron.</p>
         )}
 
-        {error && <p className="auth-error">{error}</p>}
+        {/* Live regions stay mounted so screen readers announce changes to their text. */}
+        <p className="sr-only" role="status">{statusMessage}</p>
+
+        {!backendReady && (
+          <p className="auth-loading" aria-hidden="true">Conectando con el servidor...</p>
+        )}
+
+        <div role="alert">
+          {error && <p className="auth-error">{error}</p>}
+        </div>
 
         <div className="google-login-wrapper">
           {submitting ? (
-            <p className="auth-loading">Iniciando sesión...</p>
+            <p className="auth-loading" aria-hidden="true">Iniciando sesión...</p>
           ) : (
             <GoogleLogin
               onSuccess={handleGoogleSuccess}

@@ -11,12 +11,13 @@ function authHeaders() {
     : { "Content-Type": "application/json" };
 }
 
-export async function getHistory() {
+export async function getHistory({ throwOnError = false } = {}) {
   try {
     const res = await fetch(`${API_URL}/history`, { headers: authHeaders() });
-    if (!res.ok) return [];
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
-  } catch {
+  } catch (err) {
+    if (throwOnError) throw err;
     return [];
   }
 }
@@ -34,12 +35,9 @@ export async function addToHistory(song) {
 }
 
 export async function clearHistory() {
-  try {
-    await fetch(`${API_URL}/history`, {
-      method: "DELETE",
-      headers: authHeaders(),
-    });
-  } catch {
-    // silently fail
-  }
+  const res = await fetch(`${API_URL}/history`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error("No se pudo borrar el historial");
 }
