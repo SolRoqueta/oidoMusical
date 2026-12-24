@@ -368,6 +368,66 @@ def init_db():
                 INDEX idx_league_wins_week (week_start)
             )
         """)
+        # Torneos entre amigos (#81, see tournaments.py). tournaments.status: pending |
+        # active | finished | cancelled; champion_id is the 🏆 on the profile, `posted`
+        # marks it published. tournament_players.status: invited | accepted | declined;
+        # `seed` is set at the start. tournament_matches: one per bracket slot (round_no
+        # from 1, slot from 0), status waiting | ready | done; reason: played | coin |
+        # forfeit | deadline; room_id is the match's in-memory room; player*_seen marks who
+        # opened it (for the deadline).
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS tournaments (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                creator_id INT NOT NULL,
+                size TINYINT NOT NULL,
+                status VARCHAR(10) NOT NULL DEFAULT 'pending',
+                champion_id INT DEFAULT NULL,
+                posted TINYINT(1) NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                started_at TIMESTAMP NULL DEFAULT NULL,
+                finished_at TIMESTAMP NULL DEFAULT NULL,
+                FOREIGN KEY (creator_id) REFERENCES users(id) ON DELETE CASCADE,
+                FOREIGN KEY (champion_id) REFERENCES users(id) ON DELETE SET NULL,
+                INDEX idx_tournaments_champion (champion_id)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS tournament_players (
+                tournament_id INT NOT NULL,
+                user_id INT NOT NULL,
+                status VARCHAR(10) NOT NULL DEFAULT 'invited',
+                seed TINYINT DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (tournament_id, user_id),
+                FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                INDEX idx_tournament_players_user (user_id)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS tournament_matches (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                tournament_id INT NOT NULL,
+                round_no TINYINT NOT NULL,
+                slot TINYINT NOT NULL,
+                player1_id INT DEFAULT NULL,
+                player2_id INT DEFAULT NULL,
+                winner_id INT DEFAULT NULL,
+                status VARCHAR(10) NOT NULL DEFAULT 'waiting',
+                reason VARCHAR(10) DEFAULT NULL,
+                room_id VARCHAR(16) DEFAULT NULL,
+                player1_seen TINYINT(1) NOT NULL DEFAULT 0,
+                player2_seen TINYINT(1) NOT NULL DEFAULT 0,
+                deadline_at TIMESTAMP NULL DEFAULT NULL,
+                finished_at TIMESTAMP NULL DEFAULT NULL,
+                FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,
+                FOREIGN KEY (player1_id) REFERENCES users(id) ON DELETE SET NULL,
+                FOREIGN KEY (player2_id) REFERENCES users(id) ON DELETE SET NULL,
+                FOREIGN KEY (winner_id) REFERENCES users(id) ON DELETE SET NULL,
+                UNIQUE KEY unique_tournament_slot (tournament_id, round_no, slot),
+                INDEX idx_tournament_matches_status (status, deadline_at)
+            )
+        """)
         # ACRCloud calls per user per Argentine hour (see recognition.py), for the usage
         # limits and the admin panel. `day` leads the key so a whole day sums from it.
         # No FK: a deleted user's calls still count toward the app's daily limit.

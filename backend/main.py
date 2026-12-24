@@ -35,6 +35,7 @@ from reports import router as reports_router, admin_router as admin_reports_rout
 from notifications import router as notifications_router
 import achievements
 from league import router as league_router
+from tournaments import router as tournaments_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -95,6 +96,7 @@ app.include_router(admin_reports_router)
 app.include_router(notifications_router)
 app.include_router(achievements.router)
 app.include_router(league_router)
+app.include_router(tournaments_router)
 
 
 MAX_AUDIO_BYTES = 5 * 1024 * 1024  # 5 MB

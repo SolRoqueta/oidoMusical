@@ -68,6 +68,13 @@ INTRO_SECONDS = 3         # audio heard per round in "intro"
 INTRO_ROUND_SECONDS = 15  # time to press PARAR in "intro" (the rest is silence)
 DECADES = (1970, 1980, 1990, 2000, 2010, 2020)
 DECADE_PICK_TRIES = 6     # chart tracks tried to find one with a usable release year
+# Tournament matches (#81, see tournaments.py): MATCH_ROUNDS songs; tied after them, extra
+# songs until one player is ahead, up to MATCH_MAX_ROUNDS; still tied, a coin toss.
+MATCH_ROUNDS = 5
+MATCH_MAX_ROUNDS = 8
+MATCH_FORFEIT_MESSAGE = "Tu rival abandonó el partido: lo ganaste vos"
+MATCH_START_ERROR = "El partido empieza cuando estén los dos en la sala"
+MATCH_DONE_ERROR = "Este partido ya se definió"
 
 
 def _round_seconds(variant: str) -> int:
@@ -976,6 +983,8 @@ class RoomState:
         self.first_track_id: int | None = first_track_id
         # Deezer ids already played in this room, so a song doesn't repeat (#100)
         self.played_ids: list[int] = []
+        # Tournament match (#81) this room is for: {tournamentId, matchId, done}, else None.
+        self.match: dict | None = None
 
     # ── Player management ──
 
@@ -1075,7 +1084,13 @@ class RoomState:
         """Close the room: notify everyone, disconnect them and forget the room.
 
         Mid-game, everyone's result is recorded first and sent to them (game_result).
+        Mid-match, the creator closing it forfeits (#81).
         """
+        if self._match_on():
+            rival = next((p for p in self.players.values() if p.user_id != self.creator_id), None)
+            if rival:
+                await self._end_match(rival, "forfeit")
+                message = MATCH_FORFEIT_MESSAGE
         pending = self._take_results(list(self.players.values()))
         await self._save_and_send_results(pending)
         sockets = [pc.ws for pc in self.players.values() if pc.connected]
@@ -1121,6 +1136,8 @@ class RoomState:
             return
         await self.broadcast_player_list()
         await self._end_if_last_standing()
+        if self._match_on() and len(self.players) == 1:
+            await self._end_match(next(iter(self.players.values())), "forfeit")
 
     # ── Broadcast helpers ──
 
@@ -1171,6 +1188,7 @@ class RoomState:
         msg = {
             "type": "state", "state": self.state, "players": self._players_data(), "mode": self.mode,
             "challenge": self.first_track_id is not None, **self._variant_info(),
+            "match": self._match_info(),
         }
         now = time.time()
         if self.state in (self.PLAYING, self.THINKING, self.ROUND_END, self.GAME_OVER) and self.current_song:
@@ -1196,7 +1214,7 @@ class RoomState:
 
     async def set_mode(self, mode: str):
         """Creator picks in person / online. Only while in the lobby."""
-        if self.state != self.LOBBY or mode not in ROOM_MODES or mode == self.mode:
+        if self.state != self.LOBBY or mode not in ROOM_MODES or mode == self.mode or self.match:
             return
         self.mode = mode
         logger.info("room=%s mode=%s", self.room_id, mode)
@@ -1211,7 +1229,7 @@ class RoomState:
 
     async def set_variant(self, variant: str):
         """Creator picks the game variant (#80). Only while in the lobby."""
-        if self.state != self.LOBBY or variant not in ROOM_VARIANTS or variant == self.variant:
+        if self.state != self.LOBBY or variant not in ROOM_VARIANTS or variant == self.variant or self.match:
             return
         self.variant = variant
         logger.info("room=%s variant=%s", self.room_id, variant)
@@ -1219,6 +1237,9 @@ class RoomState:
 
     async def start_game(self, genre_ids: list[int]):
         if self.state != self.LOBBY:
+            return
+        if self.match and (self.match["done"] or sum(p.connected for p in self.players.values()) < 2):
+            await self.broadcast({"type": "error", "message": MATCH_START_ERROR if not self.match["done"] else MATCH_DONE_ERROR})
             return
         self.selected_genres = genre_ids
         self.state = self.PLAYING
@@ -1557,6 +1578,8 @@ class RoomState:
         await self._load_and_send_song()
 
     async def back_to_lobby(self):
+        if self._match_on():
+            return
         pending = self._take_results(list(self.players.values()))
         self._cancel_think_timer()
         self._cancel_play_timer()
@@ -1639,7 +1662,69 @@ class RoomState:
     async def _broadcast_round_end(self, msg: dict):
         self.last_round_msg = msg
         self.rounds_played += 1
+        decided = self._match_decision()
+        if decided:
+            await self._end_match(*decided, msg)
+            return
         await self.broadcast(msg)
+
+    # ── Tournament matches (#81) ──
+
+    def _match_on(self) -> bool:
+        """A tournament match's game is being played and isn't decided yet."""
+        return (
+            self.match is not None and not self.match["done"]
+            and self.state in (self.PLAYING, self.THINKING, self.ROUND_END)
+        )
+
+    def _match_info(self) -> dict | None:
+        if not self.match:
+            return None
+        return {**self.match, "rounds": MATCH_ROUNDS, "maxRounds": MATCH_MAX_ROUNDS}
+
+    def _match_decision(self) -> tuple[PlayerConnection, str] | None:
+        """(winner, reason) once a match's game is over after a round, else None."""
+        if not self._match_on() or self.rounds_played < MATCH_ROUNDS:
+            return None
+        ranked = sorted(self.players.values(), key=lambda p: -p.score)
+        if len(ranked) == 1:
+            return ranked[0], "forfeit"
+        if ranked[0].score > ranked[1].score:
+            return ranked[0], "played"
+        if self.rounds_played >= MATCH_MAX_ROUNDS:
+            return random.choice(ranked[:2]), "coin"
+        return None
+
+    async def _end_match(self, winner: PlayerConnection, reason: str, round_msg: dict | None = None):
+        """End a tournament match's game: everyone's result is recorded and `winner` advances.
+
+        `round_msg` is the round end it ended with (sent with matchOver); without one
+        (a forfeit mid-round) a game_over is sent.
+        """
+        import tournaments
+
+        self.match["done"] = True
+        self._cancel_think_timer()
+        self._cancel_play_timer()
+        self.resumed_at = None
+        self.stopper_id = None
+        self.answer_pending = False
+        self.think_paused_remaining = None
+        over = {"winnerId": winner.user_id, "winnerName": winner.username, "reason": reason}
+        if round_msg is None:
+            if self.state != self.ROUND_END:
+                self.rounds_played += 1
+            round_msg = {"type": "game_over", "song": self._song_info(), "scores": self._scores_list(), "match": True, **over}
+        else:
+            round_msg["matchOver"] = over
+        self.state = self.GAME_OVER
+        self.last_round_msg = round_msg
+        pending = self._take_results(list(self.players.values()))
+        logger.info("room=%s match=%s over: winner=%s (%s)", self.room_id, self.match["matchId"], winner.user_id, reason)
+        await self.broadcast_player_list()
+        await self.broadcast(round_msg)
+        await self._save_and_send_results(pending)
+        await tournaments.record_room_result_safely(self.match["matchId"], winner.user_id, reason)
 
     # ── Sudden death (#80) ──
 
@@ -1986,6 +2071,8 @@ def create_room_invite(room_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Sala no encontrada")
     if not _has_room_access(current_room, user["id"]):
         raise HTTPException(status_code=403, detail="No tienes acceso a esta sala")
+    if current_room.match:
+        raise HTTPException(status_code=400, detail="Los partidos de torneo son solo para sus dos jugadores")
     token, expires_at = create_room_invite_token(user["id"], room_id, current_room.created_at)
     return {"token": token, "path": f"/room-invite/{token}", "expiresAt": expires_at.isoformat()}
 

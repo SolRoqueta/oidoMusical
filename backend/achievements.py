@@ -20,7 +20,8 @@ also stores the notification-worthy moment. Codes and where their data comes fro
   go from 0 to 1, music ones from 0 to 100 with a minimum of 70).
 - champion 🏆: won a room game: 1st place (ties included) among 2+ players, with at
   least one point, in a game of CHAMPION_MIN_ROUNDS+ rounds, and still there when it
-  ended (a player who leaves while ahead gets a result with fewer rounds).
+  ended (a player who leaves while ahead gets a result with fewer rounds); or won a
+  tournament (#81, tournaments.champion_id, also the profile's 🏆 count).
 
 game_hits only exists since #84, so fast_ear, genre_* and the game part of tuned
 count from then on; the rest also count what was played before.
@@ -70,7 +71,7 @@ def describe(code: str, label: str | None = None) -> dict:
     if code == "tuned":
         return {"code": code, "icon": "🎤", "title": "Afinado", "description": f"{TUNED_HUMS} tarareos reconocidos"}
     if code == "champion":
-        return {"code": code, "icon": "🏆", "title": "Campeón", "description": "Ganar una partida multijugador"}
+        return {"code": code, "icon": "🏆", "title": "Campeón", "description": "Ganar una partida multijugador o un torneo"}
     return {"code": code, "icon": "🎵", "title": "Logro", "description": ""}
 
 
@@ -112,8 +113,9 @@ def load_stats(cursor, user_id: int) -> dict:
         " (SELECT COUNT(*) FROM search_log WHERE user_id = %s AND match_rank = 0 AND score <= %s) AS search_hums,"
         " (SELECT COUNT(*) FROM game_results r WHERE r.user_id = %s AND r.mode <> 'solo' AND r.place = 1"
         "  AND r.players >= 2 AND r.score > 0 AND r.rounds >= %s AND r.game_key IS NOT NULL"
-        "  AND r.rounds = (SELECT MAX(g.rounds) FROM game_results g WHERE g.game_key = r.game_key)) AS wins",
-        (user_id, FAST_SECONDS, user_id, user_id, HUMMING_MAX_SCORE, user_id, CHAMPION_MIN_ROUNDS),
+        "  AND r.rounds = (SELECT MAX(g.rounds) FROM game_results g WHERE g.game_key = r.game_key)) AS wins,"
+        " (SELECT COUNT(*) FROM tournaments WHERE champion_id = %s AND status = 'finished') AS tournaments",
+        (user_id, FAST_SECONDS, user_id, user_id, HUMMING_MAX_SCORE, user_id, CHAMPION_MIN_ROUNDS, user_id),
     )
     counts = cursor.fetchone()
     cursor.execute(
@@ -127,6 +129,7 @@ def load_stats(cursor, user_id: int) -> dict:
         "fast": int(counts["fast"] or 0),
         "hums": int(counts["game_hums"] or 0) + int(counts["search_hums"] or 0),
         "wins": int(counts["wins"] or 0),
+        "tournaments": int(counts["tournaments"] or 0),
         "genres": genres,
     }
 
@@ -139,7 +142,7 @@ def earned(stats: dict) -> list[tuple[str, str | None]]:
     codes += [(f"genre_{g['id']}", g["name"]) for g in stats["genres"] if g["hits"] >= GENRE_HITS]
     if stats["hums"] >= TUNED_HUMS:
         codes.append(("tuned", None))
-    if stats["wins"] >= 1:
+    if stats["wins"] >= 1 or stats["tournaments"] >= 1:
         codes.append(("champion", None))
     return codes
 
@@ -228,7 +231,7 @@ def progress_list(stats: dict, rows: list[dict]) -> list[dict]:
         add(f"streak_{n}", stats["streak"], n)
     add("fast_ear", stats["fast"], FAST_HITS)
     add("tuned", stats["hums"], TUNED_HUMS)
-    add("champion", stats["wins"], 1)
+    add("champion", stats["wins"] + stats["tournaments"], 1)
     for g in sorted(stats["genres"], key=lambda g: -g["hits"]):
         if f"genre_{g['id']}" in unlocked:
             add(f"genre_{g['id']}", g["hits"], GENRE_HITS, g["name"])
@@ -276,7 +279,8 @@ def _summary(user_id: int) -> tuple[dict, list[dict]]:
             "SELECT id, code, label, posted, unlocked_at FROM user_achievements WHERE user_id = %s ORDER BY unlocked_at, id",
             (user_id,),
         )
-        return {"streak": stats["streak"], "achievements": progress_list(stats, cursor.fetchall())}, unlocked
+        achievements = progress_list(stats, cursor.fetchall())
+        return {"streak": stats["streak"], "trophies": stats["tournaments"], "achievements": achievements}, unlocked
     finally:
         cursor.close()
         conn.close()
@@ -284,7 +288,7 @@ def _summary(user_id: int) -> tuple[dict, list[dict]]:
 
 @router.get("/users/{user_id}")
 async def get_achievements(user_id: int, user: dict = Depends(get_current_user)):
-    """A profile's play streak and achievements. `unlocked` (only for the user's own
+    """A profile's play streak, tournaments won (trophies) and achievements. `unlocked` (only for the user's own
     profile) lists the ones this request unlocked, for the toast."""
     summary, unlocked = await asyncio.to_thread(_summary, user_id)
     is_own = user_id == user["id"]

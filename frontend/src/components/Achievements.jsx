@@ -48,6 +48,11 @@ export default function Achievements({ userId, own = false }) {
       <div className="achievements-head">
         <h3 className="profile-extras-title">Logros ({unlockedCount}/{data.achievements.length})</h3>
         <span className="achievements-streak">🔥 {playStreakText(data.streak)}</span>
+        {data.trophies > 0 && (
+          <span className="achievements-streak tourney-trophies">
+            🏆 {data.trophies === 1 ? "1 torneo ganado" : `${data.trophies} torneos ganados`}
+          </span>
+        )}
       </div>
       <ul className="achievements-grid">
         {data.achievements.map((a) => (

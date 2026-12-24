@@ -108,10 +108,14 @@ function playerEventText(event, name) {
   return `${name} salió de la sala`;
 }
 
-function gameOverText(winnerName, isMe) {
+function gameOverText(winnerName, isMe, isMatch) {
   if (!winnerName) return "Quedaron todos afuera";
+  if (isMatch) return isMe ? "¡Ganaste el partido y pasás de ronda!" : `¡${winnerName} ganó el partido!`;
   return isMe ? "¡Ganaste la muerte súbita!" : `¡${winnerName} ganó la muerte súbita!`;
 }
+
+// Why a tournament match (#81) ended, besides the score
+const MATCH_REASON_TEXT = { coin: "Empataron: se definió por sorteo.", forfeit: "Fue por abandono." };
 
 function getToken() {
   return localStorage.getItem("oidoMusical_token");
@@ -150,7 +154,8 @@ export default function Game() {
   const [roomClosed, setRoomClosed] = useState(false);     // the error is the room closing: retrying won't help
   const [variant, setVariant] = useState("normal");        // game variant (#80), picked by the creator
   const [eliminated, setEliminated] = useState(false);     // I'm out of this sudden death game
-  const [gameOver, setGameOver] = useState(null);          // sudden death ended: { winnerId, winnerName }
+  const [gameOver, setGameOver] = useState(null);          // sudden death or match ended: { winnerId, winnerName, reason? }
+  const [match, setMatch] = useState(null);                // tournament match (#81): { tournamentId, matchId, rounds, done }
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
@@ -376,7 +381,10 @@ export default function Game() {
       setScores(data.scores);
       setAnswerBusy(false);
       setCheckingName(null);
-      setGameOver(data.type === "game_over" ? { winnerId: data.winnerId, winnerName: data.winnerName } : null);
+      setGameOver(data.type === "game_over"
+        ? { winnerId: data.winnerId, winnerName: data.winnerName, reason: data.reason }
+        : data.matchOver ?? null);
+      if (data.matchOver || data.match) setMatch((m) => m && { ...m, done: true });
       if (data.type === "round_won") {
         setRoundResult("won");
         setWinnerName(data.winnerName);
@@ -404,6 +412,7 @@ export default function Game() {
         setMode(data.mode);
       }
       setChallenge(!!data.challenge);
+      setMatch(data.match ?? null);
       applyVariant(data);
       setGameOver(null);
       setError(null);
@@ -850,6 +859,13 @@ export default function Game() {
 
             {gameResult && <GameResultPrompt key={gameResult.resultId} result={gameResult} />}
 
+            {match && (
+              <p className="game-challenge-notice">
+                🏆 Partido de torneo: {match.rounds} canciones en variante normal; quien sume más pasa de ronda.{" "}
+                <Link to={`/tournaments/${match.tournamentId}`}>Ver el torneo</Link>
+              </p>
+            )}
+
             {challenge && (
               <p className="game-challenge-notice">🎵 Es un reto: la primera ronda es la canción de la publicación.</p>
             )}
@@ -877,10 +893,10 @@ export default function Game() {
               </div>
             </div>
 
-            <RoomInviteLink roomId={roomId} hostName={creatorName} />
+            {!match && <RoomInviteLink roomId={roomId} hostName={creatorName} />}
 
             {/* Game mode: the creator picks, everyone sees it */}
-            <div className="game-mode-section">
+            {!match && <div className="game-mode-section">
               <p className="game-genres-label">Tipo de partida:</p>
               <div className="game-mode-options">
                 {MODES.map((m) => (
@@ -899,10 +915,10 @@ export default function Game() {
                 ))}
               </div>
               <p className="game-mode-notice">{modeNotice(mode, creatorName, isAdmin)}</p>
-            </div>
+            </div>}
 
             {/* Game variant (#80): the creator picks, everyone sees it */}
-            <div className="game-mode-section">
+            {!match && <div className="game-mode-section">
               <p className="game-genres-label">Variante:</p>
               <div className="variant-options">
                 {VARIANTS.map((v) => (
@@ -920,7 +936,7 @@ export default function Game() {
                   </button>
                 ))}
               </div>
-            </div>
+            </div>}
 
             {/* Genre selection — admin only */}
             {isAdmin && (
@@ -950,10 +966,11 @@ export default function Game() {
                 <button
                   className="btn btn-record"
                   onClick={handleStart}
-                  disabled={players.length < 1}
+                  disabled={players.length < 1 || (!!match && (match.done || players.filter((p) => p.connected !== false).length < 2))}
                 >
                   Empezar
                 </button>
+                {match && !match.done && players.length < 2 && <p className="game-waiting-text">Esperando a tu rival...</p>}
               </>
             )}
 
@@ -1011,7 +1028,7 @@ export default function Game() {
               <p className="game-hint">Ya usaste tu PARAR en esta ronda</p>
             )}
             <button type="button" className="game-leave-btn" onClick={handleLeave}>
-              {isAdmin ? "Cerrar la sala" : "Salir de la sala"}
+              {match && !gameOver ? "Abandonar el partido" : isAdmin ? "Cerrar la sala" : "Salir de la sala"}
             </button>
           </>
         )}
@@ -1071,7 +1088,10 @@ export default function Game() {
           <>
             <div className="game-result">
               {gameOver && (
-                <p className="variant-game-over">🥁 {gameOverText(gameOver.winnerName, !!user && gameOver.winnerId === user.id)}</p>
+                <p className="variant-game-over">
+                  {match ? "🏆" : "🥁"} {gameOverText(gameOver.winnerName, !!user && gameOver.winnerId === user.id, !!match)}
+                  {match && MATCH_REASON_TEXT[gameOver.reason] && <> {MATCH_REASON_TEXT[gameOver.reason]}</>}
+                </p>
               )}
               {roundResult === "won" ? (
                 <>
@@ -1150,14 +1170,17 @@ export default function Game() {
             {isAdmin && (
               <div className="game-round-end-buttons">
                 {!gameOver && <button className="btn btn-record" onClick={handleNextRound}>Siguiente cancion</button>}
-                <button className="btn game-btn-rindo" onClick={handleBackToLobby}>Volver al lobby</button>
+                {(!match || gameOver) && <button className="btn game-btn-rindo" onClick={handleBackToLobby}>Volver al lobby</button>}
               </div>
             )}
-            {!isAdmin && (
+            {!isAdmin && !(match && gameOver) && (
               <p className="game-waiting-text">{gameOver ? "Esperando que el creador vuelva al lobby..." : "Esperando al creador..."}</p>
             )}
+            {match && gameOver && (
+              <Link to={`/tournaments/${match.tournamentId}`} className="btn btn-record game-match-link">Ver el torneo</Link>
+            )}
             <button type="button" className="game-leave-btn" onClick={handleLeave}>
-              {isAdmin ? "Cerrar la sala" : "Salir de la sala"}
+              {match && !gameOver ? "Abandonar el partido" : isAdmin ? "Cerrar la sala" : "Salir de la sala"}
             </button>
           </>
         )}
