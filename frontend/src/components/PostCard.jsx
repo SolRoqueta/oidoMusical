@@ -8,6 +8,7 @@ import PostComments from "./PostComments";
 import ReportButton from "./ReportButton";
 import { createRoom } from "../utils/gameRooms";
 import { dailySquares, dailyScoreText } from "../utils/daily";
+import { formatWeekDay, pointsText } from "../utils/league";
 
 function SongBody({ song }) {
   return (
@@ -91,10 +92,24 @@ function DailyBody({ result }) {
   );
 }
 
+// A weekly league win (#85), published by the server when the week closes.
+function LeagueBody({ result }) {
+  return (
+    <div className="post-song post-game">
+      <span className="post-cover post-cover-empty" aria-hidden="true">🎶</span>
+      <div className="post-song-info">
+        <span className="song-title">Salió 1.º en su liga con {pointsText(result.points)}</span>
+        <Link to="/league" className="song-artist">Semana del {formatWeekDay(result.weekStart)}</Link>
+      </div>
+    </div>
+  );
+}
+
 function actionText(post) {
   if (post.type === "song") return "tarareó";
   if (post.type === "game") return gameModeText(post.payload.mode);
   if (post.type === "daily") return "jugó el desafío del día";
+  if (post.type === "league") return "ganó la liga semanal";
   return "publicó";
 }
 
@@ -136,6 +151,7 @@ export default function PostCard({ post, onDeleted, commentsOpen = false }) {
       {post.type === "song" && <SongChallenge post={post} onError={setError} />}
       {post.type === "game" && <GameBody result={post.payload} />}
       {post.type === "daily" && <DailyBody result={post.payload} />}
+      {post.type === "league" && <LeagueBody result={post.payload} />}
       {post.comment && <p className="post-comment">{post.comment}</p>}
       <div className="post-footer">
         <PostReactions

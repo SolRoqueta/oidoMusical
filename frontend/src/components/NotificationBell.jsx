@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { getAvatarEmoji } from "../pages/Profile";
 import { formatPostDate } from "../utils/posts";
+import { formatWeekDay, pointsText } from "../utils/league";
 import {
   getNotifications,
   getUnreadCount,
@@ -49,6 +50,11 @@ function describe(n) {
           ? <>Revisamos tu reporte y borramos {TARGET_LABEL[d.targetType] ?? "el contenido"}. ¡Gracias!</>
           : <>Revisamos tu reporte: {TARGET_LABEL[d.targetType] ?? "el contenido"} no infringe las normas.</>,
         to: null,
+      };
+    case "league_win":
+      return {
+        text: <>¡Ganaste la liga semanal del {d.weekStart ? formatWeekDay(d.weekStart) : ""} con {pointsText(d.points ?? 0)}! 🎶</>,
+        to: "/league",
       };
     default:
       return { text: "Notificación", to: null };

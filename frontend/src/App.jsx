@@ -15,6 +15,7 @@ import Invite from "./pages/Invite";
 import Home from "./pages/Home";
 import NotificationBell from "./components/NotificationBell";
 import Daily from "./pages/Daily";
+import League from "./pages/League";
 import "./App.css";
 
 function App() {
@@ -157,6 +158,14 @@ function App() {
           element={
             <ProtectedRoute>
               {user?.role === "admin" ? <Navigate to="/admin" replace /> : <Daily />}
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/league"
+          element={
+            <ProtectedRoute>
+              {user?.role === "admin" ? <Navigate to="/admin" replace /> : <League />}
             </ProtectedRoute>
           }
         />

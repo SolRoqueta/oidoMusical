@@ -309,6 +309,25 @@ def init_db():
                 INDEX idx_daily_results_day (day, finished)
             )
         """)
+        # Liga semanal (#85, see league.py): the weeks already closed (one row each, so
+        # only one request closes a week) and who won each one (the weekly badge).
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS league_weeks (
+                week_start DATE PRIMARY KEY,
+                closed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS league_wins (
+                user_id INT NOT NULL,
+                week_start DATE NOT NULL,
+                points INT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (user_id, week_start),
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                INDEX idx_league_wins_week (week_start)
+            )
+        """)
         # ACRCloud calls per user per Argentine hour (see recognition.py), for the usage
         # limits and the admin panel. `day` leads the key so a whole day sums from it.
         # No FK: a deleted user's calls still count toward the app's daily limit.

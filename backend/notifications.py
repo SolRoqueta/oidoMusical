@@ -14,6 +14,7 @@ Types and payloads:
 - song_challenge   {roomId, postId, actorId}     the author of the challenged post
 - room_invite      {roomId, actorId}
 - report_resolved  {targetType, outcome}         outcome: "removed" | "dismissed"
+- league_win       {weekStart, points}           won their weekly league (league.py)
 """
 
 import json
@@ -29,7 +30,7 @@ logger = logging.getLogger("oido.notifications")
 
 TYPES = (
     "friend_request", "friend_accepted", "post_reaction", "post_comment",
-    "song_challenge", "room_invite", "report_resolved",
+    "song_challenge", "room_invite", "report_resolved", "league_win",
 )
 LIST_DEFAULT_LIMIT = 20
 LIST_MAX_LIMIT = 50
@@ -138,6 +139,9 @@ def _serialize(rows: list[dict], cursor) -> list[dict]:
         if row["type"] == "report_resolved":
             data["targetType"] = p.get("targetType")
             data["outcome"] = p.get("outcome")
+        if row["type"] == "league_win":
+            data["weekStart"] = p.get("weekStart")
+            data["points"] = p.get("points")
         actor = actors[present[0]] if present else None
         if ids and not present:
             gone = True
