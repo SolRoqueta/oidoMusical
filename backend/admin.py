@@ -174,6 +174,34 @@ def get_user_saved(user_id: int, admin: dict = Depends(require_admin)):
         conn.close()
 
 
+@router.get("/moderation-log")
+def get_moderation_log(admin: dict = Depends(require_admin)):
+    """Latest decisions of the claude moderation provider, newest first."""
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            "SELECT id, field, text_excerpt, category, decision, provider, latency_ms, created_at"
+            " FROM moderation_log ORDER BY id DESC LIMIT 100"
+        )
+        return [
+            {
+                "id": r["id"],
+                "field": r["field"],
+                "text": r["text_excerpt"],
+                "category": r["category"],
+                "decision": r["decision"],
+                "provider": r["provider"],
+                "latencyMs": r["latency_ms"],
+                "timestamp": r["created_at"].isoformat(),
+            }
+            for r in cursor.fetchall()
+        ]
+    finally:
+        cursor.close()
+        conn.close()
+
+
 @router.delete("/users/{user_id}")
 def delete_user(user_id: int, admin: dict = Depends(require_admin)):
     if user_id == admin["id"]:

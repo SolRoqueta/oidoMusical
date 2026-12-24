@@ -3873,3 +3873,12 @@ h1 {
   padding: 0.3rem 0.8rem;
   font-size: 0.8rem;
 }
+
+.admin-moderation-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}

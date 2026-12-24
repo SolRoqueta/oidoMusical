@@ -245,6 +245,23 @@ def init_db():
                 INDEX idx_game_results_game (game_key)
             )
         """)
+        # Decisions of the claude moderation provider (see moderation.py), for the admin
+        # panel to review false positives. decision: ok, blocked, unchecked (Claude failed
+        # and the text went through) or rejected (Claude failed, fail-closed).
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS moderation_log (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                field VARCHAR(20) NOT NULL,
+                text_hash CHAR(64) NOT NULL,
+                text_excerpt VARCHAR(200) NOT NULL,
+                category VARCHAR(20) DEFAULT NULL,
+                decision VARCHAR(10) NOT NULL,
+                provider VARCHAR(20) NOT NULL,
+                latency_ms INT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_moderation_log_created (created_at)
+            )
+        """)
         conn.commit()
         cursor.close()
     finally:
