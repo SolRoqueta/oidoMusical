@@ -152,7 +152,7 @@ export default function PublicProfile() {
           ) : profile.friendshipStatus === "pending_sent" ? (
             <span className="btn-friend-status pending">Solicitud enviada</span>
           ) : profile.friendshipStatus === "pending_received" ? (
-            <span className="btn-friend-status pending">Te envio una solicitud</span>
+            <span className="btn-friend-status pending">Te envió una solicitud</span>
           ) : (
             <button
               className="btn-friend-add-lg"

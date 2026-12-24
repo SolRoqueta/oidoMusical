@@ -524,14 +524,14 @@ def _user_session(session_token: str, user: dict) -> dict:
     """The solo session, only if it belongs to `user`."""
     session = _sessions.get(session_token)
     if not session or session.get("user_id") != user["id"]:
-        raise HTTPException(status_code=404, detail="Sesion de juego no encontrada o expirada")
+        raise HTTPException(status_code=404, detail="Sesión de juego no encontrada o expirada")
     return session
 
 
 def _end_session(session_token: str):
     """Close the session after an answer. Raises 404 if another request already did."""
     if _sessions.pop(session_token, None) is None:
-        raise HTTPException(status_code=404, detail="Sesion de juego no encontrada o expirada")
+        raise HTTPException(status_code=404, detail="Sesión de juego no encontrada o expirada")
 
 
 def _session_song(session: dict) -> dict:

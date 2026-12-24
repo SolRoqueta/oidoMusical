@@ -130,7 +130,7 @@ export default function SoloGame() {
         method: "POST",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
-      if (!res.ok) throw new Error("Error al revelar la cancion");
+      if (!res.ok) throw new Error("Error al revelar la canción");
       const data = await res.json();
       setSongInfo(data.song);
     } catch (err) {
@@ -235,7 +235,7 @@ export default function SoloGame() {
         const data = await res.json();
         setGenres(data.genres);
       } catch {
-        setError("No se pudieron cargar los generos");
+        setError("No se pudieron cargar los géneros");
       } finally {
         setLoadingGenres(false);
       }
@@ -568,7 +568,7 @@ export default function SoloGame() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <p className="game-prompt">¿Que cancion es?</p>
+            <p className="game-prompt">¿Qué canción es?</p>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown">
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
@@ -620,8 +620,8 @@ export default function SoloGame() {
               <p className="game-congrats">
                 {answerResult === "correct" && "¡Correcto!"}
                 {answerResult === "wrong" && "Incorrecto"}
-                {answerResult === "timeout" && "Incorrecto: se acabo el tiempo"}
-                {(answerResult === "give_up" || answerResult === null) && "La cancion era:"}
+                {answerResult === "timeout" && "Incorrecto: se acabó el tiempo"}
+                {(answerResult === "give_up" || answerResult === null) && "La canción era:"}
               </p>
             </div>
 
@@ -660,7 +660,7 @@ export default function SoloGame() {
 
             <div className="game-solo-actions">
               <button className="btn btn-record" onClick={handleNextSong} disabled={loading}>
-                {loading ? "Cargando..." : "Siguiente cancion"}
+                {loading ? "Cargando..." : "Siguiente canción"}
               </button>
               <button className="btn game-btn-rindo" onClick={handleChangeGenre}>
                 Cambiar géneros

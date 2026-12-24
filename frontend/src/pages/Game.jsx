@@ -126,7 +126,7 @@ export default function Game() {
   const [answerBusy, setAnswerBusy] = useState(false);     // my answer is being checked by the server
   const [checkingName, setCheckingName] = useState(null);  // whose hum is being analyzed (clock paused)
   const [winMethod, setWinMethod] = useState(null);        // "typed" | "hum"
-  const [roundNotice, setRoundNotice] = useState(null);    // "X se equivoco", etc.
+  const [roundNotice, setRoundNotice] = useState(null);    // "X se equivocó", etc.
   const [revealPlaying, setRevealPlaying] = useState(false); // round-end song playing
   const [mode, setMode] = useState("online");             // "in_person" | "online", picked by the creator
   const [toasts, setToasts] = useState([]);                // [{ id, text, good }] player join/leave notices
@@ -937,7 +937,7 @@ export default function Game() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <p className="game-prompt">¿Que cancion es?</p>
+            <p className="game-prompt">¿Qué canción es?</p>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown">
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
@@ -989,7 +989,7 @@ export default function Game() {
                       <polyline points="22 4 12 14.01 9 11.01" />
                     </svg>
                   </div>
-                  <p className="game-congrats">{winnerName} adivinó{winMethod === "hum" ? " tarareando" : ""}!</p>
+                  <p className="game-congrats">¡{winnerName} adivinó{winMethod === "hum" ? " tarareando" : ""}!</p>
                 </>
               ) : (
                 <>
@@ -1000,7 +1000,7 @@ export default function Game() {
                       <circle cx="18" cy="16" r="3" />
                     </svg>
                   </div>
-                  <p className="game-congrats">La cancion era:</p>
+                  <p className="game-congrats">La canción era:</p>
                 </>
               )}
               {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
@@ -1051,7 +1051,7 @@ export default function Game() {
             {/* Admin controls */}
             {isAdmin && (
               <div className="game-round-end-buttons">
-                <button className="btn btn-record" onClick={handleNextRound}>Siguiente cancion</button>
+                <button className="btn btn-record" onClick={handleNextRound}>Siguiente canción</button>
                 <button className="btn game-btn-rindo" onClick={handleBackToLobby}>Volver al lobby</button>
               </div>
             )}
