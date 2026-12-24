@@ -259,6 +259,38 @@ def init_db():
                 INDEX idx_notifications_user_unread (user_id, read_at)
             )
         """)
+        # Desafío del día (#78): the song of each day (Argentina time), stored the first
+        # time it's asked for, and each player's game of that day (one per user per day).
+        # marks: one letter per answer, x = wrong, s = skipped, o = right (see daily.py).
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS daily_songs (
+                day DATE PRIMARY KEY,
+                track_id BIGINT NOT NULL,
+                title VARCHAR(255) NOT NULL,
+                artist VARCHAR(255) NOT NULL,
+                album VARCHAR(255) NOT NULL DEFAULT '',
+                cover VARCHAR(500) NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS daily_results (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                day DATE NOT NULL,
+                attempts TINYINT NOT NULL DEFAULT 0,
+                marks VARCHAR(5) NOT NULL DEFAULT '',
+                solved TINYINT(1) NOT NULL DEFAULT 0,
+                finished TINYINT(1) NOT NULL DEFAULT 0,
+                seconds_used TINYINT DEFAULT NULL,
+                posted TINYINT(1) NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                finished_at TIMESTAMP NULL DEFAULT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                UNIQUE KEY unique_user_day (user_id, day),
+                INDEX idx_daily_results_day (day, finished)
+            )
+        """)
         # ACRCloud calls per user per Argentine hour (see recognition.py), for the usage
         # limits and the admin panel. `day` leads the key so a whole day sums from it.
         # No FK: a deleted user's calls still count toward the app's daily limit.

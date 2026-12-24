@@ -5,6 +5,7 @@ import { getAvatarEmoji } from "./Profile";
 import { getPublicProfile, sendFriendRequest, removeFriend } from "../utils/social";
 import ConfirmDialog from "../components/ConfirmDialog";
 import ProfileExtras from "../components/ProfileExtras";
+import { streakText } from "../utils/daily";
 
 export default function PublicProfile() {
   const { userId } = useParams();
@@ -126,6 +127,12 @@ export default function PublicProfile() {
             <span className="public-profile-stat-label">Amigos</span>
             <span className="public-profile-stat-value">{profile.friends.length}</span>
           </div>
+          {profile.role !== "admin" && (
+            <div className="public-profile-stat">
+              <span className="public-profile-stat-label">Racha del desafío</span>
+              <span className="public-profile-stat-value">{streakText(profile.dailyStreak || 0)}</span>
+            </div>
+          )}
         </div>
 
         {error && <p className="auth-error">{error}</p>}

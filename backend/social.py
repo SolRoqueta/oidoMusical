@@ -9,6 +9,7 @@ from database import get_connection
 from auth import get_current_user, create_invite_token, decode_invite_token
 from profile_extras import load_profile_extras
 from notifications import notify
+from daily import daily_streak as load_daily_streak
 
 router = APIRouter(prefix="/social", tags=["social"])
 
@@ -325,6 +326,7 @@ def get_public_profile(user_id: int, user: dict = Depends(get_current_user)):
                     friendship_status = "pending_received"
 
         extras = load_profile_extras(cursor, user_id)
+        daily_streak = load_daily_streak(cursor, user_id)
 
         return {
             "id": profile["id"],
@@ -337,6 +339,7 @@ def get_public_profile(user_id: int, user: dict = Depends(get_current_user)):
             "friendshipStatus": friendship_status,
             "friendshipId": friendship_id,
             "isOwnProfile": user_id == user["id"],
+            "dailyStreak": daily_streak,
             **extras,
         }
     finally:
