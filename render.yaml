@@ -13,6 +13,12 @@ services:
         sync: false
       - key: ACR_HOST
         value: identify-us-west-2.acrcloud.com
+      - key: RECOGNITION_USER_HOURLY_LIMIT
+        value: "10"
+      - key: RECOGNITION_USER_DAILY_LIMIT
+        value: "30"
+      - key: RECOGNITION_DAILY_LIMIT
+        value: "90"
       - key: DB_HOST
         sync: false
       - key: DB_PORT
