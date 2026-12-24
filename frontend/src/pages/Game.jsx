@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { closeRoom } from "../utils/gameRooms";
 import AnswerInput from "../components/AnswerInput";
 import GameResultPrompt from "../components/GameResultPrompt";
+import { announceAchievements } from "../utils/achievements";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const WS_BASE = API_URL.replace(/^http/, "ws");
@@ -562,6 +563,10 @@ export default function Game() {
           case "game_result":
             // The game ended for me (back to the lobby, room closed or I left): offer to publish it
             setGameResult(data.result);
+            break;
+
+          case "achievements":
+            announceAchievements(data.achievements);
             break;
 
           case "room_closed":

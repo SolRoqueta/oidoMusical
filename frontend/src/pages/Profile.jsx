@@ -6,6 +6,7 @@ import { getProfileExtras, updateProfileExtras } from "../utils/profile";
 import { getDailyStreak, streakText } from "../utils/daily";
 import { copyToClipboard, canUseNativeShare } from "../utils/share";
 import ProfileExtras from "../components/ProfileExtras";
+import Achievements from "../components/Achievements";
 import ProfileExtrasEditor from "../components/ProfileExtrasEditor";
 import MusicLoadingOverlay from "../components/MusicLoadingOverlay";
 
@@ -350,6 +351,8 @@ export default function Profile() {
                 </div>
               )}
             </div>
+
+            {user.role !== "admin" && <Achievements userId={user.id} own />}
 
             {extrasError ? (
               <p className="auth-error">{extrasError}</p>

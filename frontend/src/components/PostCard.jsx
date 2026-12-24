@@ -91,10 +91,24 @@ function DailyBody({ result }) {
   );
 }
 
+// An unlocked achievement (#84): what the server stored when it was published.
+function BadgeBody({ badge }) {
+  return (
+    <div className="post-song post-game">
+      <span className="post-cover post-cover-empty" aria-hidden="true">{badge.icon}</span>
+      <div className="post-song-info">
+        <span className="song-title">{badge.title}</span>
+        {badge.description && <span className="song-artist">{badge.description}</span>}
+      </div>
+    </div>
+  );
+}
+
 function actionText(post) {
   if (post.type === "song") return "tarareó";
   if (post.type === "game") return gameModeText(post.payload.mode);
   if (post.type === "daily") return "jugó el desafío del día";
+  if (post.type === "badge") return "desbloqueó un logro";
   return "publicó";
 }
 
@@ -136,6 +150,7 @@ export default function PostCard({ post, onDeleted, commentsOpen = false }) {
       {post.type === "song" && <SongChallenge post={post} onError={setError} />}
       {post.type === "game" && <GameBody result={post.payload} />}
       {post.type === "daily" && <DailyBody result={post.payload} />}
+      {post.type === "badge" && <BadgeBody badge={post.payload} />}
       {post.comment && <p className="post-comment">{post.comment}</p>}
       <div className="post-footer">
         <PostReactions

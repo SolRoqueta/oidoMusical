@@ -14,6 +14,7 @@ import PublicProfile from "./pages/PublicProfile";
 import Invite from "./pages/Invite";
 import Home from "./pages/Home";
 import NotificationBell from "./components/NotificationBell";
+import AchievementToasts from "./components/AchievementToasts";
 import Daily from "./pages/Daily";
 import "./App.css";
 
@@ -90,6 +91,7 @@ function App() {
           </div>
         </div>
       </nav>
+      {user && <AchievementToasts />}
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route

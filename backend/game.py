@@ -17,6 +17,7 @@ from auth import get_current_user, decode_login_token
 from database import get_connection
 import game_results
 import recognition
+import achievements
 from posts import can_view_post, parse_json_object
 from notifications import notify
 
@@ -162,6 +163,22 @@ async def _fetch_genres() -> list[dict]:
         _genre_cache["fetched_at"] = now
 
     return genres
+
+
+def _genre_name(genre_id: int | None) -> str | None:
+    """Name of a Deezer genre from the cached list (None if unknown)."""
+    for genre in _genre_cache["data"] or []:
+        if genre["id"] == genre_id:
+            return genre["name"][:50]
+    return None
+
+
+def _hit(mode: str, method: str, genre_id: int | None, seconds: float) -> dict:
+    """A right answer for achievements.check()."""
+    return {
+        "mode": mode, "method": method, "genre_id": genre_id or None,
+        "genre": _genre_name(genre_id) if genre_id else None, "seconds": round(seconds, 1),
+    }
 
 
 async def _fetch_chart_tracks(genre_id: int = 0) -> list[dict]:
@@ -474,6 +491,7 @@ async def get_song(
             logger.exception("could not save the previous solo run of user_id=%s", user["id"])
             _solo_runs.pop(user["id"], None)
 
+    genre = 0
     if post_id is not None:
         deezer_id, _ = await asyncio.to_thread(_post_song, user["id"], post_id)
         track = await _fetch_track(deezer_id)
@@ -499,6 +517,7 @@ async def get_song(
         "cover": track["cover"],
         "preview_url": track["preview_url"],
         "user_id": user["id"],
+        "genre_id": genre,
         "created_at": time.time(),
     }
     _settle_pending_round(run)
@@ -543,6 +562,15 @@ def _session_song(session: dict) -> dict:
     }
 
 
+async def _solo_hit(user_id: int, session: dict, method: str, answered_at: float) -> list[dict]:
+    """Record a right solo answer; returns the achievements it unlocked. The seconds
+    go from the song being handed out to the answer arriving (loading time included)."""
+    seconds = answered_at - session["created_at"]
+    return await achievements.check_safely(
+        user_id, _hit(game_results.MODE_SOLO, method, session.get("genre_id"), seconds)
+    )
+
+
 class AnswerBody(BaseModel):
     sessionToken: str
     trackId: int
@@ -551,6 +579,7 @@ class AnswerBody(BaseModel):
 @router.post("/answer")
 async def answer_song(body: AnswerBody, user: dict = Depends(get_current_user)):
     """Typed answer: the Deezer track the player picked from the suggestions."""
+    answered_at = time.time()
     session = _user_session(body.sessionToken, user)
     guess = await _lookup_track(body.trackId)
     if guess is None:
@@ -560,7 +589,8 @@ async def answer_song(body: AnswerBody, user: dict = Depends(get_current_user)):
     correct = _same_song(session, guess)
     _resolve_solo_round(user["id"], body.sessionToken, correct)
     logger.info("solo answer user_id=%s correct=%s", user["id"], correct)
-    return {"correct": correct, "song": _session_song(session), "guess": _guess_info(guess)}
+    unlocked = await _solo_hit(user["id"], session, "typed", answered_at) if correct else []
+    return {"correct": correct, "song": _session_song(session), "guess": _guess_info(guess), "achievements": unlocked}
 
 
 @router.post("/hum")
@@ -570,6 +600,7 @@ async def hum_song(
     user: dict = Depends(get_current_user),
 ):
     """Hummed answer: correct if ACRCloud recognizes the round's song in the recording."""
+    answered_at = time.time()
     session = _user_session(sessionToken, user)
     content = await _read_hum(audio)
     matches = await _identify_hum(content, audio, user["id"])
@@ -577,10 +608,12 @@ async def hum_song(
     correct = any(_same_song(session, m) for m in matches)
     _resolve_solo_round(user["id"], sessionToken, correct)
     logger.info("solo hum user_id=%s matches=%d correct=%s", user["id"], len(matches), correct)
+    unlocked = await _solo_hit(user["id"], session, "hum", answered_at) if correct else []
     return {
         "correct": correct,
         "song": _session_song(session),
         "heard": _guess_info(matches[0]) if matches and not correct else None,
+        "achievements": unlocked,
     }
 
 
@@ -597,8 +630,11 @@ async def reveal_song(
 
 @router.post("/solo/finish")
 async def finish_solo(user: dict = Depends(get_current_user)):
-    """End the solo run: saves it and returns {result} to offer publishing it (null if no round was played)."""
-    return {"result": await _finish_solo_run(user["id"])}
+    """End the solo run: saves it and returns {result} to offer publishing it (null if
+    no round was played), and {achievements} it unlocked."""
+    result = await _finish_solo_run(user["id"])
+    unlocked = await achievements.check_safely(user["id"]) if result else []
+    return {"result": result, "achievements": unlocked}
 
 
 # ── Multiplayer WebSocket ──
@@ -646,6 +682,8 @@ class RoomState:
         self.current_song: dict | None = None
         self.stopper_id: int | None = None
         self.selected_genres: list[int] = []
+        # Genre the current song was picked from (0: all genres or a challenge's song).
+        self.current_genre: int = 0
         self.mode: str = MODE_ONLINE
         self._think_timer: asyncio.Task | None = None
         self._play_timer: asyncio.Task | None = None
@@ -943,6 +981,7 @@ class RoomState:
         else:
             track = _pick_unplayed(tracks, self.played_ids)
         self.current_song = track
+        self.current_genre = 0 if first is not None else genre_id
         self.stopper_id = None
         self.listened_seconds = 0.0
         self.resumed_at = time.time()
@@ -1021,6 +1060,10 @@ class RoomState:
         """After awaiting a check: the same stopper is still answering the same song."""
         return self.state == self.THINKING and self.stopper_id == user_id and self.current_song is song
 
+    def _answer_seconds(self) -> float:
+        """Seconds since the song started: what was listened plus the think time used."""
+        return self.listened_seconds + THINK_SECONDS - self._think_remaining()
+
     def _think_remaining(self) -> float:
         if self.think_paused_remaining is not None:
             return self.think_paused_remaining
@@ -1031,6 +1074,7 @@ class RoomState:
         """Typed answer: the Deezer track the stopper picked from the suggestions."""
         if not self._can_answer(user_id):
             return
+        seconds = self._answer_seconds()
         song = self.current_song
         self.answer_pending = True
         try:
@@ -1054,7 +1098,7 @@ class RoomState:
                 pass
             return
         if _same_song(song, guess):
-            await self._right_answer(pc, "typed")
+            await self._right_answer(pc, "typed", seconds)
         else:
             logger.info("room=%s user_id=%s answered wrong", self.room_id, user_id)
             await self._wrong_answer(user_id, "wrong", guess=_guess_info(guess))
@@ -1068,6 +1112,7 @@ class RoomState:
         """
         if not self._can_answer(user_id):
             raise HTTPException(status_code=409, detail="No es tu turno para responder")
+        seconds = self._answer_seconds()
         song = self.current_song
         pc = self.players[user_id]
         self.answer_pending = True
@@ -1088,7 +1133,7 @@ class RoomState:
             raise HTTPException(status_code=409, detail="La ronda ya cambió")
         self.think_paused_remaining = None
         if any(_same_song(song, m) for m in matches):
-            await self._right_answer(pc, "hum")
+            await self._right_answer(pc, "hum", seconds)
             return True
         logger.info("room=%s user_id=%s hummed wrong (%d matches)", self.room_id, user_id, len(matches))
         await self._wrong_answer(user_id, "hum", guess=_guess_info(matches[0]) if matches else None)
@@ -1103,7 +1148,8 @@ class RoomState:
         self._think_timer = asyncio.create_task(self._think_timeout(remaining))
         await self.broadcast({"type": "answer_resume", "thinkRemaining": remaining})
 
-    async def _right_answer(self, pc: PlayerConnection, method: str):
+    async def _right_answer(self, pc: PlayerConnection, method: str, seconds: float):
+        self._check_achievements(pc, _hit(self.mode, method, self.current_genre, seconds))
         self._cancel_think_timer()
         pc.score += 1
         pc.has_stopped = False
@@ -1318,12 +1364,29 @@ class RoomState:
             return
         logger.info("room=%s saved %d game results", self.room_id, len(ids))
         for (pc, row), result_id in zip(pending, ids):
+            self._check_achievements(pc)
             if not pc.connected:
                 continue
             try:
                 await pc.ws.send_json({"type": "game_result", "result": game_results.result_info(row, result_id)})
             except Exception as e:
                 logger.info("room=%s user_id=%s result send failed: %s", self.room_id, pc.user_id, e)
+
+    def _check_achievements(self, pc: PlayerConnection, hit: dict | None = None):
+        """achievements.check() in the background (the game doesn't wait for it); what it
+        unlocks is sent to the player if they're still connected."""
+        async def run():
+            unlocked = await achievements.check_safely(pc.user_id, hit)
+            if not unlocked or not pc.connected:
+                return
+            try:
+                await pc.ws.send_json({"type": "achievements", "achievements": unlocked})
+            except Exception as e:
+                logger.info("room=%s user_id=%s achievements send failed: %s", self.room_id, pc.user_id, e)
+
+        task = asyncio.create_task(run())
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
 
     def _round_lost_msg(self, **extra) -> dict:
         return {
@@ -1355,6 +1418,7 @@ class RoomState:
         self.answer_pending = False
         self.think_paused_remaining = None
         self.selected_genres = []
+        self.current_genre = 0
         self.game_key = None
         self.rounds_played = 0
         self.played_ids = []
