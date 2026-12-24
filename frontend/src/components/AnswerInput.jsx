@@ -10,9 +10,11 @@ const HUM_MAX_MS = 15000;
 // one of the suggestions (Deezer search, tolerates typos), or hum it. The
 // server decides whether the answer is right.
 //
-// onPick(track): track is { id, title, artist, cover }
+// onPick(track): track is { id, title, artist, cover }, or { id, name, picture }
+// with kind="artist" (the "¿Quién canta?" variant)
 // onHum(blob, filename): the recording, when the player finishes humming
-export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText }) {
+export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText, kind = "track" }) {
+  const isArtist = kind === "artist";
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -54,7 +56,8 @@ export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText 
   const runSearch = async (q, id) => {
     try {
       const token = localStorage.getItem("oidoMusical_token");
-      const res = await fetch(`${API_URL}/game/search?q=${encodeURIComponent(q)}`, {
+      const kindParam = isArtist ? "&kind=artist" : "";
+      const res = await fetch(`${API_URL}/game/search?q=${encodeURIComponent(q)}${kindParam}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new Error();
@@ -168,20 +171,20 @@ export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText 
         ref={inputRef}
         type="text"
         className="answer-input"
-        placeholder="Escribí el nombre de la canción..."
+        placeholder={isArtist ? "Escribí el nombre del artista..." : "Escribí el nombre de la canción..."}
         value={query}
         onChange={handleChange}
         disabled={busy || recording}
         autoComplete="off"
         spellCheck={false}
         maxLength={100}
-        aria-label="Nombre de la canción"
+        aria-label={isArtist ? "Nombre del artista" : "Nombre de la canción"}
       />
 
       {searching && <p className="answer-hint">Buscando...</p>}
       {searchError && <p className="answer-error">{searchError}</p>}
       {!searching && !searchError && trimmed.length >= MIN_QUERY && results.length === 0 && (
-        <p className="answer-hint">No encontramos canciones con ese nombre</p>
+        <p className="answer-hint">{isArtist ? "No encontramos artistas con ese nombre" : "No encontramos canciones con ese nombre"}</p>
       )}
 
       {results.length > 0 && (
@@ -194,10 +197,10 @@ export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText 
                 onClick={() => onPick(r)}
                 disabled={busy || recording}
               >
-                {r.cover && <img src={r.cover} alt="" className="answer-suggestion-cover" />}
+                {(r.cover || r.picture) && <img src={r.cover || r.picture} alt="" className="answer-suggestion-cover" />}
                 <span className="answer-suggestion-text">
-                  <span className="answer-suggestion-title">{r.title}</span>
-                  <span className="answer-suggestion-artist">{r.artist}</span>
+                  <span className="answer-suggestion-title">{isArtist ? r.name : r.title}</span>
+                  {!isArtist && <span className="answer-suggestion-artist">{r.artist}</span>}
                 </span>
               </button>
             </li>

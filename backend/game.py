@@ -53,6 +53,44 @@ MODE_IN_PERSON = "in_person"
 MODE_ONLINE = "online"
 ROOM_MODES = (MODE_IN_PERSON, MODE_ONLINE)
 
+# Game variants (#80). The creator picks one in the lobby (or the player in solo):
+# "intro" only plays the first INTRO_SECONDS of the song, "artist" asks for the
+# artist instead of the song, "decade" for the decade it came out, and in
+# "sudden_death" (rooms only) the first miss knocks a player out.
+VARIANT_NORMAL = "normal"
+VARIANT_INTRO = "intro"
+VARIANT_ARTIST = "artist"
+VARIANT_DECADE = "decade"
+VARIANT_SUDDEN_DEATH = "sudden_death"
+SOLO_VARIANTS = (VARIANT_NORMAL, VARIANT_INTRO, VARIANT_ARTIST, VARIANT_DECADE)
+ROOM_VARIANTS = SOLO_VARIANTS + (VARIANT_SUDDEN_DEATH,)
+INTRO_SECONDS = 3         # audio heard per round in "intro"
+INTRO_ROUND_SECONDS = 15  # time to press PARAR in "intro" (the rest is silence)
+DECADES = (1970, 1980, 1990, 2000, 2010, 2020)
+DECADE_PICK_TRIES = 6     # chart tracks tried to find one with a usable release year
+
+
+def _round_seconds(variant: str) -> int:
+    return INTRO_ROUND_SECONDS if variant == VARIANT_INTRO else PREVIEW_SECONDS
+
+
+def _listen_seconds(variant: str) -> int:
+    return INTRO_SECONDS if variant == VARIANT_INTRO else PREVIEW_SECONDS
+
+
+# A hum identifies a song, so it can't answer an artist or a decade
+NO_HUM_VARIANTS = (VARIANT_ARTIST, VARIANT_DECADE)
+
+
+def _hum_enabled(variant: str) -> bool:
+    return recognition.is_configured() and variant not in NO_HUM_VARIANTS
+
+
+def _decade_of(year: int | None) -> int | None:
+    decade = year // 10 * 10 if isinstance(year, int) else None
+    return decade if decade in DECADES else None
+
+
 # App-level close code for rejections that retrying won't fix (the client must
 # not reconnect). Error messages sent before it also carry "fatal": True.
 WS_CLOSE_FATAL = 4000
@@ -78,20 +116,25 @@ _solo_runs: dict[int, dict] = {}
 SOLO_RUN_TTL = 6 * 3600  # an abandoned run is forgotten after this long
 
 
-def _new_solo_run() -> dict:
+# Solo variants whose hits count for the weekly league: "decade" is one of six
+# buttons, so it could be farmed without knowing the songs.
+LEAGUE_SOLO_VARIANTS = (VARIANT_NORMAL, VARIANT_INTRO, VARIANT_ARTIST)
+
+
+def _new_solo_run(variant: str = VARIANT_NORMAL) -> dict:
     return {
         "hits": 0, "league_hits": 0, "rounds": 0, "streak": 0, "best_streak": 0,
-        "pending": None, "pending_post": False, "played": [], "updated_at": time.time(),
+        "pending": None, "pending_post": False, "played": [], "variant": variant, "updated_at": time.time(),
     }
 
 
 def _count_solo_round(run: dict, hit: bool):
     """`run["pending_post"]`: the round was a post's song (#58), known in advance, so its
-    hit doesn't count for the weekly league."""
+    hit doesn't count for the weekly league (nor do hits in variants outside LEAGUE_SOLO_VARIANTS)."""
     run["rounds"] += 1
     if hit:
         run["hits"] += 1
-        if not run.get("pending_post"):
+        if not run.get("pending_post") and run.get("variant", VARIANT_NORMAL) in LEAGUE_SOLO_VARIANTS:
             run["league_hits"] += 1
         run["streak"] += 1
         run["best_streak"] = max(run["best_streak"], run["streak"])
@@ -131,6 +174,7 @@ async def _finish_solo_run(user_id: int) -> dict | None:
         "rounds": run["rounds"],
         "players": 1,
         "best_streak": run["best_streak"],
+        "variant": run["variant"],
         "league_score": run.get("league_hits", 0),
     }
     try:
@@ -223,6 +267,7 @@ async def _fetch_chart_tracks(genre_id: int = 0) -> list[dict]:
             "id": t.get("id"),
             "title": t.get("title", ""),
             "artist": t.get("artist", {}).get("name", ""),
+            "artist_id": t.get("artist", {}).get("id"),
             "album": t.get("album", {}).get("title", ""),
             "cover": t.get("album", {}).get("cover_big", "") or t.get("album", {}).get("cover_medium", ""),
             "preview_url": preview,
@@ -415,10 +460,156 @@ async def _fetch_track(track_id: int) -> dict | None:
         "id": data["id"],
         "title": data.get("title", ""),
         "artist": (data.get("artist") or {}).get("name", ""),
+        "artist_id": (data.get("artist") or {}).get("id"),
         "album": album.get("title", ""),
         "cover": album.get("cover_big", "") or album.get("cover_medium", ""),
         "preview_url": data["preview"],
+        "year": _release_year(data.get("release_date")),
     }
+
+
+# ── Variant answers: artist (#80) and decade ──
+
+# Deezer artists seen in search results, like _track_cache
+_artist_cache: dict[int, dict] = {}
+# Release year of chart tracks (None: Deezer has no usable date), so a track is looked up once
+DEEZER_NO_DATA = 800  # Deezer's error code for a track that doesn't exist
+_year_cache: dict[int, int | None] = {}
+
+
+def _release_year(release_date) -> int | None:
+    """Year of a Deezer "YYYY-MM-DD" date; None if missing or "0000-00-00"."""
+    if not isinstance(release_date, str) or not re.match(r"\d{4}", release_date):
+        return None
+    year = int(release_date[:4])
+    return year if year > 0 else None
+
+
+def _remember_artist(artist: dict):
+    if len(_artist_cache) >= TRACK_CACHE_MAX:
+        _artist_cache.clear()
+    _artist_cache[artist["id"]] = {"id": artist["id"], "name": artist["name"]}
+
+
+async def _search_artists(query: str) -> list[dict]:
+    """Deezer artist search, at most SEARCH_LIMIT: [{id, name, picture}]."""
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.get("https://api.deezer.com/search/artist", params={"q": query, "limit": SEARCH_LIMIT})
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception as e:
+        logger.warning("Deezer artist search failed: %s", e)
+        raise HTTPException(status_code=502, detail="No se pudo buscar artistas")
+    results = []
+    for a in (data.get("data", []) or [])[:SEARCH_LIMIT]:
+        if not a.get("id") or not a.get("name"):
+            continue
+        item = {"id": a["id"], "name": a["name"], "picture": a.get("picture_small", "")}
+        _remember_artist(item)
+        results.append(item)
+    return results
+
+
+async def _lookup_artist(artist_id: int) -> dict | None:
+    """{id, name} of a Deezer artist, or None if it can't be found."""
+    cached = _artist_cache.get(artist_id)
+    if cached:
+        return cached
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.get(f"https://api.deezer.com/artist/{artist_id}")
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception as e:
+        logger.warning("Deezer artist %s lookup failed: %s", artist_id, e)
+        return None
+    if not isinstance(data, dict) or data.get("error") or not data.get("id"):
+        return None
+    artist = {"id": data["id"], "name": data.get("name", "")}
+    _remember_artist(artist)
+    return artist
+
+
+def _same_artist(song: dict, artist: dict) -> bool:
+    if song.get("artist_id") and song["artist_id"] == artist.get("id"):
+        return True
+    return _artists_match(song.get("artist", ""), artist.get("name", ""))
+
+
+async def _track_year(track_id: int) -> int | None:
+    if track_id in _year_cache:
+        return _year_cache[track_id]
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.get(f"https://api.deezer.com/track/{track_id}")
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception as e:
+        # Not cached: it may work next time
+        logger.warning("Deezer track %s release date lookup failed: %s", track_id, e)
+        return None
+    if not isinstance(data, dict):
+        return None
+    error = data.get("error")
+    if error:
+        # Deezer answers errors (quota exceeded, ...) with a 200: only "no data" means the
+        # track really doesn't exist; anything else may work next time, so it isn't cached.
+        if not (isinstance(error, dict) and error.get("code") == DEEZER_NO_DATA):
+            logger.warning("Deezer track %s release date lookup failed: %s", track_id, error)
+            return None
+        year = None
+    else:
+        year = _release_year(data.get("release_date"))
+    if len(_year_cache) >= TRACK_CACHE_MAX:
+        _year_cache.clear()
+    _year_cache[track_id] = year
+    return year
+
+
+async def _pick_dated(tracks: list[dict], played: list[int]) -> dict | None:
+    """Like _pick_unplayed, but only a track whose release year falls in one of DECADES ("year" added)."""
+    for _ in range(DECADE_PICK_TRIES):
+        track = _pick_unplayed(tracks, played)
+        if track.get("id") is None:
+            continue
+        year = await _track_year(track["id"])
+        if _decade_of(year):
+            return {**track, "year": year}
+    return None
+
+
+def _parse_answer(variant: str, data: dict) -> dict | None:
+    """The answer the variant asks for, from a request/message: {"decade"}, {"artistId"} or {"trackId"}.
+
+    None if it's missing or malformed.
+    """
+    def positive_int(value):
+        return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+    if variant == VARIANT_DECADE:
+        decade = data.get("decade")
+        return {"decade": decade} if positive_int(decade) and decade in DECADES else None
+    if variant == VARIANT_ARTIST:
+        artist_id = data.get("artistId")
+        return {"artistId": artist_id} if positive_int(artist_id) else None
+    track_id = data.get("trackId")
+    return {"trackId": track_id} if isinstance(track_id, int) and not isinstance(track_id, bool) else None
+
+
+async def _check_answer(variant: str, song: dict, answer: dict) -> tuple[bool, dict] | None:
+    """(correct, what they answered) for a parsed answer; None if Deezer couldn't validate it."""
+    if variant == VARIANT_DECADE:
+        return _decade_of(song.get("year")) == answer["decade"], {"decade": answer["decade"]}
+    if variant == VARIANT_ARTIST:
+        artist = await _lookup_artist(answer["artistId"])
+        if artist is None:
+            return None
+        return _same_artist(song, artist), {"artist": artist["name"]}
+    guess = await _lookup_track(answer["trackId"])
+    if guess is None:
+        return None
+    return _same_song(song, guess), _guess_info(guess)
 
 
 def _post_song(user_id: int, post_id: int) -> tuple[int, int]:
@@ -488,6 +679,7 @@ async def get_song(
     genre_id: int = Query(0),
     new_run: bool = Query(False),
     post_id: int | None = Query(None),
+    variant: str = Query(VARIANT_NORMAL),
     user: dict = Depends(get_current_user),
 ):
     """Random song from one of the chosen genres (`genre_ids` can be repeated).
@@ -496,9 +688,13 @@ async def get_song(
     parameter, still accepted for older clients. `new_run` starts a new solo run
     (the previous one, if any, is saved); otherwise the song joins the current run.
     `post_id` plays the song of a post the user can see instead (#58).
+    `variant` (#80) is one of SOLO_VARIANTS; a run keeps one, so switching it starts a new run.
     """
+    if variant not in SOLO_VARIANTS:
+        raise HTTPException(status_code=400, detail="Variante de juego inválida")
     _cleanup_sessions()
-    if new_run:
+    current = _solo_runs.get(user["id"])
+    if new_run or (current and current["variant"] != variant):
         try:
             await _finish_solo_run(user["id"])
         except Exception:
@@ -512,7 +708,9 @@ async def get_song(
         track = await _fetch_track(deezer_id)
         if track is None:
             raise HTTPException(status_code=502, detail="No se pudo cargar la canción de la publicación")
-        run = _solo_runs.setdefault(user["id"], _new_solo_run())
+        if variant == VARIANT_DECADE and not _decade_of(track.get("year")):
+            raise HTTPException(status_code=400, detail="No sabemos de qué década es esta canción. Probá con otra variante")
+        run = _solo_runs.setdefault(user["id"], _new_solo_run(variant))
         _remember_played(run["played"], track.get("id"))
     else:
         chosen = [g for g in genre_ids if g] or ([genre_id] if genre_id else [])
@@ -520,17 +718,25 @@ async def get_song(
         tracks = await _fetch_chart_tracks(genre)
         if not tracks:
             raise HTTPException(status_code=503, detail="No hay canciones disponibles")
-        run = _solo_runs.setdefault(user["id"], _new_solo_run())
-        track = _pick_unplayed(tracks, run["played"])
+        run = _solo_runs.setdefault(user["id"], _new_solo_run(variant))
+        if variant == VARIANT_DECADE:
+            track = await _pick_dated(tracks, run["played"])
+            if track is None:
+                raise HTTPException(status_code=503, detail="No encontramos canciones con fecha de lanzamiento. Probá de nuevo")
+        else:
+            track = _pick_unplayed(tracks, run["played"])
 
     token = secrets.token_urlsafe(32)
     _sessions[token] = {
         "id": track.get("id"),
         "title": track["title"],
         "artist": track["artist"],
+        "artist_id": track.get("artist_id"),
         "album": track["album"],
         "cover": track["cover"],
         "preview_url": track["preview_url"],
+        "year": track.get("year"),
+        "variant": variant,
         "user_id": user["id"],
         "genre_id": genre,
         "created_at": time.time(),
@@ -542,16 +748,25 @@ async def get_song(
     return {
         "sessionToken": token,
         "previewUrl": track["preview_url"],
-        "humEnabled": recognition.is_configured(),
+        "humEnabled": _hum_enabled(variant),
+        "variant": variant,
+        "listenSeconds": _listen_seconds(variant),
+        "roundSeconds": _round_seconds(variant),
     }
 
 
 @router.get("/search")
-async def search_songs(q: str = Query("", max_length=SEARCH_MAX_QUERY), user: dict = Depends(get_current_user)):
-    """Suggestions while typing an answer: [{id, title, artist, cover}]."""
+async def search_songs(
+    q: str = Query("", max_length=SEARCH_MAX_QUERY),
+    kind: str = Query("track"),
+    user: dict = Depends(get_current_user),
+):
+    """Suggestions while typing an answer: [{id, title, artist, cover}], or [{id, name, picture}] for kind=artist."""
     query = q.strip()
     if len(query) < 2:
         return {"results": []}
+    if kind == "artist":
+        return {"results": await _search_artists(query)}
     return {"results": await _search_tracks(query)}
 
 
@@ -569,13 +784,17 @@ def _end_session(session_token: str):
         raise HTTPException(status_code=404, detail="Sesion de juego no encontrada o expirada")
 
 
-def _session_song(session: dict) -> dict:
-    return {
-        "title": session["title"],
-        "artist": session["artist"],
-        "album": session["album"],
-        "cover": session["cover"],
+def _public_song(song: dict) -> dict:
+    """What players see of a song once it's revealed."""
+    info = {
+        "title": song["title"],
+        "artist": song["artist"],
+        "album": song["album"],
+        "cover": song["cover"],
     }
+    if song.get("year"):
+        info["year"] = song["year"]
+    return info
 
 
 def _known_round(user_id: int, session_token: str) -> bool:
@@ -598,25 +817,33 @@ async def _solo_hit(user_id: int, session: dict, method: str, answered_at: float
 
 class AnswerBody(BaseModel):
     sessionToken: str
-    trackId: int
+    # The one the session's variant asks for: track (normal, intro), artist or decade
+    trackId: int | None = None
+    artistId: int | None = None
+    decade: int | None = None
 
 
 @router.post("/answer")
 async def answer_song(body: AnswerBody, user: dict = Depends(get_current_user)):
-    """Typed answer: the Deezer track the player picked from the suggestions."""
+    """Typed answer: the Deezer track (or artist, or decade, per the variant) the player picked."""
     answered_at = time.time()
     session = _user_session(body.sessionToken, user)
-    guess = await _lookup_track(body.trackId)
-    if guess is None:
+    variant = session.get("variant", VARIANT_NORMAL)
+    answer = _parse_answer(variant, body.model_dump())
+    if answer is None:
+        raise HTTPException(status_code=400, detail="Respuesta inválida")
+    verdict = await _check_answer(variant, session, answer)
+    if verdict is None:
         # Not counted: the player can pick again
         raise HTTPException(status_code=502, detail="No se pudo validar la respuesta. Probá de nuevo")
     _end_session(body.sessionToken)
-    correct = _same_song(session, guess)
-    known = _known_round(user["id"], body.sessionToken)
+    correct, guess = verdict
+    # Decades are 6 buttons: a guessable hit, counted like a known song.
+    known = _known_round(user["id"], body.sessionToken) or variant == VARIANT_DECADE
     _resolve_solo_round(user["id"], body.sessionToken, correct)
-    logger.info("solo answer user_id=%s correct=%s", user["id"], correct)
+    logger.info("solo answer user_id=%s variant=%s correct=%s", user["id"], variant, correct)
     unlocked = await _solo_hit(user["id"], session, "typed", answered_at, known) if correct else []
-    return {"correct": correct, "song": _session_song(session), "guess": _guess_info(guess), "achievements": unlocked}
+    return {"correct": correct, "song": _public_song(session), "guess": guess, "achievements": unlocked}
 
 
 @router.post("/hum")
@@ -628,6 +855,8 @@ async def hum_song(
     """Hummed answer: correct if ACRCloud recognizes the round's song in the recording."""
     answered_at = time.time()
     session = _user_session(sessionToken, user)
+    if session.get("variant") in NO_HUM_VARIANTS:
+        raise HTTPException(status_code=400, detail="En esta variante no se puede tararear")
     content = await _read_hum(audio)
     matches = await _identify_hum(content, audio, user["id"])
     _end_session(sessionToken)
@@ -638,7 +867,7 @@ async def hum_song(
     unlocked = await _solo_hit(user["id"], session, "hum", answered_at, known) if correct else []
     return {
         "correct": correct,
-        "song": _session_song(session),
+        "song": _public_song(session),
         "heard": _guess_info(matches[0]) if matches and not correct else None,
         "achievements": unlocked,
     }
@@ -652,7 +881,7 @@ async def reveal_song(
     session = _user_session(sessionToken, user)
     _end_session(sessionToken)
     _resolve_solo_round(user["id"], sessionToken, False)
-    return {"song": _session_song(session)}
+    return {"song": _public_song(session)}
 
 
 @router.post("/solo/finish")
@@ -684,6 +913,7 @@ class PlayerConnection:
         self.can_stop = True      # Can press PARAR this round
         self.has_stopped = False   # Currently in THINKING (pressed PARAR)
         self.connected = True      # False while waiting for a reconnect mid-game
+        self.eliminated = False    # Out of this game (sudden death): can't stop anymore
         self.grace_task: asyncio.Task | None = None
 
 
@@ -694,6 +924,7 @@ class RoomState:
     PLAYING = "PLAYING"
     THINKING = "THINKING"
     ROUND_END = "ROUND_END"
+    GAME_OVER = "GAME_OVER"  # sudden death ended: only back to the lobby from here
 
     def __init__(
         self, room_id: str, creator_id: int, creator_username: str, invited_ids: set[int],
@@ -716,6 +947,10 @@ class RoomState:
         self.current_genre: int = 0
         self.current_is_challenge: bool = False
         self.mode: str = MODE_ONLINE
+        self.variant: str = VARIANT_NORMAL
+        # Sudden death: who was knocked out, in order, and how many played the game
+        self.eliminated_order: list[int] = []
+        self.starting_players: int = 0
         self._think_timer: asyncio.Task | None = None
         self._play_timer: asyncio.Task | None = None
         # Listening time already consumed this round, and when playback last resumed
@@ -864,6 +1099,9 @@ class RoomState:
         pc = self.players.get(user_id)
         if not pc:
             return
+        # Leaving a sudden death game counts as being knocked out (for their place too)
+        if self._sudden_death_on() and not pc.eliminated:
+            self._eliminate(pc)
         pending = self._take_results([pc], finished=False)
         self.players.pop(user_id, None)
         if pc.grace_task and not pc.grace_task.done():
@@ -882,6 +1120,7 @@ class RoomState:
             logger.info("room=%s removed (no players left)", self.room_id)
             return
         await self.broadcast_player_list()
+        await self._end_if_last_standing()
 
     # ── Broadcast helpers ──
 
@@ -906,6 +1145,7 @@ class RoomState:
                 "score": pc.score,
                 "canStop": pc.can_stop,
                 "connected": pc.connected,
+                "eliminated": pc.eliminated,
             }
             for pc in self.players.values()
         ]
@@ -930,16 +1170,16 @@ class RoomState:
         """Full snapshot sent on (re)join, so the client can render the current phase."""
         msg = {
             "type": "state", "state": self.state, "players": self._players_data(), "mode": self.mode,
-            "challenge": self.first_track_id is not None,
+            "challenge": self.first_track_id is not None, **self._variant_info(),
         }
         now = time.time()
-        if self.state in (self.PLAYING, self.THINKING, self.ROUND_END) and self.current_song:
+        if self.state in (self.PLAYING, self.THINKING, self.ROUND_END, self.GAME_OVER) and self.current_song:
             msg["previewUrl"] = self.current_song["preview_url"]
         if self.state == self.PLAYING and self.current_song:
             listened = self.listened_seconds
             if self.resumed_at is not None:
                 listened += now - self.resumed_at
-            msg["offset"] = min(listened, PREVIEW_SECONDS)
+            msg["offset"] = min(listened, _round_seconds(self.variant))
         elif self.state == self.THINKING:
             stopper = self.players.get(self.stopper_id)
             msg["stopperId"] = self.stopper_id
@@ -947,8 +1187,8 @@ class RoomState:
             msg["thinkRemaining"] = self._think_remaining()
             msg["thinkSeconds"] = THINK_SECONDS
             msg["checking"] = self.think_paused_remaining is not None
-            msg["humEnabled"] = recognition.is_configured()
-        elif self.state == self.ROUND_END and self.last_round_msg:
+            msg["humEnabled"] = _hum_enabled(self.variant)
+        elif self.state in (self.ROUND_END, self.GAME_OVER) and self.last_round_msg:
             msg["round"] = self.last_round_msg
         return msg
 
@@ -962,6 +1202,21 @@ class RoomState:
         logger.info("room=%s mode=%s", self.room_id, mode)
         await self.broadcast({"type": "mode", "mode": mode})
 
+    def _variant_info(self) -> dict:
+        return {
+            "variant": self.variant,
+            "listenSeconds": _listen_seconds(self.variant),
+            "roundSeconds": _round_seconds(self.variant),
+        }
+
+    async def set_variant(self, variant: str):
+        """Creator picks the game variant (#80). Only while in the lobby."""
+        if self.state != self.LOBBY or variant not in ROOM_VARIANTS or variant == self.variant:
+            return
+        self.variant = variant
+        logger.info("room=%s variant=%s", self.room_id, variant)
+        await self.broadcast({"type": "variant", **self._variant_info()})
+
     async def start_game(self, genre_ids: list[int]):
         if self.state != self.LOBBY:
             return
@@ -970,12 +1225,19 @@ class RoomState:
         self._clear_song()
         self.game_key = secrets.token_hex(16)
         self.rounds_played = 0
-        logger.info("room=%s game started: players=%d genres=%s", self.room_id, len(self.players), genre_ids or "all")
+        self.eliminated_order = []
+        self.starting_players = len(self.players)
+        logger.info(
+            "room=%s game started: players=%d genres=%s variant=%s",
+            self.room_id, len(self.players), genre_ids or "all", self.variant,
+        )
         # Reset scores for a new game
         for pc in self.players.values():
             pc.score = 0
             pc.can_stop = True
             pc.has_stopped = False
+            pc.eliminated = False
+        await self.broadcast_player_list()
         await self._load_and_send_song()
 
     async def _load_and_send_song(self):
@@ -987,6 +1249,9 @@ class RoomState:
             first = await _fetch_track(first_id)
             if first is None:
                 logger.warning("room=%s challenge track %s unavailable, playing a random one", self.room_id, first_id)
+            elif self.variant == VARIANT_DECADE and not _decade_of(first.get("year")):
+                logger.info("room=%s challenge track %s has no usable year, playing a random one", self.room_id, first_id)
+                first = None
         if first is not None:
             tracks = [first]
         else:
@@ -1000,7 +1265,17 @@ class RoomState:
         # The challenge is used up only now, so a round dropped above keeps it for the next start
         if first_id is not None:
             self.first_track_id = None
-        if not tracks:
+        track = None
+        if first is not None:
+            track = first
+            _remember_played(self.played_ids, track.get("id"))
+        elif tracks and self.variant == VARIANT_DECADE:
+            track = await _pick_dated(tracks, self.played_ids)
+            if self.state != self.PLAYING:
+                return
+        elif tracks:
+            track = _pick_unplayed(tracks, self.played_ids)
+        if track is None:
             logger.error("room=%s no tracks available for genre %s", self.room_id, genre_id)
             # Take before LOBBY: _take_results records nothing in the lobby
             pending = self._take_results(list(self.players.values()))
@@ -1009,11 +1284,6 @@ class RoomState:
             await self._save_and_send_results(pending)
             return
 
-        if first is not None:
-            track = first
-            _remember_played(self.played_ids, track.get("id"))
-        else:
-            track = _pick_unplayed(tracks, self.played_ids)
         self.current_song = track
         self.current_genre = 0 if first is not None else genre_id
         self.current_is_challenge = first is not None
@@ -1024,20 +1294,21 @@ class RoomState:
         await self.broadcast({
             "type": "game_start",
             "previewUrl": track["preview_url"],
+            **self._variant_info(),
         })
 
         # Start the play timer (backend safety net)
         self._cancel_play_timer()
-        self._play_timer = asyncio.create_task(self._play_timeout(PREVIEW_SECONDS))
+        self._play_timer = asyncio.create_task(self._play_timeout(_round_seconds(self.variant)))
 
     async def _resume_playback(self, msg: dict):
         """Resume the song where it was paused and broadcast `msg` with the offset.
 
         The play timer only gets the remaining listening time, so a round never
-        lasts more than PREVIEW_SECONDS of audio in total.
+        lasts more than its round seconds (PREVIEW_SECONDS, less in "intro") in total.
         """
         self.resumed_at = time.time()
-        remaining = max(PREVIEW_SECONDS - self.listened_seconds, 0)
+        remaining = max(_round_seconds(self.variant) - self.listened_seconds, 0)
         self._cancel_play_timer()
         if remaining <= 0:
             self.resumed_at = None
@@ -1075,7 +1346,7 @@ class RoomState:
             "userId": user_id,
             "username": pc.username,
             "thinkSeconds": THINK_SECONDS,
-            "humEnabled": recognition.is_configured(),
+            "humEnabled": _hum_enabled(self.variant),
         })
 
         # Start the think timer
@@ -1105,15 +1376,18 @@ class RoomState:
         started = self.think_started_at or time.time()
         return max(THINK_SECONDS - (time.time() - started), 0)
 
-    async def player_answer(self, user_id: int, track_id: int):
-        """Typed answer: the Deezer track the stopper picked from the suggestions."""
+    async def player_answer(self, user_id: int, data: dict):
+        """Typed answer: the Deezer track (or artist, or decade, per the variant) the stopper picked."""
         if not self._can_answer(user_id):
+            return
+        answer = _parse_answer(self.variant, data)
+        if answer is None:
             return
         seconds = self._answer_seconds()
         song = self.current_song
         self.answer_pending = True
         try:
-            guess = await _lookup_track(track_id)
+            verdict = await _check_answer(self.variant, song, answer)
         finally:
             # If the turn moved on, the flag now belongs to the next stopper
             if self._still_answering(user_id, song):
@@ -1121,7 +1395,7 @@ class RoomState:
         if not self._still_answering(user_id, song):
             return
         pc = self.players[user_id]
-        if guess is None:
+        if verdict is None:
             if self._think_remaining() <= 0:
                 # The clock ran out during the lookup (and skipped the timeout for it)
                 await self._wrong_answer(user_id, "timeout")
@@ -1132,11 +1406,12 @@ class RoomState:
             except Exception:
                 pass
             return
-        if _same_song(song, guess):
+        correct, guess = verdict
+        if correct:
             await self._right_answer(pc, "typed", seconds)
         else:
             logger.info("room=%s user_id=%s answered wrong", self.room_id, user_id)
-            await self._wrong_answer(user_id, "wrong", guess=_guess_info(guess))
+            await self._wrong_answer(user_id, "wrong", guess=guess)
 
     async def player_hum(self, user_id: int, content: bytes, audio: UploadFile) -> bool:
         """Hummed answer, from the REST endpoint. Returns whether it was right.
@@ -1147,6 +1422,8 @@ class RoomState:
         """
         if not self._can_answer(user_id):
             raise HTTPException(status_code=409, detail="No es tu turno para responder")
+        if self.variant in NO_HUM_VARIANTS:
+            raise HTTPException(status_code=400, detail="En esta variante no se puede tararear")
         seconds = self._answer_seconds()
         song = self.current_song
         pc = self.players[user_id]
@@ -1184,9 +1461,11 @@ class RoomState:
         await self.broadcast({"type": "answer_resume", "thinkRemaining": remaining})
 
     async def _right_answer(self, pc: PlayerConnection, method: str, seconds: float):
-        known = self.current_is_challenge
+        # A challenge's song is known; decades are 6 buttons (guessable): neither counts for speed or genre.
+        known = self.current_is_challenge or self.variant == VARIANT_DECADE
         self._check_achievements(pc, _hit(
-            self.mode, method, (self.current_song or {}).get("id"), self.current_genre, None if known else seconds,
+            self.mode, method, (self.current_song or {}).get("id"),
+            None if known else self.current_genre, None if known else seconds,
         ))
         self._cancel_think_timer()
         pc.score += 1
@@ -1209,32 +1488,36 @@ class RoomState:
 
         `guess` is the song they answered (or ACRCloud heard), shown to everyone.
 
-        They lose their PARAR for this round. If someone else can still stop,
-        the song resumes where it was paused; otherwise the round is lost.
+        They lose their PARAR for this round (in sudden death, for the whole game).
+        If someone else can still stop, the song resumes where it was paused;
+        otherwise the round is lost.
         """
         self._cancel_think_timer()
         self.think_paused_remaining = None
         pc = self.players.get(user_id)
+        eliminated = False
         if pc:
             pc.can_stop = False
             pc.has_stopped = False
             username = pc.username
+            if self._sudden_death_on() and not pc.eliminated:
+                self._eliminate(pc)
+                eliminated = True
         self.stopper_id = None
+        extra = {"userId": user_id, "username": username, "reason": reason, "guess": guess, "eliminated": eliminated}
+
+        if await self._end_if_last_standing(extra):
+            return
 
         if any(p.can_stop for p in self.players.values()):
             self.state = self.PLAYING
             await self.broadcast_player_list()
-            await self._resume_playback({
-                "type": "answer_wrong",
-                "userId": user_id,
-                "username": username,
-                "reason": reason,
-                "guess": guess,
-            })
+            await self._resume_playback({"type": "answer_wrong", **extra})
             return
 
         self.state = self.ROUND_END
-        await self._broadcast_round_end(self._round_lost_msg(userId=user_id, username=username, reason=reason, guess=guess))
+        await self.broadcast_player_list()
+        await self._broadcast_round_end(self._round_lost_msg(**extra))
 
     async def player_keep_listening(self, user_id: int):
         if self.state != self.THINKING or self.stopper_id != user_id:
@@ -1268,7 +1551,7 @@ class RoomState:
         self.state = self.PLAYING
         self._clear_song()
         for pc in self.players.values():
-            pc.can_stop = True
+            pc.can_stop = not pc.eliminated
             pc.has_stopped = False
         await self.broadcast_player_list()
         await self._load_and_send_song()
@@ -1285,9 +1568,11 @@ class RoomState:
         self.answer_pending = False
         self.think_paused_remaining = None
         self.last_round_msg = None
+        self.eliminated_order = []
         for pc in self.players.values():
             pc.can_stop = True
             pc.has_stopped = False
+            pc.eliminated = False
         await self.broadcast({"type": "back_to_lobby"})
         await self._save_and_send_results(pending)
         # In the lobby there is no grace period: whoever is still waiting to
@@ -1349,19 +1634,83 @@ class RoomState:
         self.last_round_msg = None
 
     def _song_info(self) -> dict:
-        if not self.current_song:
-            return {}
-        return {
-            "title": self.current_song["title"],
-            "artist": self.current_song["artist"],
-            "album": self.current_song["album"],
-            "cover": self.current_song["cover"],
-        }
+        return _public_song(self.current_song) if self.current_song else {}
 
     async def _broadcast_round_end(self, msg: dict):
         self.last_round_msg = msg
         self.rounds_played += 1
         await self.broadcast(msg)
+
+    # ── Sudden death (#80) ──
+
+    def _sudden_death_on(self) -> bool:
+        return self.variant == VARIANT_SUDDEN_DEATH and self.state in (self.PLAYING, self.THINKING, self.ROUND_END)
+
+    def _eliminate(self, pc: PlayerConnection):
+        pc.eliminated = True
+        pc.can_stop = False
+        self.eliminated_order.append(pc.user_id)
+        logger.info("room=%s user_id=%s knocked out (sudden death)", self.room_id, pc.user_id)
+
+    async def _end_if_last_standing(self, extra: dict | None = None) -> bool:
+        """End a sudden death game once one player is left standing (or none, if they played alone).
+
+        The round's song is revealed with the winner (game_over) and everyone's
+        result is recorded. `extra` describes the miss that ended it, if any.
+        Returns whether the game ended.
+        """
+        if not self._sudden_death_on():
+            return False
+        alive = [p for p in self.players.values() if not p.eliminated]
+        if len(alive) > (1 if self.starting_players > 1 else 0):
+            return False
+        self._cancel_think_timer()
+        self._cancel_play_timer()
+        self.resumed_at = None
+        self.stopper_id = None
+        self.answer_pending = False
+        self.think_paused_remaining = None
+        winner = alive[0] if alive else None
+        msg = {
+            "type": "game_over",
+            "song": self._song_info(),
+            "scores": self._scores_list(),
+            "winnerId": winner.user_id if winner else None,
+            "winnerName": winner.username if winner else None,
+            **(extra or {}),
+        }
+        if self.state != self.ROUND_END:
+            self.rounds_played += 1  # the round it ended in (a finished round was already counted)
+        self.state = self.GAME_OVER
+        self.last_round_msg = msg
+        # GAME_OVER still counts as a game in progress for _take_results
+        pending = self._take_results(list(self.players.values()))
+        logger.info("room=%s sudden death over, winner=%s", self.room_id, winner.user_id if winner else None)
+        await self.broadcast_player_list()
+        await self.broadcast(msg)
+        await self._save_and_send_results(pending)
+        return True
+
+    def _places(self) -> dict[int, int]:
+        """user_id -> place.
+
+        By score among the players in the room. In sudden death, among everyone
+        who started: those still standing first (by score), then the knocked out
+        (including those who left), the last one out first.
+        """
+        if self.variant != VARIANT_SUDDEN_DEATH:
+            return game_results.competition_places({p.user_id: p.score for p in self.players.values()})
+        standing = {p.user_id: p.score for p in self.players.values() if not p.eliminated}
+        places = game_results.competition_places(standing)
+        for i, uid in enumerate(reversed(self.eliminated_order)):
+            places[uid] = len(standing) + i + 1
+        return places
+
+    def _result_players(self) -> int:
+        """How many players a result is out of: in sudden death, everyone who started (#80)."""
+        if self.variant == VARIANT_SUDDEN_DEATH:
+            return max(self.starting_players, len(self.players))
+        return len(self.players)
 
     # ── Results (#54) ──
 
@@ -1374,16 +1723,17 @@ class RoomState:
         """
         if not self.game_key or self.state == self.LOBBY or not self.rounds_played or not players:
             return []
-        places = game_results.competition_places({p.user_id: p.score for p in self.players.values()})
+        places = self._places()
         rows = [
             (pc, {
                 "user_id": pc.user_id,
                 "mode": self.mode,
+                "variant": self.variant,
                 "game_key": self.game_key,
                 "score": pc.score,
                 "rounds": self.rounds_played,
-                "place": places.get(pc.user_id, len(self.players)),
-                "players": len(self.players),
+                "place": places.get(pc.user_id, self._result_players()),
+                "players": self._result_players(),
             })
             for pc in players
         ]
@@ -1435,10 +1785,13 @@ class RoomState:
         }
 
     def _scores_list(self) -> list[dict]:
+        places = self._places()
         return sorted(
-            [{"id": pc.user_id, "username": pc.username, "score": pc.score} for pc in self.players.values()],
-            key=lambda x: x["score"],
-            reverse=True,
+            [
+                {"id": pc.user_id, "username": pc.username, "score": pc.score, "eliminated": pc.eliminated}
+                for pc in self.players.values()
+            ],
+            key=lambda x: places.get(x["id"], len(places) + 1),
         )
 
     def _reset(self):
@@ -1461,6 +1814,7 @@ class RoomState:
         self.game_key = None
         self.rounds_played = 0
         self.played_ids = []
+        self.eliminated_order = []
 
 
 # Multi-room store
@@ -1778,6 +2132,14 @@ async def game_ws(ws: WebSocket, room_id: str):
                 if isinstance(mode, str):
                     await current_room.set_mode(mode)
 
+            elif msg_type == "set_variant":
+                if pc.user_id != current_room.creator_id:
+                    await ws.send_json({"type": "error", "message": "Solo el creador puede elegir la variante"})
+                    continue
+                variant = data.get("variant")
+                if isinstance(variant, str):
+                    await current_room.set_variant(variant)
+
             elif msg_type == "stop":
                 await current_room.player_stop(pc.user_id)
 
@@ -1785,9 +2147,7 @@ async def game_ws(ws: WebSocket, room_id: str):
                 await current_room.player_keep_listening(pc.user_id)
 
             elif msg_type == "answer":
-                track_id = data.get("trackId")
-                if isinstance(track_id, int) and not isinstance(track_id, bool):
-                    await current_room.player_answer(pc.user_id, track_id)
+                await current_room.player_answer(pc.user_id, data)
 
             elif msg_type == "give_up":
                 await current_room.player_give_up(pc.user_id)
