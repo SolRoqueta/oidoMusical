@@ -245,6 +245,24 @@ def init_db():
                 INDEX idx_game_results_game (game_key)
             )
         """)
+        # Decisions of the claude moderation provider (see moderation.py), for the admin
+        # panel to review false positives. decision: ok, blocked, unchecked (Claude failed
+        # and the text went through) or rejected (Claude failed, fail-closed). text_excerpt
+        # is NULL for "ok"; rows older than 30 days are purged (moderation.LOG_RETENTION_DAYS).
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS moderation_log (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                field VARCHAR(20) NOT NULL,
+                text_hash CHAR(64) NOT NULL,
+                text_excerpt VARCHAR(200) DEFAULT NULL,
+                category VARCHAR(20) DEFAULT NULL,
+                decision VARCHAR(10) NOT NULL,
+                provider VARCHAR(20) NOT NULL,
+                latency_ms INT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_moderation_log_created (created_at)
+            )
+        """)
         # Desafío del día (#78): the song of each day (Argentina time), stored the first
         # time it's asked for, and each player's game of that day (one per user per day).
         # marks: one letter per answer, x = wrong, s = skipped, o = right (see daily.py).
