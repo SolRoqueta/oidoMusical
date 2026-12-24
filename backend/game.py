@@ -77,6 +77,8 @@ MATCH_MAX_ROUNDS = 8
 MATCH_FORFEIT_MESSAGE = "Tu rival abandonó el partido: lo ganaste vos"
 MATCH_START_ERROR = "El partido empieza cuando estén los dos en la sala"
 MATCH_DONE_ERROR = "Este partido ya se definió"
+# A match's room left at the end of a round this long doesn't hold off its deadline.
+MATCH_IDLE_SECONDS = 600
 
 
 def _round_seconds(variant: str) -> int:
@@ -1022,6 +1024,7 @@ class RoomState:
         self.played_ids: list[int] = []
         # Tournament match (#81) this room is for: {tournamentId, matchId, done}, else None.
         self.match: dict | None = None
+        self.round_ended_at: float = 0.0
         # "Tarareala vos" (#79): this round's hummer (and their seat in join order, to
         # rotate even if they leave), hum attempts left, when the phase ends, the
         # guessers' picks left and pending lookups, and the relayed hum.
@@ -1743,6 +1746,7 @@ class RoomState:
             msg["previewUrl"] = self.current_song["preview_url"]
         self.last_round_msg = msg
         self.rounds_played += 1
+        self.round_ended_at = time.time()
         decided = self._match_decision()
         if decided:
             await self._end_match(*decided, msg)
@@ -1757,6 +1761,16 @@ class RoomState:
             self.match is not None and not self.match["done"]
             and self.state in (self.PLAYING, self.THINKING, self.ROUND_END)
         )
+
+    def _match_live(self) -> bool:
+        """_match_on, unless the room was left at a round's end for MATCH_IDLE_SECONDS."""
+        if not self._match_on():
+            return False
+        return self.state != self.ROUND_END or time.time() - self.round_ended_at < MATCH_IDLE_SECONDS
+
+    def can_host(self, user_id: int) -> bool:
+        """Who can start the game and move to the next song: the creator, or in a match either player."""
+        return user_id == self.creator_id or (self.match is not None and user_id in self.players)
 
     def _match_info(self) -> dict | None:
         if not self.match:
@@ -2584,7 +2598,7 @@ async def game_ws(ws: WebSocket, room_id: str):
             msg_type = data.get("type")
 
             if msg_type == "start":
-                if pc.user_id != current_room.creator_id:
+                if not current_room.can_host(pc.user_id):
                     await ws.send_json({"type": "error", "message": "Solo el creador puede iniciar la partida"})
                     continue
                 genres = data.get("genres")
@@ -2620,7 +2634,7 @@ async def game_ws(ws: WebSocket, room_id: str):
                 await current_room.player_give_up(pc.user_id)
 
             elif msg_type == "next_round":
-                if pc.user_id != current_room.creator_id:
+                if not current_room.can_host(pc.user_id):
                     await ws.send_json({"type": "error", "message": "Solo el creador puede avanzar de ronda"})
                     continue
                 await current_room.next_round()

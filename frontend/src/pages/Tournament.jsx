@@ -283,11 +283,11 @@ export default function Tournament() {
         <details className="league-rules">
           <summary>¿Cómo se juega?</summary>
           <ul>
-            <li>Cada llave es un partido de {t.rules.matchRounds} canciones entre los dos, en variante normal. Quien sume más puntos pasa de ronda.</li>
+            <li>Cada llave es un partido de {t.rules.matchRounds} canciones entre los dos, en variante normal; cualquiera de los dos puede empezarlo y pasar de canción. Quien sume más puntos pasa de ronda.</li>
             <li>Si empatan, siguen con canciones extra hasta que uno saque ventaja (hasta {t.rules.maxRounds} en total); si siguen empatados, se sortea.</li>
             <li>Si abandonás un partido empezado (o no volvés a tiempo), lo perdés.</li>
             <li>Cada partido tiene {t.rules.deadlineHours} h para jugarse. Si vence, gana quien haya entrado a la sala; si entraron los dos o ninguno, se sortea.</li>
-            <li>El campeón se lleva el trofeo 🏆 en su perfil y el logro Campeón.</li>
+            <li>El campeón se lleva el trofeo 🏆 en su perfil y el logro Campeón, si ganó al menos un partido jugándolo (no solo por abandonos, plazos o sorteos).</li>
           </ul>
         </details>
 

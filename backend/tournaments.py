@@ -15,9 +15,12 @@ Rules:
 - A match has MATCH_DEADLINE_HOURS from when it's ready. Past it (checked lazily, when a
   participant opens the tournament or their list) whoever opened the match room wins; if
   both or neither did, a coin toss. A match whose game is on is never settled that way.
-  A player whose account was deleted loses their match.
-- The champion gets the 🏆 on their profile (tournaments.champion_id, counted by
-  achievements.py), the Campeón achievement, and can publish it once ("tourney" post).
+  A player whose account was deleted loses their match. In a match's room either player
+  can start it and move to the next song.
+- The champion is stored (tournaments.champion_id) and can publish it once ("tourney"
+  post). The 🏆 on the profile and the Campeón achievement (achievements.py) only count it
+  if they won at least one match by playing it (reason "played"), so a bracket of no-shows
+  or forfeits isn't a free trophy.
 - League (#85): a match's game is saved in game_results like any 2-player room game, so
   it counts as one. A match's room can't start a second game nor go back to the lobby
   mid-game, so it can't be replayed for points; the tournament itself adds none.
@@ -54,13 +57,20 @@ SETTLE_PASSES = 32  # a 16-player bracket has 15 matches
 RECORD_ATTEMPTS = 3
 RECORD_RETRY_SECONDS = 1
 
+# match_id -> (winner_id, reason) of room games that couldn't be recorded (DB down):
+# settle_due records them before any deadline is applied.
+_unrecorded: dict[int, tuple[int, str]] = {}
+
 
 def round_count(size: int) -> int:
     return size.bit_length() - 1
 
 
 def _lock(cursor, tournament_id: int) -> dict | None:
-    """The tournament row, locked until commit: serializes everything that changes its bracket."""
+    """The tournament row, locked until commit: serializes everything that changes its bracket.
+
+    Reads of its players and matches after it must be locking (FOR UPDATE) too: a plain read
+    sees the transaction's snapshot, which can predate the other transaction that held the lock."""
     cursor.execute("SELECT * FROM tournaments WHERE id = %s FOR UPDATE", (tournament_id,))
     return cursor.fetchone()
 
@@ -92,7 +102,9 @@ def _make_ready(cursor, tournament_id: int, match: dict):
 def _start(cursor, tournament: dict):
     """Seed the accepted players at random and create the bracket; round 1 is ready."""
     tid, size = tournament["id"], tournament["size"]
-    cursor.execute("SELECT user_id FROM tournament_players WHERE tournament_id = %s AND status = 'accepted'", (tid,))
+    cursor.execute(
+        "SELECT user_id FROM tournament_players WHERE tournament_id = %s AND status = 'accepted' FOR UPDATE", (tid,)
+    )
     ids = [r["user_id"] for r in cursor.fetchall()]
     random.shuffle(ids)
     for seed, uid in enumerate(ids):
@@ -120,7 +132,9 @@ def _finish(cursor, tournament: dict, champion_id: int | None):
         " WHERE id = %s AND status = 'active'",
         (champion_id, tid),
     )
-    cursor.execute("SELECT user_id FROM tournament_players WHERE tournament_id = %s AND status = 'accepted'", (tid,))
+    cursor.execute(
+        "SELECT user_id FROM tournament_players WHERE tournament_id = %s AND status = 'accepted' FOR UPDATE", (tid,)
+    )
     others = [r["user_id"] for r in cursor.fetchall() if r["user_id"] != champion_id]
     for uid in others:
         notify(cursor, uid, "tournament_end", {"tournamentId": tid, **({"actorId": champion_id} if champion_id else {})})
@@ -163,12 +177,13 @@ def decide(cursor, tournament: dict, match: dict, winner_id: int | None, reason:
     )
     cursor.execute(
         "SELECT COUNT(*) AS n FROM tournament_matches WHERE tournament_id = %s AND round_no = %s"
-        " AND slot IN (%s, %s) AND status = 'done'",
+        " AND slot IN (%s, %s) AND status = 'done' FOR UPDATE",
         (tid, match["round_no"], 2 * nxt_slot, 2 * nxt_slot + 1),
     )
     if cursor.fetchone()["n"] == 2:
         cursor.execute(
-            "SELECT id, player1_id, player2_id FROM tournament_matches WHERE tournament_id = %s AND round_no = %s AND slot = %s",
+            "SELECT id, player1_id, player2_id FROM tournament_matches"
+            " WHERE tournament_id = %s AND round_no = %s AND slot = %s FOR UPDATE",
             (tid, nxt_round, nxt_slot),
         )
         _make_ready(cursor, tid, cursor.fetchone())
@@ -176,8 +191,9 @@ def decide(cursor, tournament: dict, match: dict, winner_id: int | None, reason:
 
 
 def _in_play(match: dict) -> bool:
+    """The match's game is on in its room and not left idle (see game.MATCH_IDLE_SECONDS)."""
     room = game.rooms.get(match.get("room_id") or "")
-    return bool(room and room.match and room.match["matchId"] == match["id"] and room._match_on())
+    return bool(room and room.match and room.match["matchId"] == match["id"] and room._match_live())
 
 
 def _deadline_winner(match: dict) -> int | None:
@@ -196,6 +212,20 @@ def settle_due(cursor, tournament_ids: list[int]) -> int:
         return 0
     placeholders = ",".join(["%s"] * len(tournament_ids))
     settled = 0
+    for match_id, (winner_id, reason) in list(_unrecorded.items()):
+        cursor.execute("SELECT tournament_id FROM tournament_matches WHERE id = %s", (match_id,))
+        row = cursor.fetchone()
+        if not row:
+            _unrecorded.pop(match_id, None)
+            continue
+        if row["tournament_id"] not in tournament_ids:
+            continue
+        tournament = _lock(cursor, row["tournament_id"])
+        cursor.execute("SELECT * FROM tournament_matches WHERE id = %s FOR UPDATE", (match_id,))
+        match = cursor.fetchone()
+        if match["status"] == "ready" and decide(cursor, tournament, match, winner_id, reason):
+            settled += 1
+        _unrecorded.pop(match_id, None)
     for _ in range(SETTLE_PASSES):
         cursor.execute(
             f"SELECT id, tournament_id FROM tournament_matches WHERE tournament_id IN ({placeholders})"
@@ -251,7 +281,8 @@ async def record_room_result_safely(match_id: int, winner_id: int, reason: str):
             return
         except Exception:
             if attempt == RECORD_ATTEMPTS - 1:
-                logger.exception("could not record match=%s", match_id)
+                logger.exception("could not record match=%s, kept for settle_due", match_id)
+                _unrecorded[match_id] = (winner_id, reason)
                 return
             await asyncio.sleep(RECORD_RETRY_SECONDS)
 
@@ -417,7 +448,7 @@ def _invite(cursor, tournament: dict, user_id: int, invited_ids: list[int]):
         raise HTTPException(status_code=400, detail="Invitá al menos a un amigo")
     if _friend_ids(cursor, user_id, wanted) != wanted:
         raise HTTPException(status_code=400, detail="Algunos usuarios no son tus amigos")
-    cursor.execute("SELECT user_id, status FROM tournament_players WHERE tournament_id = %s", (tid,))
+    cursor.execute("SELECT user_id, status FROM tournament_players WHERE tournament_id = %s FOR UPDATE", (tid,))
     current = {r["user_id"]: r["status"] for r in cursor.fetchall()}
     new = {uid for uid in wanted if current.get(uid) in (None, "declined")}
     if not new:
@@ -558,7 +589,8 @@ def respond(tournament_id: int, body: RespondBody, user: dict = Depends(get_curr
         if tournament["creator_id"] == user["id"]:
             raise HTTPException(status_code=400, detail="Armaste este torneo: si no querés jugarlo, cancelalo")
         cursor.execute(
-            "SELECT status FROM tournament_players WHERE tournament_id = %s AND user_id = %s", (tournament_id, user["id"])
+            "SELECT status FROM tournament_players WHERE tournament_id = %s AND user_id = %s FOR UPDATE",
+            (tournament_id, user["id"]),
         )
         current = cursor.fetchone()["status"]
         status = "accepted" if body.accept else "declined"
@@ -569,7 +601,7 @@ def respond(tournament_id: int, body: RespondBody, user: dict = Depends(get_curr
             (status, tournament_id, user["id"]),
         )
         cursor.execute(
-            "SELECT COUNT(*) AS n FROM tournament_players WHERE tournament_id = %s AND status = 'accepted'",
+            "SELECT COUNT(*) AS n FROM tournament_players WHERE tournament_id = %s AND status = 'accepted' FOR UPDATE",
             (tournament_id,),
         )
         if cursor.fetchone()["n"] == tournament["size"]:
@@ -598,7 +630,8 @@ def cancel(tournament_id: int, user: dict = Depends(get_current_user)):
             raise HTTPException(status_code=409, detail="Solo se puede cancelar un torneo que no empezó")
         cursor.execute("UPDATE tournaments SET status = 'cancelled' WHERE id = %s", (tournament_id,))
         cursor.execute(
-            "SELECT user_id FROM tournament_players WHERE tournament_id = %s AND status <> 'declined'", (tournament_id,)
+            "SELECT user_id FROM tournament_players WHERE tournament_id = %s AND status <> 'declined' FOR UPDATE",
+            (tournament_id,),
         )
         for r in cursor.fetchall():
             notify(cursor, r["user_id"], "tournament_cancel", {"tournamentId": tournament_id, "actorId": user["id"]})
@@ -623,8 +656,8 @@ def play_match(tournament_id: int, match_id: int, user: dict = Depends(get_curre
         settle_due(cursor, [tournament_id])
         conn.commit()
         cursor.execute(
-            "SELECT m.*, u.username AS host_name FROM tournament_matches m LEFT JOIN users u ON u.id = m.player1_id"
-            " WHERE m.id = %s AND m.tournament_id = %s",
+            "SELECT m.*, (SELECT username FROM users WHERE id = m.player1_id) AS host_name FROM tournament_matches m"
+            " WHERE m.id = %s AND m.tournament_id = %s FOR UPDATE",
             (match_id, tournament_id),
         )
         match = cursor.fetchone()

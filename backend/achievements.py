@@ -21,7 +21,8 @@ also stores the notification-worthy moment. Codes and where their data comes fro
 - champion 🏆: won a room game: 1st place (ties included) among 2+ players, with at
   least one point, in a game of CHAMPION_MIN_ROUNDS+ rounds, and still there when it
   ended (a player who leaves while ahead gets a result with fewer rounds); or won a
-  tournament (#81, tournaments.champion_id, also the profile's 🏆 count).
+  tournament (#81, tournaments.champion_id, also the profile's 🏆 count) having won at
+  least one of its matches by playing it (not only by forfeits, deadlines or coin tosses).
 
 game_hits only exists since #84, so fast_ear, genre_* and the game part of tuned
 count from then on; the rest also count what was played before.
@@ -114,7 +115,9 @@ def load_stats(cursor, user_id: int) -> dict:
         " (SELECT COUNT(*) FROM game_results r WHERE r.user_id = %s AND r.mode <> 'solo' AND r.place = 1"
         "  AND r.players >= 2 AND r.score > 0 AND r.rounds >= %s AND r.game_key IS NOT NULL"
         "  AND r.rounds = (SELECT MAX(g.rounds) FROM game_results g WHERE g.game_key = r.game_key)) AS wins,"
-        " (SELECT COUNT(*) FROM tournaments WHERE champion_id = %s AND status = 'finished') AS tournaments",
+        " (SELECT COUNT(*) FROM tournaments t WHERE t.champion_id = %s AND t.status = 'finished'"
+        "  AND EXISTS (SELECT 1 FROM tournament_matches m WHERE m.tournament_id = t.id"
+        "  AND m.winner_id = t.champion_id AND m.reason = 'played')) AS tournaments",
         (user_id, FAST_SECONDS, user_id, user_id, HUMMING_MAX_SCORE, user_id, CHAMPION_MIN_ROUNDS, user_id),
     )
     counts = cursor.fetchone()

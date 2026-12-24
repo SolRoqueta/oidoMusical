@@ -71,7 +71,7 @@ function describe(n) {
         goneText: "El torneo ya no existe",
       };
     case "tournament_won":
-      return { text: <>¡Ganaste el torneo! 🏆 Ya tenés el trofeo en tu perfil</>, to: `/tournaments/${d.tournamentId}`, goneText: "El torneo ya no existe" };
+      return { text: <>¡Ganaste el torneo! 🏆</>, to: `/tournaments/${d.tournamentId}`, goneText: "El torneo ya no existe" };
     case "tournament_end":
       return { text: <><strong>{who}</strong> ganó el torneo 🏆</>, to: `/tournaments/${d.tournamentId}`, goneText: "El torneo ya no existe" };
     case "tournament_cancel":

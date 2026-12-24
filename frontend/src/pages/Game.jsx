@@ -1240,7 +1240,16 @@ export default function Game() {
               </>
             )}
 
-            {!isAdmin && (
+            {!isAdmin && match && (
+              <button
+                className="btn btn-record"
+                onClick={handleStart}
+                disabled={match.done || players.filter((p) => p.connected !== false).length < 2}
+              >
+                Empezar
+              </button>
+            )}
+            {!isAdmin && !match && (
               <p className="game-waiting-text">Esperando que el creador inicie la partida...</p>
             )}
           </>
@@ -1557,7 +1566,12 @@ export default function Game() {
                 {(!match || gameOver) && <button className="btn game-btn-rindo" onClick={handleBackToLobby}>Volver al lobby</button>}
               </div>
             )}
-            {!isAdmin && !(match && gameOver) && (
+            {!isAdmin && match && !gameOver && (
+              <div className="game-round-end-buttons">
+                <button className="btn btn-record" onClick={handleNextRound}>Siguiente cancion</button>
+              </div>
+            )}
+            {!isAdmin && !match && (
               <p className="game-waiting-text">{gameOver ? "Esperando que el creador vuelva al lobby..." : "Esperando al creador..."}</p>
             )}
             {match && gameOver && (
