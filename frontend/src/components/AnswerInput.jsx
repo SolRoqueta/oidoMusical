@@ -13,7 +13,11 @@ const HUM_MAX_MS = 15000;
 // onPick(track): track is { id, title, artist, cover }, or { id, name, picture }
 // with kind="artist" (the "¿Quién canta?" variant)
 // onHum(blob, filename): the recording, when the player finishes humming
-export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText, kind = "track" }) {
+// humOnly: no search box, only the recorder ("Tarareala vos": the hummer)
+// onRecordingChange(recording): when the recorder starts and stops
+export default function AnswerInput({
+  onPick, onHum, humEnabled, busy, busyText, kind = "track", humOnly = false, onRecordingChange,
+}) {
   const isArtist = kind === "artist";
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
@@ -144,6 +148,7 @@ export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText,
       streamRef.current = null;
       recorderRef.current = null;
       setRecording(false);
+      onRecordingChange?.(false);
       const type = rec.mimeType || chunksRef.current[0]?.type || "audio/webm";
       const blob = new Blob(chunksRef.current, { type });
       if (blob.size === 0) {
@@ -160,6 +165,7 @@ export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText,
     rec.start();
     startedAtRef.current = Date.now();
     setRecording(true);
+    onRecordingChange?.(true);
     autoStopRef.current = setTimeout(stopHum, HUM_MAX_MS);
   };
 
@@ -167,50 +173,54 @@ export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText,
 
   return (
     <div className="answer-box">
-      <input
-        ref={inputRef}
-        type="text"
-        className="answer-input"
-        placeholder={isArtist ? "Escribí el nombre del artista..." : "Escribí el nombre de la canción..."}
-        value={query}
-        onChange={handleChange}
-        disabled={busy || recording}
-        autoComplete="off"
-        spellCheck={false}
-        maxLength={100}
-        aria-label={isArtist ? "Nombre del artista" : "Nombre de la canción"}
-      />
+      {!humOnly && (
+        <>
+          <input
+            ref={inputRef}
+            type="text"
+            className="answer-input"
+            placeholder={isArtist ? "Escribí el nombre del artista..." : "Escribí el nombre de la canción..."}
+            value={query}
+            onChange={handleChange}
+            disabled={busy || recording}
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={100}
+            aria-label={isArtist ? "Nombre del artista" : "Nombre de la canción"}
+          />
 
-      {searching && <p className="answer-hint">Buscando...</p>}
-      {searchError && <p className="answer-error">{searchError}</p>}
-      {!searching && !searchError && trimmed.length >= MIN_QUERY && results.length === 0 && (
-        <p className="answer-hint">{isArtist ? "No encontramos artistas con ese nombre" : "No encontramos canciones con ese nombre"}</p>
-      )}
+          {searching && <p className="answer-hint">Buscando...</p>}
+          {searchError && <p className="answer-error">{searchError}</p>}
+          {!searching && !searchError && trimmed.length >= MIN_QUERY && results.length === 0 && (
+            <p className="answer-hint">{isArtist ? "No encontramos artistas con ese nombre" : "No encontramos canciones con ese nombre"}</p>
+          )}
 
-      {results.length > 0 && (
-        <ul className="answer-suggestions">
-          {results.map((r) => (
-            <li key={r.id}>
-              <button
-                type="button"
-                className="answer-suggestion"
-                onClick={() => onPick(r)}
-                disabled={busy || recording}
-              >
-                {(r.cover || r.picture) && <img src={r.cover || r.picture} alt="" className="answer-suggestion-cover" />}
-                <span className="answer-suggestion-text">
-                  <span className="answer-suggestion-title">{isArtist ? r.name : r.title}</span>
-                  {!isArtist && <span className="answer-suggestion-artist">{r.artist}</span>}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+          {results.length > 0 && (
+            <ul className="answer-suggestions">
+              {results.map((r) => (
+                <li key={r.id}>
+                  <button
+                    type="button"
+                    className="answer-suggestion"
+                    onClick={() => onPick(r)}
+                    disabled={busy || recording}
+                  >
+                    {(r.cover || r.picture) && <img src={r.cover || r.picture} alt="" className="answer-suggestion-cover" />}
+                    <span className="answer-suggestion-text">
+                      <span className="answer-suggestion-title">{isArtist ? r.name : r.title}</span>
+                      {!isArtist && <span className="answer-suggestion-artist">{r.artist}</span>}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
 
       {humEnabled && (
         <div className="answer-hum">
-          <span className="answer-or">o</span>
+          {!humOnly && <span className="answer-or">o</span>}
           {recording ? (
             <button type="button" className="btn btn-stop answer-hum-btn" onClick={stopHum}>
               ⏹ Listo, enviar tarareo

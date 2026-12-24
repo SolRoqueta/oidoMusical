@@ -69,6 +69,8 @@ export default function GameRooms() {
       case "LOBBY": return "En lobby";
       case "PLAYING": return "Jugando";
       case "THINKING": return "Pensando";
+      case "HUMMING": return "Tarareando";
+      case "GUESSING": return "Adivinando";
       case "ROUND_END": return "Fin de ronda";
       case "GAME_OVER": return "Terminada";
       default: return state;

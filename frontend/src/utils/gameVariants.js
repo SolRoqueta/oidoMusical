@@ -36,6 +36,14 @@ export const VARIANTS = [
     rule: "Muerte súbita: si te equivocás, se te acaba el tiempo o te rendís, quedás afuera de la partida y mirás al resto. Gana el último en pie.",
     roomsOnly: true,
   },
+  {
+    id: "hum_it",
+    emoji: "🎙️",
+    label: "Tarareala vos",
+    description: "Uno tararea la canción y los demás adivinan.",
+    roomsOnly: true,
+    needsHum: true,
+  },
 ];
 
 export const SOLO_VARIANTS = VARIANTS.filter((v) => !v.roomsOnly);
