@@ -28,17 +28,18 @@ Criteria and limits:
 TERMS = {
     "insults": {
         "words": [
-            "puto", "putos", "sorete", "soretes", "garca", "garcas", "pajero", "pajera",
+            "puto", "putos", "puta", "putas", "sorete", "soretes", "garca", "garcas", "pajero", "pajera",
             "pajeros", "pajeras", "culiado", "culiada", "culeado", "culiao", "hdp", "lpm",
             "lpqtp", "ctm",
-            "asshole", "assholes", "bitch", "bitches",
+            "asshole", "assholes", "fuck", "fucks", "fucked", "fucker", "fuckers", "fucking",
+            "motherfucker", "fck", "cunt", "cunts",
         ],
         "stems": [],
         "phrases": [
             "hijo de puta", "hija de puta", "hijos de puta", "la concha de", "concha de tu",
             "concha de la lora", "la puta madre",
         ],
-        "substrings": ["pelotud", "conchud", "hijodeput", "conchadetu"],
+        "substrings": ["pelotud", "conchud", "hijodeput", "conchadetu", "fuck"],
     },
     "sexual": {
         "words": [
@@ -46,13 +47,12 @@ TERMS = {
             "garche", "garchamos", "coger", "cogerte", "cogemos", "cogiendo", "cogida", "cogidas",
             "orto", "ortos", "culo", "culos", "petera", "peteros",
             "tetas", "tetona", "tetonas", "porno", "porn", "xxx", "nudes", "hentai",
-            "fuck", "fucks", "fucked", "fucker", "fuckers", "fucking", "motherfucker", "fck",
-            "cunt", "cunts", "dick", "dicks", "cock", "cocks", "pussy", "whore", "whores",
+            "dick", "dicks", "cock", "cocks", "pussy", "whore", "whores",
             "slut", "sluts", "blowjob", "dildo", "boobs", "tits", "orgasms",
         ],
         "stems": ["put", "masturb", "orgasm", "prostitut", "pornograf"],
         "phrases": ["chupame la", "sexo oral"],
-        "substrings": ["fuck", "porno", "pornhub", "xvideos"],
+        "substrings": ["porno", "pornhub", "xvideos"],
     },
     "violence": {
         "words": [
@@ -129,9 +129,12 @@ CATEGORY_LABELS = {
 }
 
 # Stricter extras for usernames only: words that are innocent in running text
-# ("forro": a lining or the Brazilian genre forró) but read as an insult as a name.
+# ("forro": a lining or the Brazilian genre forró; "Bitches Brew", "Bitch" as song
+# titles) but read as an insult as a name. "forro" is a substring so "forro99" and
+# "ElForro" are caught too.
 USERNAME_TERMS = {
     "insults": {
-        "words": ["forro", "forra", "forros", "forras", "forrazo"],
+        "words": ["forra", "forras", "bitch", "bitches"],
+        "substrings": ["forro"],
     },
 }

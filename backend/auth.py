@@ -13,7 +13,7 @@ from google.auth.transport import requests as google_requests
 from mysql.connector import errors as mysql_errors
 
 from database import get_connection
-from moderation import ensure_clean
+from moderation import check_text, ensure_clean
 
 load_dotenv()
 
@@ -255,6 +255,12 @@ def _link_google_account(conn, cursor, user: dict, google_id: str) -> None:
 
 def _register_google_user(conn, cursor, name: str, email: str, google_id: str) -> dict:
     fallback = email.split("@")[0]
+    # Same moderation as a username edit, but a blocked Google name falls back to the
+    # email (or "usuario") instead of failing the login.
+    if not check_text(fallback, "username")[0]:
+        fallback = ""
+    if not check_text(name, "username")[0]:
+        name = ""
     username = _unique_username(cursor, name, fallback)
     cursor.execute(
         "INSERT INTO users (username, email, google_id) VALUES (%s, %s, %s)",
@@ -272,7 +278,7 @@ def _register_google_user(conn, cursor, name: str, email: str, google_id: str) -
     logger.info("Registered new user_id=%s via Google", user["id"])
     if username != " ".join((name or "").split()):
         # Don't log the original Google name: only the public username we assigned.
-        logger.info("Adjusted username for user_id=%s to %r (Google name taken, empty or too long)", user["id"], username)
+        logger.info("Adjusted username for user_id=%s to %r (Google name taken, empty, too long or not allowed)", user["id"], username)
     return user
 
 
