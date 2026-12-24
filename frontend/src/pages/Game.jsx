@@ -2,9 +2,10 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { closeRoom } from "../utils/gameRooms";
-import AnswerInput from "../components/AnswerInput";
+import VariantAnswer from "../components/VariantAnswer";
 import GameResultPrompt from "../components/GameResultPrompt";
 import RoomInviteLink from "../components/RoomInviteLink";
+import { VARIANTS, variantById, answerPrompt, answerPayload, decadeLabel, guessText } from "../utils/gameVariants";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const WS_BASE = API_URL.replace(/^http/, "ws");
@@ -38,14 +39,21 @@ const NOTICE_MS = 4000;
 // Close codes >= 4000 are rejections the server says retrying won't fix
 const WS_CLOSE_FATAL = 4000;
 
-// `guess` is the song they answered ({ title, artist }), or what ACRCloud heard in the hum
-function wrongAnswerText(reason, name, isMe, guess) {
-  const said = guess ? `${guess.title} — ${guess.artist}` : null;
+// `eliminated`: the miss knocked them out (sudden death)
+function wrongAnswerText(reason, name, isMe, guess, eliminated) {
+  const text = missText(reason, name, isMe, guess);
+  if (!eliminated) return text;
+  return `${text}. ${isMe ? "Quedaste afuera de la partida" : `${name} quedó afuera`}`;
+}
+
+// `guess` is what they answered (a song, an artist or a decade), or what ACRCloud heard in the hum
+function missText(reason, name, isMe, guess) {
+  const said = guessText(guess);
   if (isMe) {
     if (reason === "timeout") return "Se te acabó el tiempo";
     if (reason === "give_up") return "Te rendiste";
     if (reason === "hum") return said ? `Tu tarareo sonó a ${said}, pero no era` : "No reconocimos tu tarareo";
-    return said ? `Te equivocaste: no era ${said}` : "Te equivocaste";
+    return said ? `Te equivocaste: no era ${guess.decade ? "de " : ""}${said}` : "Te equivocaste";
   }
   if (reason === "timeout") return `A ${name} se le acabó el tiempo`;
   if (reason === "give_up") return `${name} se rindió`;
@@ -99,6 +107,11 @@ function playerEventText(event, name) {
   return `${name} salió de la sala`;
 }
 
+function gameOverText(winnerName, isMe) {
+  if (!winnerName) return "Quedaron todos afuera";
+  return isMe ? "¡Ganaste la muerte súbita!" : `¡${winnerName} ganó la muerte súbita!`;
+}
+
 function getToken() {
   return localStorage.getItem("oidoMusical_token");
 }
@@ -134,6 +147,9 @@ export default function Game() {
   const [gameResult, setGameResult] = useState(null);      // my result when the game ended (game_result)
   const [challenge, setChallenge] = useState(false);       // the first round is a post's song (#58)
   const [roomClosed, setRoomClosed] = useState(false);     // the error is the room closing: retrying won't help
+  const [variant, setVariant] = useState("normal");        // game variant (#80), picked by the creator
+  const [eliminated, setEliminated] = useState(false);     // I'm out of this sudden death game
+  const [gameOver, setGameOver] = useState(null);          // sudden death ended: { winnerId, winnerName }
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
@@ -148,6 +164,9 @@ export default function Game() {
   useEffect(() => { userRef.current = user; }, [user]);
   const modeRef = useRef("online");
   const creatorIdRef = useRef(null);
+  // Round length and audible part of it, from the server ("Solo la intro" plays only the start)
+  const roundMsRef = useRef(PREVIEW_MS);
+  const listenMsRef = useRef(PREVIEW_MS);
 
   // In person, the song only plays on the creator's device
   const canHearAudio = useCallback(() => {
@@ -175,22 +194,26 @@ export default function Game() {
   }, []);
 
   // Plays the preview starting at `offset` seconds (used to resume after
-  // "Seguir escuchando"). The total listening time never exceeds 30s.
+  // "Seguir escuchando"). The round never lasts more than its length (30s),
+  // and the audio stops after the audible part ("Solo la intro": 3s).
   const playPreview = useCallback((url, offset = 0) => {
     stopGameAudio();
     audioRef.current = null;
+    const roundMs = roundMsRef.current;
+    const listenMs = listenMsRef.current;
     const offsetMs = Math.max(offset, 0) * 1000;
-    setProgress(Math.min((offsetMs / PREVIEW_MS) * 100, 100));
-    if (offsetMs >= PREVIEW_MS) return;
+    setProgress(Math.min((offsetMs / roundMs) * 100, 100));
+    if (offsetMs >= roundMs) return;
 
     const runProgress = (audio) => {
       const startTime = Date.now();
       if (progressIntervalRef.current) clearInterval(progressIntervalRef.current);
       progressIntervalRef.current = setInterval(() => {
         const listened = offsetMs + (Date.now() - startTime);
-        setProgress(Math.min((listened / PREVIEW_MS) * 100, 100));
+        setProgress(Math.min((listened / roundMs) * 100, 100));
+        if (audio && listened >= listenMs) audio.pause();
 
-        if (listened >= PREVIEW_MS) {
+        if (listened >= roundMs) {
           clearInterval(progressIntervalRef.current);
           progressIntervalRef.current = null;
           if (audio) audio.pause();
@@ -199,7 +222,7 @@ export default function Game() {
     };
 
     // In person, devices other than the creator's only show the progress bar
-    if (!canHearAudio()) {
+    if (!canHearAudio() || offsetMs >= listenMs) {
       runProgress(null);
       return;
     }
@@ -207,6 +230,9 @@ export default function Game() {
     const audio = new Audio(url);
     audioRef.current = audio;
     _activeAudio = audio;
+    audio.addEventListener("timeupdate", () => {
+      if (audio.currentTime * 1000 >= listenMs) audio.pause();
+    });
 
     audio.addEventListener("canplaythrough", () => {
       // The round may have moved on (someone stopped) before the audio loaded
@@ -316,6 +342,13 @@ export default function Game() {
     let amCreator = false;
     const toastTimers = toastTimersRef.current;
 
+    function applyVariant(data) {
+      if (!data.variant) return;
+      setVariant(data.variant);
+      roundMsRef.current = (data.roundSeconds || PREVIEW_MS / 1000) * 1000;
+      listenMsRef.current = (data.listenSeconds || PREVIEW_MS / 1000) * 1000;
+    }
+
     function applyPlayers(list) {
       setPlayers(list);
       setScores((prev) => prev.filter((s) => list.some((p) => p.id === s.id)));
@@ -328,7 +361,10 @@ export default function Game() {
       const u = userRef.current;
       if (u) {
         const me = list.find((p) => p.id === u.id);
-        if (me) setCanStop(me.canStop);
+        if (me) {
+          setCanStop(me.canStop);
+          setEliminated(!!me.eliminated);
+        }
       }
     }
 
@@ -339,6 +375,7 @@ export default function Game() {
       setScores(data.scores);
       setAnswerBusy(false);
       setCheckingName(null);
+      setGameOver(data.type === "game_over" ? { winnerId: data.winnerId, winnerName: data.winnerName } : null);
       if (data.type === "round_won") {
         setRoundResult("won");
         setWinnerName(data.winnerName);
@@ -349,7 +386,7 @@ export default function Game() {
         setWinnerName(null);
         setWinMethod(null);
         setRoundNotice(data.reason
-          ? wrongAnswerText(data.reason, data.username, !!u && data.userId === u.id, data.guess)
+          ? wrongAnswerText(data.reason, data.username, !!u && data.userId === u.id, data.guess, data.eliminated)
           : null);
       }
     }
@@ -366,6 +403,8 @@ export default function Game() {
         setMode(data.mode);
       }
       setChallenge(!!data.challenge);
+      applyVariant(data);
+      setGameOver(null);
       setError(null);
       setStopperName(null);
       setRoundNotice(null);
@@ -393,7 +432,7 @@ export default function Game() {
         } else {
           startThinkCountdown(remainingMs);
         }
-      } else if (data.state === "ROUND_END") {
+      } else if (data.state === "ROUND_END" || data.state === "GAME_OVER") {
         if (data.round) applyRoundEnd(data.round);
         else setPhase(PHASES.ROUND_END);
         if (previewUrlRef) playSongLoop(previewUrlRef);
@@ -443,6 +482,10 @@ export default function Game() {
             setMode(data.mode);
             break;
 
+          case "variant":
+            applyVariant(data);
+            break;
+
           case "player_event":
             showToast(
               playerEventText(data.event, data.username),
@@ -451,7 +494,9 @@ export default function Game() {
             break;
 
           case "game_start":
+            applyVariant(data);
             setGameResult(null);
+            setGameOver(null);
             setChallenge(false);
             setPhase(PHASES.PLAYING);
             setSongInfo(null);
@@ -460,7 +505,6 @@ export default function Game() {
             setRoundResult(null);
             setWinnerName(null);
             setStopperName(null);
-            setCanStop(true);
             setAnswerBusy(false);
             setCheckingName(null);
             setRoundNotice(null);
@@ -513,7 +557,7 @@ export default function Game() {
             setStopperName(null);
             setAnswerBusy(false);
             setCheckingName(null);
-            setRoundNotice(wrongAnswerText(data.reason, data.username, isMe, data.guess));
+            setRoundNotice(wrongAnswerText(data.reason, data.username, isMe, data.guess, data.eliminated));
             if (isMe) setCanStop(false);
             // Resume the audio where it was paused
             if (previewUrlRef) {
@@ -540,6 +584,7 @@ export default function Game() {
 
           case "round_won":
           case "round_lost":
+          case "game_over":
             clearAllTimers();
             stopAudio();
             applyRoundEnd(data);
@@ -555,6 +600,8 @@ export default function Game() {
             setThinkTime(100);
             setRoundResult(null);
             setCanStop(true);
+            setEliminated(false);
+            setGameOver(null);
             setAnswerBusy(false);
             setCheckingName(null);
             setRoundNotice(null);
@@ -686,6 +733,10 @@ export default function Game() {
     if (m !== mode) wsSend({ type: "set_mode", mode: m });
   };
 
+  const handleSetVariant = (v) => {
+    if (v !== variant) wsSend({ type: "set_variant", variant: v });
+  };
+
   const handleStart = () => {
     wsSend({ type: "start", genres: [...selectedGenres] });
   };
@@ -694,11 +745,11 @@ export default function Game() {
     wsSend({ type: "stop" });
   };
 
-  // Typed answer: the suggestion the player picked. The server checks it.
-  const handleAnswer = (track) => {
+  // Typed answer: the suggestion (or decade) the player picked. The server checks it.
+  const handleAnswer = (pick) => {
     if (answerBusy) return;
     setAnswerBusy(true);
-    wsSend({ type: "answer", trackId: track.id });
+    wsSend({ type: "answer", ...answerPayload(variant, pick) });
   };
 
   // Hummed answer: uploaded over HTTP; the outcome comes over the WebSocket
@@ -765,6 +816,7 @@ export default function Game() {
   // ── Render ──
 
   const creatorName = players.find((p) => p.isCreator)?.username || "el creador";
+  const variantInfo = variantById(variant);
 
   return (
     <div className="game-page">
@@ -802,6 +854,7 @@ export default function Game() {
               <p className="game-rules-title">Cómo se juega</p>
               <ul className="game-rules-list">
                 {GAME_RULES.map((rule) => <li key={rule}>{rule}</li>)}
+                {variantInfo.rule && <li className="variant-rule">{variantInfo.emoji} {variantInfo.rule}</li>}
               </ul>
             </div>
 
@@ -841,6 +894,27 @@ export default function Game() {
                 ))}
               </div>
               <p className="game-mode-notice">{modeNotice(mode, creatorName, isAdmin)}</p>
+            </div>
+
+            {/* Game variant (#80): the creator picks, everyone sees it */}
+            <div className="game-mode-section">
+              <p className="game-genres-label">Variante:</p>
+              <div className="variant-options">
+                {VARIANTS.map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    className={`game-mode-card variant-card${variant === v.id ? " game-mode-selected" : ""}${isAdmin ? "" : " readonly"}`}
+                    onClick={() => handleSetVariant(v.id)}
+                    disabled={!isAdmin}
+                    aria-pressed={variant === v.id}
+                  >
+                    <span className="game-mode-emoji" aria-hidden="true">{v.emoji}</span>
+                    <span className="game-mode-label">{v.label}</span>
+                    <span className="game-mode-desc">{v.description}</span>
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Genre selection — admin only */}
@@ -895,6 +969,9 @@ export default function Game() {
               <div className="game-wave-bar"></div>
             </div>
             <p className="game-prompt">Escuchando... presiona PARAR cuando sepas la cancion</p>
+            {variant !== "normal" && (
+              <p className="variant-hint">{variantInfo.emoji} {variantInfo.label}: {variantInfo.description}</p>
+            )}
             {mode === "in_person" && !isAdmin && (
               <p className="game-mode-hint">🔊 La música suena en el dispositivo de {creatorName}</p>
             )}
@@ -910,17 +987,20 @@ export default function Game() {
               {players.map((p) => (
                 <div
                   key={p.id}
-                  className={`game-player-chip mini${!p.canStop ? " eliminated" : ""}${p.connected === false ? " disconnected" : ""}`}
+                  className={`game-player-chip mini${!p.canStop ? " eliminated" : ""}${p.connected === false ? " disconnected" : ""}${p.eliminated ? " variant-out" : ""}`}
                   title={p.connected === false ? "Desconectado, esperando que vuelva" : undefined}
                 >
                   {p.username}
                   {!p.canStop && <span className="game-status-dot red"></span>}
+                  {p.eliminated && <span className="variant-out-tag">afuera</span>}
                   {p.connected === false && <span className="game-player-offline">(desconectado)</span>}
                 </div>
               ))}
             </div>
 
-            {canStop ? (
+            {eliminated ? (
+              <p className="game-hint">Quedaste afuera: mirá cómo sigue la partida</p>
+            ) : canStop ? (
               <button className="btn game-btn-parar" onClick={handleStop}>PARAR</button>
             ) : (
               <p className="game-hint">Ya usaste tu PARAR en esta ronda</p>
@@ -940,13 +1020,14 @@ export default function Game() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <p className="game-prompt">¿Que cancion es?</p>
+            <p className="game-prompt">{answerPrompt(variant)}</p>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown">
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
               </div>
             </div>
-            <AnswerInput
+            <VariantAnswer
+              variant={variant}
               onPick={handleAnswer}
               onHum={handleHum}
               humEnabled={humEnabled}
@@ -984,6 +1065,9 @@ export default function Game() {
         {phase === PHASES.ROUND_END && (
           <>
             <div className="game-result">
+              {gameOver && (
+                <p className="variant-game-over">🥁 {gameOverText(gameOver.winnerName, !!user && gameOver.winnerId === user.id)}</p>
+              )}
               {roundResult === "won" ? (
                 <>
                   <div className="game-result-icon correct">
@@ -1017,6 +1101,9 @@ export default function Game() {
                   <span className="game-song-title">{songInfo.title}</span>
                   <span className="game-song-artist">{songInfo.artist}</span>
                   {songInfo.album && <span className="game-song-album">{songInfo.album}</span>}
+                  {variant === "decade" && songInfo.year && (
+                    <span className="game-song-album">{songInfo.year} · los {decadeLabel(Math.floor(songInfo.year / 10) * 10)}</span>
+                  )}
                 </div>
               </div>
             )}
@@ -1044,7 +1131,10 @@ export default function Game() {
                 {scores.map((s, i) => (
                   <div key={s.id} className={`game-scoreboard-row${i === 0 ? " first" : ""}`}>
                     <span className="game-scoreboard-rank">#{i + 1}</span>
-                    <span className="game-scoreboard-name">{s.username}</span>
+                    <span className="game-scoreboard-name">
+                      {s.username}
+                      {s.eliminated && <span className="variant-out-tag">afuera</span>}
+                    </span>
                     <span className="game-scoreboard-points">{s.score} pts</span>
                   </div>
                 ))}
@@ -1054,12 +1144,12 @@ export default function Game() {
             {/* Admin controls */}
             {isAdmin && (
               <div className="game-round-end-buttons">
-                <button className="btn btn-record" onClick={handleNextRound}>Siguiente cancion</button>
+                {!gameOver && <button className="btn btn-record" onClick={handleNextRound}>Siguiente cancion</button>}
                 <button className="btn game-btn-rindo" onClick={handleBackToLobby}>Volver al lobby</button>
               </div>
             )}
             {!isAdmin && (
-              <p className="game-waiting-text">Esperando al creador...</p>
+              <p className="game-waiting-text">{gameOver ? "Esperando que el creador vuelva al lobby..." : "Esperando al creador..."}</p>
             )}
             <button type="button" className="game-leave-btn" onClick={handleLeave}>
               {isAdmin ? "Cerrar la sala" : "Salir de la sala"}

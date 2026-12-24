@@ -232,6 +232,7 @@ def init_db():
                 id INT AUTO_INCREMENT PRIMARY KEY,
                 user_id INT NOT NULL,
                 mode VARCHAR(10) NOT NULL,
+                variant VARCHAR(16) NOT NULL DEFAULT 'normal',
                 game_key VARCHAR(32) DEFAULT NULL,
                 score INT NOT NULL DEFAULT 0,
                 rounds INT NOT NULL DEFAULT 0,
@@ -249,6 +250,8 @@ def init_db():
         # Solo hits that count for the league (#85): rounds of a post's song (#58) don't,
         # since the song is known in advance. NULL in rows saved before it existed.
         _add_column(conn, cursor, "game_results", "league_score", "INT DEFAULT NULL")
+        # Game variant (#80): normal, intro, artist, decade or sudden_death (rooms only)
+        _add_column(conn, cursor, "game_results", "variant", "VARCHAR(16) NOT NULL DEFAULT 'normal'")
         # The navbar bell (#82): see notifications.py for the types and their payloads.
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS notifications (
