@@ -13,7 +13,7 @@ from google.auth.transport import requests as google_requests
 from mysql.connector import errors as mysql_errors
 
 from database import get_connection
-from moderation import ensure_clean
+from moderation import check_text, ensure_clean
 
 load_dotenv()
 
@@ -109,6 +109,8 @@ class ProfileUpdateBody(BaseModel):
 TOKEN_PURPOSE_LOGIN = "login"
 TOKEN_PURPOSE_INVITE = "invite"
 INVITE_EXPIRATION_DAYS = 7
+TOKEN_PURPOSE_ROOM_INVITE = "room_invite"
+ROOM_INVITE_EXPIRATION_HOURS = 2
 
 
 def create_token(user_id: int, username: str, role: str = "user") -> str:
@@ -154,6 +156,43 @@ def decode_invite_token(token: str) -> tuple[int, datetime]:
     if payload["purpose"] != TOKEN_PURPOSE_INVITE or not isinstance(payload["sub"], int):
         raise jwt.InvalidTokenError("not an invite token")
     return payload["sub"], datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
+
+
+def create_room_invite_token(inviter_id: int, room_id: str, room_created_at: float) -> tuple[str, datetime]:
+    """Sign a link to join one room. Returns (token, expires_at).
+
+    `rc` pins the token to this room instance, so a later room that happens to
+    reuse the id doesn't accept it.
+    """
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=ROOM_INVITE_EXPIRATION_HOURS)
+    payload = {
+        "sub": inviter_id,
+        "room": room_id,
+        "rc": int(room_created_at),
+        "purpose": TOKEN_PURPOSE_ROOM_INVITE,
+        "exp": expires_at,
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM), expires_at
+
+
+def decode_room_invite_token(token: str) -> dict:
+    """Return {inviter_id, room_id, room_created_at} of a room invite token.
+
+    Raises jwt.ExpiredSignatureError when it expired and jwt.InvalidTokenError when it was
+    tampered with or is not a room invite token.
+    """
+    payload = jwt.decode(
+        token, JWT_SECRET, algorithms=[JWT_ALGORITHM],
+        options={"require": ["exp", "sub", "room", "rc", "purpose"]},
+    )
+    if (
+        payload["purpose"] != TOKEN_PURPOSE_ROOM_INVITE
+        or not isinstance(payload["sub"], int)
+        or not isinstance(payload["room"], str)
+        or not isinstance(payload["rc"], int)
+    ):
+        raise jwt.InvalidTokenError("not a room invite token")
+    return {"inviter_id": payload["sub"], "room_id": payload["room"], "room_created_at": payload["rc"]}
 
 
 def get_current_user(request: Request) -> dict:
@@ -255,6 +294,12 @@ def _link_google_account(conn, cursor, user: dict, google_id: str) -> None:
 
 def _register_google_user(conn, cursor, name: str, email: str, google_id: str) -> dict:
     fallback = email.split("@")[0]
+    # Same moderation as a username edit, but a blocked Google name falls back to the
+    # email (or "usuario") instead of failing the login.
+    if not check_text(fallback, "username")[0]:
+        fallback = ""
+    if not check_text(name, "username")[0]:
+        name = ""
     username = _unique_username(cursor, name, fallback)
     cursor.execute(
         "INSERT INTO users (username, email, google_id) VALUES (%s, %s, %s)",
@@ -272,7 +317,7 @@ def _register_google_user(conn, cursor, name: str, email: str, google_id: str) -
     logger.info("Registered new user_id=%s via Google", user["id"])
     if username != " ".join((name or "").split()):
         # Don't log the original Google name: only the public username we assigned.
-        logger.info("Adjusted username for user_id=%s to %r (Google name taken, empty or too long)", user["id"], username)
+        logger.info("Adjusted username for user_id=%s to %r (Google name taken, empty, too long or not allowed)", user["id"], username)
     return user
 
 

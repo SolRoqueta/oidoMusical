@@ -89,7 +89,7 @@ export default function ProfileExtras({ extras, emptyText }) {
               </li>
             ))}
           </ul>
-          {previewError && <p className="auth-error">{previewError}</p>}
+          <p className="auth-error" role="alert">{previewError}</p>
         </div>
       )}
 

@@ -1,3 +1,5 @@
+import { variantById } from "./gameVariants";
+
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export const POST_COMMENT_MAX_LENGTH = 280;
@@ -38,6 +40,42 @@ export function publishSong(song, comment) {
   );
 }
 
+// A game result the server recorded (solo run or room game), by its id.
+export function publishGameResult(resultId, comment) {
+  return request(
+    "/posts",
+    { method: "POST", body: JSON.stringify({ type: "game", resultId, comment }) },
+    "No se pudo publicar"
+  );
+}
+
+const ROOM_MODE_LABELS = { in_person: "en persona", online: "en línea" };
+
+// Header verb of a game post: "jugó en solitario", "jugó en línea", ...
+export function gameModeText(mode) {
+  return mode === "solo" ? "jugó en solitario" : `jugó ${ROOM_MODE_LABELS[mode] || "una partida"}`;
+}
+
+function plural(n, one, many) {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+// { headline, detail } of a game result. `own` = said to the player ("Saliste")
+// instead of about them ("Salió").
+export function describeGameResult(result, own = false) {
+  // Older results have no variant: they were all "normal"
+  const variant = result.variant && result.variant !== "normal" ? variantById(result.variant).label : "";
+  const withVariant = (text) => [variant, text].filter(Boolean).join(" · ");
+  if (result.mode === "solo") {
+    const headline = `${own ? "Adivinaste" : "Adivinó"} ${result.score} de ${plural(result.rounds, "canción", "canciones")}`;
+    const detail = result.bestStreak ? `Mejor racha: ${result.bestStreak} seguidas` : "";
+    return { headline, detail: withVariant(detail) };
+  }
+  const headline = `${own ? "Saliste" : "Salió"} ${result.place}.º de ${plural(result.players, "jugador", "jugadores")}`;
+  const detail = `${plural(result.score, "punto", "puntos")} en ${plural(result.rounds, "ronda", "rondas")}`;
+  return { headline, detail: withVariant(detail) };
+}
+
 export function deletePost(postId) {
   return request(`/posts/${postId}`, { method: "DELETE" }, "No se pudo borrar la publicación");
 }
@@ -47,10 +85,17 @@ export function getFeed(cursor) {
   return request(`/posts/feed${query}`, {}, "No se pudo cargar el feed");
 }
 
-export async function getTopSongsToday() {
+export function getPost(postId) {
+  return request(`/posts/${postId}`, {}, "Esta publicación ya no está disponible");
+}
+
+// Returns [] on failure unless `throwOnError`, so a caller can tell "nobody
+// hummed yet" from a network error.
+export async function getTopSongsToday({ throwOnError = false } = {}) {
   try {
     return await request("/songs/top-today", {}, "No se pudo cargar el top del día");
-  } catch {
+  } catch (err) {
+    if (throwOnError) throw err;
     return [];
   }
 }

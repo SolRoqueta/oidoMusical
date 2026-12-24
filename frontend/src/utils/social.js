@@ -17,17 +17,34 @@ function parseError(data, fallback) {
   return fallback;
 }
 
-export async function searchUsers(query) {
+// List fetchers return [] on failure by default. Pass { throwOnError: true } to
+// tell a network/server error apart from an empty list.
+async function fetchList(url, throwOnError, fallback) {
   try {
-    const res = await fetch(
-      `${API_URL}/social/search?q=${encodeURIComponent(query)}`,
-      { headers: authHeaders() }
-    );
-    if (!res.ok) return [];
+    const res = await fetch(url, { headers: authHeaders() });
+    if (!res.ok) {
+      if (!throwOnError) return [];
+      let data = {};
+      try {
+        data = await res.json();
+      } catch {
+        // Non-JSON error page
+      }
+      throw new Error(parseError(data, fallback));
+    }
     return await res.json();
-  } catch {
+  } catch (err) {
+    if (throwOnError) throw err;
     return [];
   }
+}
+
+export async function searchUsers(query, { throwOnError = false } = {}) {
+  return fetchList(
+    `${API_URL}/social/search?q=${encodeURIComponent(query)}`,
+    throwOnError,
+    "No pudimos cargar los usuarios"
+  );
 }
 
 export async function sendFriendRequest(receiverId) {
@@ -43,16 +60,12 @@ export async function sendFriendRequest(receiverId) {
   return await res.json();
 }
 
-export async function getPendingRequests() {
-  try {
-    const res = await fetch(`${API_URL}/social/friends/requests`, {
-      headers: authHeaders(),
-    });
-    if (!res.ok) return [];
-    return await res.json();
-  } catch {
-    return [];
-  }
+export async function getPendingRequests({ throwOnError = false } = {}) {
+  return fetchList(
+    `${API_URL}/social/friends/requests`,
+    throwOnError,
+    "No pudimos cargar las solicitudes"
+  );
 }
 
 export async function acceptRequest(requestId) {
@@ -79,16 +92,8 @@ export async function rejectRequest(requestId) {
   return await res.json();
 }
 
-export async function getFriends() {
-  try {
-    const res = await fetch(`${API_URL}/social/friends`, {
-      headers: authHeaders(),
-    });
-    if (!res.ok) return [];
-    return await res.json();
-  } catch {
-    return [];
-  }
+export async function getFriends({ throwOnError = false } = {}) {
+  return fetchList(`${API_URL}/social/friends`, throwOnError, "No pudimos cargar tus amigos");
 }
 
 export async function removeFriend(friendshipId) {
