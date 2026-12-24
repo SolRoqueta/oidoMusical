@@ -70,6 +70,11 @@ Queda en http://localhost:5173.
 | `FRONTEND_URL` | ✅ | Orígenes permitidos por CORS, separados por coma |
 | `ADMIN_EMAILS` | | Emails (separados por coma) que quedan como admin al loguearse con Google. Ver [Administradores](#administradores) |
 | `LOG_LEVEL` | | `DEBUG`, `INFO` (por defecto), `WARNING` o `ERROR` |
+| `MODERATION_PROVIDER` | | `wordlist` (por defecto) o `claude`: la lista de palabras y, si pasa, Claude con criterio PG-13 |
+| `ANTHROPIC_API_KEY` | | Key de la API de Claude, solo para `MODERATION_PROVIDER=claude` (sin ella se usa solo la lista) |
+| `MODERATION_CLAUDE_MODEL` | | Modelo para moderar (por defecto `claude-haiku-5-5`) |
+| `MODERATION_CLAUDE_TIMEOUT` | | Espera máxima de Claude en segundos (por defecto `3`) |
+| `MODERATION_FAIL_MODE` | | Si Claude falla: `open` (por defecto) deja pasar el texto y lo marca para revisar en el panel de admin; `closed` lo rechaza |
 
 Las variables reales del entorno tienen prioridad sobre el archivo `.env`.
 

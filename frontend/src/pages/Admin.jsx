@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import AdminReports from "../components/AdminReports";
 import AdminRecognitionUsage from "../components/AdminRecognitionUsage";
+import AdminModeration from "../components/AdminModeration";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -207,6 +208,7 @@ export default function Admin() {
       <AdminRecognitionUsage token={token} />
 
       <AdminReports token={token} />
+      <AdminModeration token={token} />
     </div>
   );
 }

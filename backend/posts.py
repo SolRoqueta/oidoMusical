@@ -14,6 +14,7 @@ place that rule lives, for the feed and for anything attached to a post.
 """
 
 import json
+import asyncio
 import logging
 from datetime import datetime
 
@@ -301,7 +302,7 @@ async def create_post(body: CreatePostBody, user: dict = Depends(get_current_use
     builder = POST_TYPES.get(body.type)
     if builder is None:
         raise HTTPException(status_code=400, detail="Tipo de publicación inválido")
-    comment = _normalize_comment(body.comment)
+    comment = await asyncio.to_thread(_normalize_comment, body.comment)
 
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)

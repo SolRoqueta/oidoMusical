@@ -41,3 +41,13 @@ services:
         sync: false
       - key: LOG_LEVEL
         value: INFO
+      - key: MODERATION_PROVIDER
+        value: wordlist
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: MODERATION_CLAUDE_MODEL
+        value: claude-haiku-5-5
+      - key: MODERATION_CLAUDE_TIMEOUT
+        value: "3"
+      - key: MODERATION_FAIL_MODE
+        value: open
