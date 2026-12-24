@@ -5,6 +5,7 @@ import { closeRoom } from "../utils/gameRooms";
 import AnswerInput from "../components/AnswerInput";
 import GameResultPrompt from "../components/GameResultPrompt";
 import { announceAchievements } from "../utils/achievements";
+import RoomInviteLink from "../components/RoomInviteLink";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const WS_BASE = API_URL.replace(/^http/, "ws");
@@ -822,6 +823,8 @@ export default function Game() {
                 ))}
               </div>
             </div>
+
+            <RoomInviteLink roomId={roomId} hostName={creatorName} />
 
             {/* Game mode: the creator picks, everyone sees it */}
             <div className="game-mode-section">

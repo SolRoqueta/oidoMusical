@@ -12,6 +12,7 @@ import GameRooms from "./pages/GameRooms";
 import Friends from "./pages/Friends";
 import PublicProfile from "./pages/PublicProfile";
 import Invite from "./pages/Invite";
+import RoomInvite from "./pages/RoomInvite";
 import Home from "./pages/Home";
 import NotificationBell from "./components/NotificationBell";
 import AchievementToasts from "./components/AchievementToasts";
@@ -183,6 +184,14 @@ function App() {
           element={
             <ProtectedRoute>
               <Invite />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/room-invite/:token"
+          element={
+            <ProtectedRoute>
+              <RoomInvite />
             </ProtectedRoute>
           }
         />
