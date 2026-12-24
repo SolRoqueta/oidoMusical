@@ -1112,7 +1112,7 @@ export default function Game() {
               <circle cx="6" cy="18" r="3" />
               <circle cx="18" cy="16" r="3" />
             </svg>
-            <h1>Adivina la Cancion</h1>
+            <h1>Adivina la Canción</h1>
             <p className="subtitle">Sala de {players.find((p) => p.isCreator)?.username || "..."}</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
@@ -1265,7 +1265,7 @@ export default function Game() {
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
-            <p className="game-prompt">Escuchando... presiona PARAR cuando sepas la cancion</p>
+            <p className="game-prompt">Escuchando... presiona PARAR cuando sepas la canción</p>
             {variant !== "normal" && (
               <p className="variant-hint">{variantInfo.emoji} {variantInfo.label}: {variantInfo.description}</p>
             )}
@@ -1505,7 +1505,7 @@ export default function Game() {
                       <circle cx="18" cy="16" r="3" />
                     </svg>
                   </div>
-                  <p className="game-congrats">La cancion era:</p>
+                  <p className="game-congrats">La canción era:</p>
                 </>
               )}
               {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
@@ -1562,13 +1562,13 @@ export default function Game() {
             {/* Admin controls */}
             {isAdmin && (
               <div className="game-round-end-buttons">
-                {!gameOver && <button className="btn btn-record" onClick={handleNextRound}>Siguiente cancion</button>}
+                {!gameOver && <button className="btn btn-record" onClick={handleNextRound}>Siguiente canción</button>}
                 {(!match || gameOver) && <button className="btn game-btn-rindo" onClick={handleBackToLobby}>Volver al lobby</button>}
               </div>
             )}
             {!isAdmin && match && !gameOver && (
               <div className="game-round-end-buttons">
-                <button className="btn btn-record" onClick={handleNextRound}>Siguiente cancion</button>
+                <button className="btn btn-record" onClick={handleNextRound}>Siguiente canción</button>
               </div>
             )}
             {!isAdmin && !match && (
