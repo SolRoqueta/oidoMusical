@@ -136,7 +136,8 @@ export default function NotificationBell() {
     }
     if (to) {
       close(false);
-      navigate(to);
+      // A fresh state gives a new location.key, so the same link opened again reloads the post.
+      navigate(to, { state: { from: "notification", at: Date.now() } });
     }
   };
 

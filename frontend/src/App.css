@@ -4136,6 +4136,29 @@ h1 {
     width: auto;
   }
 }
+/* The bell is one more navbar button: at phone widths the username gives way. */
+@media (max-width: 480px) {
+  .navbar {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .navbar-user {
+    min-width: 0;
+    gap: 0.3rem;
+  }
+
+  .navbar-user-link {
+    min-width: 0;
+  }
+
+  .navbar-user-link > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
 /* === End Notifications === */
 
 /* === Confirm dialog + #89 UX fixes === */

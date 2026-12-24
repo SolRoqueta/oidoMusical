@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { getFeed, getPost } from "../utils/posts";
 import PostCard from "./PostCard";
 
@@ -12,6 +12,7 @@ export default function FriendsFeed({ refreshKey }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const focusId = Number(searchParams.get("post")) || null;
   const focusComments = searchParams.get("comments") === "1";
+  const { key: locationKey } = useLocation();
   // The post a notification links to (#82): { post } or { error }.
   const [focus, setFocus] = useState(null);
   const focusRef = useRef(null);
@@ -20,12 +21,12 @@ export default function FriendsFeed({ refreshKey }) {
     if (!focusId) return;
     let cancelled = false;
     getPost(focusId)
-      .then((post) => !cancelled && setFocus({ id: focusId, post }))
-      .catch((err) => !cancelled && setFocus({ id: focusId, error: err.message }));
+      .then((post) => !cancelled && setFocus({ id: focusId, key: locationKey, post }))
+      .catch((err) => !cancelled && setFocus({ id: focusId, key: locationKey, error: err.message }));
     return () => {
       cancelled = true;
     };
-  }, [focusId]);
+  }, [focusId, locationKey]);
 
   useEffect(() => {
     if (focus) focusRef.current?.scrollIntoView({ block: "start" });
@@ -74,7 +75,7 @@ export default function FriendsFeed({ refreshKey }) {
           </div>
           {focus.post && (
             <PostCard
-              key={`${focus.post.id}-${focusComments}`}
+              key={`${focus.post.id}-${focusComments}-${focus.key}`}
               post={focus.post}
               commentsOpen={focusComments}
               onDeleted={(id) => {

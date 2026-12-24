@@ -53,6 +53,10 @@ def notify_reaction(cursor, user_id: int, post_id: int, actor_id: int, reaction:
     """post_reaction, merged into the post's unread one so a popular post makes one item."""
     if actor_id == user_id:
         return
+    # Lock the post row: two first reactions at once would otherwise both miss the
+    # unread item and insert one each (a gap lock on notifications isn't enough on TiDB).
+    cursor.execute("SELECT id FROM posts WHERE id = %s FOR UPDATE", (post_id,))
+    cursor.fetchall()
     cursor.execute(
         "SELECT id, payload FROM notifications WHERE user_id = %s AND type = 'post_reaction'"
         " AND read_at IS NULL AND JSON_EXTRACT(payload, '$.postId') = %s ORDER BY id DESC LIMIT 1",
@@ -84,11 +88,11 @@ def _existing_ids(cursor, table: str, ids: set[int]) -> set[int]:
     return {r["id"] for r in cursor.fetchall()}
 
 
-def _actor_id(payload: dict) -> int | None:
-    """Who the notification is about: actorId, or the latest reactor of a post_reaction."""
+def _actor_ids(payload: dict) -> list:
+    """Who the notification is about: [actorId], or a post_reaction's reactors, latest first."""
     if "actorIds" in payload:
-        return next(iter(payload["actorIds"] or []), None)
-    return payload.get("actorId")
+        return list(payload["actorIds"] or [])
+    return [payload["actorId"]] if "actorId" in payload else []
 
 
 def _serialize(rows: list[dict], cursor) -> list[dict]:
@@ -98,8 +102,7 @@ def _serialize(rows: list[dict], cursor) -> list[dict]:
     items = [(row, _payload(row["payload"])) for row in rows]
     actor_ids, post_ids, comment_ids = set(), set(), set()
     for _, p in items:
-        if isinstance(_actor_id(p), int):
-            actor_ids.add(_actor_id(p))
+        actor_ids.update(a for a in _actor_ids(p) if isinstance(a, int))
         if isinstance(p.get("postId"), int):
             post_ids.add(p["postId"])
         if isinstance(p.get("commentId"), int):
@@ -116,7 +119,9 @@ def _serialize(rows: list[dict], cursor) -> list[dict]:
 
     result = []
     for row, p in items:
-        actor_id = _actor_id(p)
+        ids = _actor_ids(p)
+        # Reactors who deleted their account drop out; the rest still make the item.
+        present = [a for a in ids if a in actors]
         data = {}
         gone = False
         if row["type"] in ("post_reaction", "post_comment"):
@@ -124,15 +129,15 @@ def _serialize(rows: list[dict], cursor) -> list[dict]:
             gone = p.get("postId") not in posts or (row["type"] == "post_comment" and p.get("commentId") not in comments)
         if row["type"] == "post_reaction":
             data["reaction"] = p.get("reaction")
-            data["others"] = max(len(p.get("actorIds") or []) - 1, 0)
+            data["others"] = max(len(present) - 1, 0)
         if row["type"] in ("song_challenge", "room_invite"):
             data["roomId"] = p.get("roomId")
             gone = p.get("roomId") not in rooms
         if row["type"] == "report_resolved":
             data["targetType"] = p.get("targetType")
             data["outcome"] = p.get("outcome")
-        actor = actors.get(actor_id)
-        if actor_id is not None and actor is None:
+        actor = actors[present[0]] if present else None
+        if ids and not present:
             gone = True
         result.append({
             "id": row["id"],

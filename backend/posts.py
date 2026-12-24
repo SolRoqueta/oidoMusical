@@ -391,14 +391,16 @@ def react_to_post(post_id: int, body: ReactionBody, user: dict = Depends(get_cur
         if current and current["reaction"] == body.reaction:
             cursor.execute("DELETE FROM post_reactions WHERE post_id = %s AND user_id = %s", (post_id, user["id"]))
         else:
+            # Only a first reaction notifies: switching or toggling it shouldn't ping again.
+            # Before the INSERT: notify_reaction locks the post, and taking that lock after
+            # the INSERT's foreign-key share lock would let two reactions deadlock.
+            if not current:
+                notify_reaction(cursor, post["user_id"], post_id, user["id"], body.reaction)
             cursor.execute(
                 "INSERT INTO post_reactions (post_id, user_id, reaction) VALUES (%s, %s, %s)"
                 " ON DUPLICATE KEY UPDATE reaction = VALUES(reaction)",
                 (post_id, user["id"], body.reaction),
             )
-            # Only a first reaction notifies: switching or toggling it shouldn't ping again.
-            if not current:
-                notify_reaction(cursor, post["user_id"], post_id, user["id"], body.reaction)
         conn.commit()
         post = attach_reactions(cursor, [{"id": post_id}], user["id"])[0]
         return post["reactions"]
