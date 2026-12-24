@@ -13,12 +13,13 @@ from fastapi import APIRouter, HTTPException, Depends, Query, WebSocket, WebSock
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
-from auth import get_current_user, decode_login_token
+from auth import get_current_user, decode_login_token, create_room_invite_token, decode_room_invite_token
 from database import get_connection
 import game_results
 import recognition
 from posts import can_view_post, parse_json_object
 from notifications import notify
+from social import send_pending_request, friend_offer_status
 
 load_dotenv()
 
@@ -1469,6 +1470,110 @@ async def close_room(room_id: str, user: dict = Depends(get_current_user)):
     logger.info("room=%s closed by creator user_id=%s", room_id, user["id"])
     await current_room.close()
     return {"message": "Sala cerrada"}
+
+
+# ── Room invite links (#83) ──
+#
+# Anyone in a room can share a signed link (/room-invite/<token>, valid
+# ROOM_INVITE_EXPIRATION_HOURS hours and only while that room exists). Opening it
+# grants access to that room alone, as if the creator had invited the user.
+
+MAX_ROOM_PLAYERS = 10
+ROOM_INVITE_INVALID = "El link de la sala no es válido. Pedile a quien te invitó que te comparta uno nuevo."
+ROOM_INVITE_EXPIRED = "El link de la sala venció. Pedile a quien te invitó que te comparta uno nuevo."
+ROOM_INVITE_CLOSED = "La sala ya se cerró. Pedile a quien te invitó que arme una nueva."
+ROOM_INVITE_STARTED = "La partida ya comenzó. Esperá a que vuelvan al lobby y abrí el link de nuevo."
+ROOM_INVITE_FULL = f"La sala está llena (máximo {MAX_ROOM_PLAYERS} jugadores)."
+
+
+def _has_room_access(room: RoomState, user_id: int) -> bool:
+    return user_id == room.creator_id or user_id in room.invited_ids
+
+
+def _decode_room_invite(token: str) -> dict:
+    try:
+        return decode_room_invite_token(token)
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=410, detail=ROOM_INVITE_EXPIRED)
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=400, detail=ROOM_INVITE_INVALID)
+
+
+def _resolve_room_invite(token: str) -> tuple[RoomState, int]:
+    """The room a valid invite token opens, and who shared it. Raises HTTPException otherwise."""
+    claims = _decode_room_invite(token)
+    room = rooms.get(claims["room_id"])
+    if not room or int(room.created_at) != claims["room_created_at"]:
+        raise HTTPException(status_code=410, detail=ROOM_INVITE_CLOSED)
+    if not _has_room_access(room, claims["inviter_id"]):
+        raise HTTPException(status_code=400, detail=ROOM_INVITE_INVALID)
+    return room, claims["inviter_id"]
+
+
+def _join_via_invite(room: RoomState, user_id: int):
+    """Grant `user_id` access to the room, or raise why they can't join now."""
+    if user_id in room.players:
+        return  # Already seated (e.g. reconnecting mid-game)
+    if room.state != RoomState.LOBBY:
+        raise HTTPException(status_code=409, detail=ROOM_INVITE_STARTED)
+    if _has_room_access(room, user_id):
+        return
+    if len(room.players) >= MAX_ROOM_PLAYERS:
+        raise HTTPException(status_code=409, detail=ROOM_INVITE_FULL)
+    room.invited_ids.add(user_id)
+
+
+@router.post("/rooms/{room_id}/invite-link")
+def create_room_invite(room_id: str, user: dict = Depends(get_current_user)):
+    current_room = rooms.get(room_id)
+    if not current_room:
+        raise HTTPException(status_code=404, detail="Sala no encontrada")
+    if not _has_room_access(current_room, user["id"]):
+        raise HTTPException(status_code=403, detail="No tienes acceso a esta sala")
+    token, expires_at = create_room_invite_token(user["id"], room_id, current_room.created_at)
+    return {"token": token, "path": f"/room-invite/{token}", "expiresAt": expires_at.isoformat()}
+
+
+@router.post("/room-invite/{token}/join")
+def join_room_invite(token: str, user: dict = Depends(get_current_user)):
+    room, inviter_id = _resolve_room_invite(token)
+    _join_via_invite(room, user["id"])
+    logger.info("room=%s user_id=%s joined via link from user_id=%s", room.room_id, user["id"], inviter_id)
+
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT id, username, avatar FROM users WHERE id = %s", (inviter_id,))
+        inviter = cursor.fetchone()
+        friend_status = friend_offer_status(cursor, user["id"], inviter_id) if inviter else None
+    finally:
+        cursor.close()
+        conn.close()
+    return {
+        "roomId": room.room_id,
+        "inviter": {
+            "id": inviter_id,
+            "username": inviter["username"] if inviter else None,
+            "avatar": (inviter.get("avatar") if inviter else None) or "default",
+        },
+        "friendStatus": friend_status,
+    }
+
+
+@router.post("/room-invite/{token}/request")
+def request_from_room_invite(token: str, user: dict = Depends(get_current_user)):
+    """Pending friend request to whoever shared the link (never auto-accepted)."""
+    inviter_id = _decode_room_invite(token)["inviter_id"]
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        status = friend_offer_status(cursor, user["id"], inviter_id)
+        if status in (None, "self"):
+            raise HTTPException(status_code=400, detail="No podés mandarle una solicitud de amistad desde este link")
+        return send_pending_request(conn, cursor, user["id"], inviter_id)
+    finally:
+        cursor.close()
+        conn.close()
 
 
 @router.post("/rooms/{room_id}/hum")

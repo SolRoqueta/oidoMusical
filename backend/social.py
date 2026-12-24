@@ -482,26 +482,41 @@ def request_from_invite(token: str, user: dict = Depends(get_current_user)):
         if sharer["id"] == user["id"]:
             raise HTTPException(status_code=400, detail=INVITE_OWN_LINK)
 
-        rel = _friendship_between(cursor, user["id"], sharer["id"])
-        if rel:
-            return {"status": _invite_status(user["id"], sharer["id"], rel), "created": False, "friendshipId": rel["id"]}
-
-        try:
-            cursor.execute(
-                "INSERT INTO friendships (sender_id, receiver_id, status) VALUES (%s, %s, 'pending')",
-                (user["id"], sharer["id"]),
-            )
-            friendship_id = cursor.lastrowid
-            notify(cursor, sharer["id"], "friend_request", {"actorId": user["id"], "friendshipId": friendship_id})
-            conn.commit()
-        except mysql_errors.IntegrityError:
-            # A concurrent click already inserted this same request.
-            conn.rollback()
-            rel = _friendship_between(cursor, user["id"], sharer["id"])
-            if not rel:
-                raise
-            return {"status": _invite_status(user["id"], sharer["id"], rel), "created": False, "friendshipId": rel["id"]}
-        return {"status": "pending_sent", "created": True, "friendshipId": friendship_id}
+        return send_pending_request(conn, cursor, user["id"], sharer["id"])
     finally:
         cursor.close()
         conn.close()
+
+
+def send_pending_request(conn, cursor, viewer_id: int, other_id: int) -> dict:
+    """Send a pending friend request from viewer to other, as invite links do. Idempotent."""
+    rel = _friendship_between(cursor, viewer_id, other_id)
+    if rel:
+        return {"status": _invite_status(viewer_id, other_id, rel), "created": False, "friendshipId": rel["id"]}
+
+    try:
+        cursor.execute(
+            "INSERT INTO friendships (sender_id, receiver_id, status) VALUES (%s, %s, 'pending')",
+            (viewer_id, other_id),
+        )
+        friendship_id = cursor.lastrowid
+        notify(cursor, other_id, "friend_request", {"actorId": viewer_id, "friendshipId": friendship_id})
+        conn.commit()
+    except mysql_errors.IntegrityError:
+        # A concurrent click already inserted this same request.
+        conn.rollback()
+        rel = _friendship_between(cursor, viewer_id, other_id)
+        if not rel:
+            raise
+        return {"status": _invite_status(viewer_id, other_id, rel), "created": False, "friendshipId": rel["id"]}
+    return {"status": "pending_sent", "created": True, "friendshipId": friendship_id}
+
+
+def friend_offer_status(cursor, viewer_id: int, other_id: int) -> str | None:
+    """Like _invite_status, or None when either is an admin (admins don't use friends) or is gone."""
+    if viewer_id == other_id:
+        return "self"
+    roles = (_user_role(cursor, viewer_id), _user_role(cursor, other_id))
+    if None in roles or "admin" in roles:
+        return None
+    return _invite_status(viewer_id, other_id, _friendship_between(cursor, viewer_id, other_id))
