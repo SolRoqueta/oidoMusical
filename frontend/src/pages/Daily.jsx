@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "react-router-dom";
 import AnswerInput from "../components/AnswerInput";
 import PublishPrompt from "../components/PublishPrompt";
+import { announceAchievements } from "../utils/achievements";
 import { getAvatarEmoji } from "./Profile";
 import { copyToClipboard, canUseNativeShare } from "../utils/share";
 import {
@@ -185,6 +186,7 @@ export default function Daily() {
     stopAudio();
     setState(next);
     setFeedback(message);
+    announceAchievements(next.achievements);
     if (next.finished) loadRanking();
   };
 

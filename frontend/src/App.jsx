@@ -15,6 +15,7 @@ import Invite from "./pages/Invite";
 import RoomInvite from "./pages/RoomInvite";
 import Home from "./pages/Home";
 import NotificationBell from "./components/NotificationBell";
+import AchievementToasts from "./components/AchievementToasts";
 import Daily from "./pages/Daily";
 import League from "./pages/League";
 import "./App.css";
@@ -92,6 +93,7 @@ function App() {
           </div>
         </div>
       </nav>
+      {user && <AchievementToasts />}
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route

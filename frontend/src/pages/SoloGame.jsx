@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { stopGameAudio } from "./Game";
 import VariantAnswer from "../components/VariantAnswer";
 import GameResultPrompt from "../components/GameResultPrompt";
+import { announceAchievements } from "../utils/achievements";
 import { SOLO_VARIANTS, variantById, answerPrompt, answerPayload, decadeLabel, guessText } from "../utils/gameVariants";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
@@ -380,6 +381,7 @@ export default function SoloGame() {
       setGuess(data.guess || data.heard || null);
       setSongInfo(data.song);
       setPhase(PHASES.REVEAL);
+      announceAchievements(data.achievements);
     } catch (err) {
       if (resolvedRef.current) return;
       setError(err.message);
@@ -466,6 +468,7 @@ export default function SoloGame() {
       const data = await res.json();
       runActiveRef.current = false;
       setRunActive(false);
+      announceAchievements(data.achievements);
       handleChangeGenre();
       if (data.result) {
         setFinishedResult(data.result);

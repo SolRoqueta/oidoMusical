@@ -14,6 +14,7 @@ Types and payloads:
 - song_challenge   {roomId, postId, actorId}     the author of the challenged post
 - room_invite      {roomId, actorId}
 - report_resolved  {targetType, outcome}         outcome: "removed" | "dismissed"
+- achievement      {achievementId, code, label}  label: a genre's name (see achievements.py)
 - league_win       {weekStart, points}           won their weekly league (league.py)
 """
 
@@ -30,7 +31,7 @@ logger = logging.getLogger("oido.notifications")
 
 TYPES = (
     "friend_request", "friend_accepted", "post_reaction", "post_comment",
-    "song_challenge", "room_invite", "report_resolved", "league_win",
+    "song_challenge", "room_invite", "report_resolved", "achievement", "league_win",
 )
 LIST_DEFAULT_LIMIT = 20
 LIST_MAX_LIMIT = 50
@@ -99,8 +100,10 @@ def _actor_ids(payload: dict) -> list:
 
 
 def _serialize(rows: list[dict], cursor) -> list[dict]:
-    # Imported here: game imports this module to notify room invitations.
+    # Imported here: game imports this module to notify room invitations, and
+    # achievements to notify unlocks.
     from game import rooms
+    from achievements import describe as describe_achievement
 
     items = [(row, _payload(row["payload"])) for row in rows]
     actor_ids, post_ids, comment_ids = set(), set(), set()
@@ -139,6 +142,8 @@ def _serialize(rows: list[dict], cursor) -> list[dict]:
         if row["type"] == "report_resolved":
             data["targetType"] = p.get("targetType")
             data["outcome"] = p.get("outcome")
+        if row["type"] == "achievement" and isinstance(p.get("code"), str):
+            data = describe_achievement(p["code"], p.get("label"))
         if row["type"] == "league_win":
             data["weekStart"] = p.get("weekStart")
             data["points"] = p.get("points")

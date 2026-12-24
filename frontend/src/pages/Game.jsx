@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { closeRoom } from "../utils/gameRooms";
 import VariantAnswer from "../components/VariantAnswer";
 import GameResultPrompt from "../components/GameResultPrompt";
+import { announceAchievements } from "../utils/achievements";
 import RoomInviteLink from "../components/RoomInviteLink";
 import { VARIANTS, variantById, answerPrompt, answerPayload, decadeLabel, guessText } from "../utils/gameVariants";
 
@@ -610,6 +611,10 @@ export default function Game() {
           case "game_result":
             // The game ended for me (back to the lobby, room closed or I left): offer to publish it
             setGameResult(data.result);
+            break;
+
+          case "achievements":
+            announceAchievements(data.achievements);
             break;
 
           case "room_closed":

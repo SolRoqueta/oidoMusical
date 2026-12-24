@@ -247,6 +247,39 @@ def init_db():
                 INDEX idx_game_results_game (game_key)
             )
         """)
+        # Each right answer in a game (#84), for the achievements (see achievements.py):
+        # how it was answered (typed / hum), the Deezer track, the genre the player picked
+        # for that round (NULL for "all genres" and post songs) and the seconds since the
+        # song started (NULL for songs whose answer was known: a post's song, a challenge).
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS game_hits (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                mode VARCHAR(10) NOT NULL,
+                method VARCHAR(5) NOT NULL,
+                track_id BIGINT DEFAULT NULL,
+                genre_id INT DEFAULT NULL,
+                genre VARCHAR(50) DEFAULT NULL,
+                seconds FLOAT DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                INDEX idx_game_hits_user_genre (user_id, genre_id)
+            )
+        """)
+        # Unlocked achievements (#84), one per user and code; `label` is a genre's name
+        # for genre_<id>, `posted` marks one already published to the feed.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS user_achievements (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                code VARCHAR(30) NOT NULL,
+                label VARCHAR(50) DEFAULT NULL,
+                posted TINYINT(1) NOT NULL DEFAULT 0,
+                unlocked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                UNIQUE KEY unique_user_achievement (user_id, code)
+            )
+        """)
         # Solo hits that count for the league (#85): rounds of a post's song (#58) don't,
         # since the song is known in advance. NULL in rows saved before it existed.
         _add_column(conn, cursor, "game_results", "league_score", "INT DEFAULT NULL")

@@ -51,6 +51,8 @@ function describe(n) {
           : <>Revisamos tu reporte: {TARGET_LABEL[d.targetType] ?? "el contenido"} no infringe las normas.</>,
         to: null,
       };
+    case "achievement":
+      return { text: <>Desbloqueaste el logro <strong>{d.title}</strong>: {d.description}</>, to: "/profile" };
     case "league_win":
       return {
         text: <>¡Ganaste la liga semanal del {d.weekStart ? formatWeekDay(d.weekStart) : ""} con {pointsText(d.points ?? 0)}! 🎶</>,
@@ -210,7 +212,7 @@ export default function NotificationBell() {
                   <li key={n.id}>
                     <button className={`notif-item${n.read ? "" : " unread"}`} onClick={() => handleItem(n, target)}>
                       <span className="notif-avatar" aria-hidden="true">
-                        {n.actor ? getAvatarEmoji(n.actor.avatar) : "🎼"}
+                        {n.actor ? getAvatarEmoji(n.actor.avatar) : (n.data.icon ?? "🎼")}
                       </span>
                       <span className="notif-body">
                         <span className="notif-text">{text}</span>
