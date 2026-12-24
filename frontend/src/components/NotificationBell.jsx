@@ -58,6 +58,24 @@ function describe(n) {
         text: <>¡Ganaste la liga semanal del {d.weekStart ? formatWeekDay(d.weekStart) : ""} con {pointsText(d.points ?? 0)}! 🎶</>,
         to: "/league",
       };
+    case "tournament_invite":
+      return { text: <><strong>{who}</strong> te invitó a su torneo 🏆</>, to: `/tournaments/${d.tournamentId}`, goneText: "El torneo ya no existe" };
+    case "tournament_match":
+      return { text: <>Te toca jugar tu partido del torneo contra <strong>{who}</strong> 🎵</>, to: `/tournaments/${d.tournamentId}`, goneText: "El torneo ya no existe" };
+    case "tournament_result":
+      return {
+        text: d.won
+          ? <>Le ganaste a <strong>{who}</strong> y pasás de ronda en el torneo</>
+          : <>Perdiste con <strong>{who}</strong>: quedaste afuera del torneo</>,
+        to: `/tournaments/${d.tournamentId}`,
+        goneText: "El torneo ya no existe",
+      };
+    case "tournament_won":
+      return { text: <>¡Ganaste el torneo! 🏆</>, to: `/tournaments/${d.tournamentId}`, goneText: "El torneo ya no existe" };
+    case "tournament_end":
+      return { text: <><strong>{who}</strong> ganó el torneo 🏆</>, to: `/tournaments/${d.tournamentId}`, goneText: "El torneo ya no existe" };
+    case "tournament_cancel":
+      return { text: <><strong>{who}</strong> canceló su torneo</>, to: `/tournaments/${d.tournamentId}`, goneText: "El torneo ya no existe" };
     default:
       return { text: "Notificación", to: null };
   }
