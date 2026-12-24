@@ -4505,3 +4505,84 @@ h1 {
   }
 }
 /* === End Notifications === */
+
+/* === Game variants (#80) === */
+.variant-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.6rem;
+  width: 100%;
+  max-width: 460px;
+}
+
+.variant-card .game-mode-desc {
+  font-size: 0.75rem;
+}
+
+.game-rules-list .variant-rule {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.variant-hint {
+  margin: 0;
+  max-width: 460px;
+  font-size: 0.85rem;
+  text-align: center;
+  color: var(--accent);
+}
+
+.variant-decades {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.variant-decade-btn {
+  min-height: 44px;
+  border: 1px solid var(--card-border);
+  background: var(--btn-save-bg);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.variant-decade-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.game-player-chip.variant-out {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+.variant-out-tag {
+  margin-left: 0.35rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-block;
+  background: rgba(229, 62, 62, 0.15);
+  color: #c53030;
+}
+
+[data-theme="dark"] .variant-out-tag {
+  color: #fc8181;
+}
+
+.variant-game-over {
+  margin: 0 0 0.5rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+  text-align: center;
+  color: var(--accent);
+}
+
+@media (max-width: 480px) {
+  .variant-decades {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+/* === End Game variants === */

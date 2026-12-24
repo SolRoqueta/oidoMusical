@@ -1,3 +1,5 @@
+import { variantById } from "./gameVariants";
+
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export const POST_COMMENT_MAX_LENGTH = 280;
@@ -61,14 +63,17 @@ function plural(n, one, many) {
 // { headline, detail } of a game result. `own` = said to the player ("Saliste")
 // instead of about them ("Salió").
 export function describeGameResult(result, own = false) {
+  // Older results have no variant: they were all "normal"
+  const variant = result.variant && result.variant !== "normal" ? variantById(result.variant).label : "";
+  const withVariant = (text) => [variant, text].filter(Boolean).join(" · ");
   if (result.mode === "solo") {
     const headline = `${own ? "Adivinaste" : "Adivinó"} ${result.score} de ${plural(result.rounds, "canción", "canciones")}`;
     const detail = result.bestStreak ? `Mejor racha: ${result.bestStreak} seguidas` : "";
-    return { headline, detail };
+    return { headline, detail: withVariant(detail) };
   }
   const headline = `${own ? "Saliste" : "Salió"} ${result.place}.º de ${plural(result.players, "jugador", "jugadores")}`;
   const detail = `${plural(result.score, "punto", "puntos")} en ${plural(result.rounds, "ronda", "rondas")}`;
-  return { headline, detail };
+  return { headline, detail: withVariant(detail) };
 }
 
 export function deletePost(postId) {
