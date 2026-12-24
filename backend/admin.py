@@ -175,14 +175,16 @@ def get_user_saved(user_id: int, admin: dict = Depends(require_admin)):
 
 
 @router.get("/moderation-log")
-def get_moderation_log(admin: dict = Depends(require_admin)):
-    """Latest decisions of the claude moderation provider, newest first."""
+def get_moderation_log(include_ok: bool = False, admin: dict = Depends(require_admin)):
+    """Latest decisions of the claude moderation provider, newest first. Approvals are
+    left out unless include_ok, so they don't push out what needs review."""
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
         cursor.execute(
             "SELECT id, field, text_excerpt, category, decision, provider, latency_ms, created_at"
-            " FROM moderation_log ORDER BY id DESC LIMIT 100"
+            " FROM moderation_log" + ("" if include_ok else " WHERE decision <> 'ok'") +
+            " ORDER BY id DESC LIMIT 100"
         )
         return [
             {

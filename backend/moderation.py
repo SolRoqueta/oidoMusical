@@ -147,12 +147,16 @@ class WordlistProvider:
 
 # Returned by a provider that could not check the text and must reject it (fail-closed).
 UNAVAILABLE = "unavailable"
+# Claude refused to classify the text: blocked with the generic message.
+UNSAFE = "unsafe"
 
 CLAUDE_MODEL = os.getenv("MODERATION_CLAUDE_MODEL", "claude-haiku-5-5").strip() or "claude-haiku-5-5"
 CLAUDE_TIMEOUT_SECONDS = float(os.getenv("MODERATION_CLAUDE_TIMEOUT", "3") or 3)
 CACHE_SIZE = 2000
 CACHE_TTL_SECONDS = 6 * 3600
 LOG_TEXT_LENGTH = 200
+LOG_RETENTION_DAYS = 30
+LOG_PURGE_INTERVAL_SECONDS = 3600
 
 CLAUDE_FIELDS = {"username": "nombre de usuario", "bio": "bio de perfil", "comment": "comentario"}
 
@@ -245,7 +249,8 @@ class ClaudeProvider:
         start = time.monotonic()
         try:
             category = self._ask(text, field)
-        except (anthropic.AnthropicError, ValueError) as e:
+        # Anything, not only SDK errors: a 200 with a non-JSON body comes back as a str.
+        except Exception as e:
             latency_ms = int((time.monotonic() - start) * 1000)
             logger.warning("Claude moderation failed for a %s (%s: %s), fail-%s",
                            field, type(e).__name__, e, "open" if self._fail_open else "closed")
@@ -271,6 +276,8 @@ class ClaudeProvider:
             thinking={"type": "disabled"},
             output_config={"effort": "low", "format": CLAUDE_OUTPUT_FORMAT},
         )
+        if response.stop_reason == "refusal":
+            return UNSAFE
         if response.stop_reason != "end_turn":
             raise ValueError(f"stop_reason={response.stop_reason}")
         answer = next((b.text for b in response.content if b.type == "text"), "")
@@ -283,8 +290,15 @@ class ClaudeProvider:
         return None if category == "ok" else category
 
 
+_last_purge = 0.0
+
+
 def _log_decision(text: str, field: str, category: str | None, decision: str, provider: str, latency_ms: int) -> None:
-    """Store a decision for the admin panel. Never fails the request."""
+    """Store a decision for the admin panel. Never fails the request.
+
+    Approved texts are logged without the text (only its hash): the excerpt is kept only
+    for what an admin has to review, and every row goes after LOG_RETENTION_DAYS."""
+    global _last_purge
     try:
         conn = get_connection()
         try:
@@ -292,9 +306,15 @@ def _log_decision(text: str, field: str, category: str | None, decision: str, pr
             cursor.execute(
                 "INSERT INTO moderation_log (field, text_hash, text_excerpt, category, decision, provider, latency_ms)"
                 " VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                (field, hashlib.sha256(text.encode("utf-8")).hexdigest(), text[:LOG_TEXT_LENGTH],
+                (field, hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                 None if decision == "ok" else text[:LOG_TEXT_LENGTH],
                  category, decision, provider, latency_ms),
             )
+            if time.monotonic() - _last_purge > LOG_PURGE_INTERVAL_SECONDS:
+                cursor.execute(
+                    "DELETE FROM moderation_log WHERE created_at < NOW() - INTERVAL %s DAY", (LOG_RETENTION_DAYS,)
+                )
+                _last_purge = time.monotonic()
             conn.commit()
             cursor.close()
         finally:
