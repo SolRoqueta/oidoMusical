@@ -10,6 +10,8 @@ POST_TYPES, never taken from the request:
   it's added per viewer, once they played that day or the day is over.
 - "badge" (#84): one of the user's own unlocked achievements (achievements.py), at
   most once each. Not "achievement": posts.type is a VARCHAR(10).
+- "league" (#85): {weekStart, points}, published by league.py when the user wins their
+  weekly league. Not in POST_TYPES: users can't create it.
 
 Visibility: the author and their accepted friends. can_view_post() is the single
 place that rule lives, for the feed and for anything attached to a post.

@@ -4742,6 +4742,91 @@ h1 {
   }
 }
 /* === End Achievements === */
+/* === Liga semanal (#85) === */
+.league-countdown {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.league-countdown strong {
+  color: var(--accent);
+}
+
+.league-legend {
+  margin: 0 0 0.4rem;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+.league-row {
+  grid-template-columns: 2.2rem minmax(0, 1fr) auto 2.5rem;
+}
+
+.league-row .daily-ranking-score {
+  text-align: right;
+}
+
+.league-breakdown {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.league-wins {
+  grid-column: 2 / -1;
+  font-size: 0.75rem;
+  color: var(--accent);
+}
+
+.league-last {
+  text-align: left;
+}
+
+.league-last h3 {
+  margin: 0 0 0.5rem;
+  color: var(--text-heading);
+  font-size: 1rem;
+}
+
+.league-last-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
+.league-last-list a {
+  color: var(--text-heading);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.league-rules {
+  text-align: left;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.league-rules summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.league-rules ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+/* === End Liga semanal === */
+
 /* === Mobile adaptation ===
    Phones are the main context: recording on the spot, one hand, often a
    noisy place. These rules come last so they override the desktop values. */

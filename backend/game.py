@@ -79,13 +79,20 @@ SOLO_RUN_TTL = 6 * 3600  # an abandoned run is forgotten after this long
 
 
 def _new_solo_run() -> dict:
-    return {"hits": 0, "rounds": 0, "streak": 0, "best_streak": 0, "pending": None, "played": [], "updated_at": time.time()}
+    return {
+        "hits": 0, "league_hits": 0, "rounds": 0, "streak": 0, "best_streak": 0,
+        "pending": None, "pending_post": False, "played": [], "updated_at": time.time(),
+    }
 
 
 def _count_solo_round(run: dict, hit: bool):
+    """`run["pending_post"]`: the round was a post's song (#58), known in advance, so its
+    hit doesn't count for the weekly league."""
     run["rounds"] += 1
     if hit:
         run["hits"] += 1
+        if not run.get("pending_post"):
+            run["league_hits"] += 1
         run["streak"] += 1
         run["best_streak"] = max(run["best_streak"], run["streak"])
     else:
@@ -124,6 +131,7 @@ async def _finish_solo_run(user_id: int) -> dict | None:
         "rounds": run["rounds"],
         "players": 1,
         "best_streak": run["best_streak"],
+        "league_score": run.get("league_hits", 0),
     }
     try:
         (result_id,) = await asyncio.to_thread(game_results.save_results, [row])
@@ -525,11 +533,11 @@ async def get_song(
         "preview_url": track["preview_url"],
         "user_id": user["id"],
         "genre_id": genre,
-        "from_post": post_id is not None,
         "created_at": time.time(),
     }
     _settle_pending_round(run)
     run["pending"] = token
+    run["pending_post"] = post_id is not None
 
     return {
         "sessionToken": token,
@@ -570,10 +578,17 @@ def _session_song(session: dict) -> dict:
     }
 
 
-async def _solo_hit(user_id: int, session: dict, method: str, answered_at: float) -> list[dict]:
+def _known_round(user_id: int, session_token: str) -> bool:
+    """The round is a post's song (run["pending_post"]), whose answer the player knows.
+    Call it before _resolve_solo_round; a round that isn't the run's pending one counts as known."""
+    run = _solo_runs.get(user_id)
+    return not run or run["pending"] != session_token or bool(run.get("pending_post"))
+
+
+async def _solo_hit(user_id: int, session: dict, method: str, answered_at: float, known: bool) -> list[dict]:
     """Record a right solo answer; returns the achievements it unlocked. The seconds
     go from the song being handed out to the answer arriving (loading time included)."""
-    if session.get("from_post"):
+    if known:
         hit = _hit(game_results.MODE_SOLO, method, session.get("id"), None, None)
     else:
         seconds = answered_at - session["created_at"]
@@ -597,9 +612,10 @@ async def answer_song(body: AnswerBody, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=502, detail="No se pudo validar la respuesta. Probá de nuevo")
     _end_session(body.sessionToken)
     correct = _same_song(session, guess)
+    known = _known_round(user["id"], body.sessionToken)
     _resolve_solo_round(user["id"], body.sessionToken, correct)
     logger.info("solo answer user_id=%s correct=%s", user["id"], correct)
-    unlocked = await _solo_hit(user["id"], session, "typed", answered_at) if correct else []
+    unlocked = await _solo_hit(user["id"], session, "typed", answered_at, known) if correct else []
     return {"correct": correct, "song": _session_song(session), "guess": _guess_info(guess), "achievements": unlocked}
 
 
@@ -616,9 +632,10 @@ async def hum_song(
     matches = await _identify_hum(content, audio, user["id"])
     _end_session(sessionToken)
     correct = any(_same_song(session, m) for m in matches)
+    known = _known_round(user["id"], sessionToken)
     _resolve_solo_round(user["id"], sessionToken, correct)
     logger.info("solo hum user_id=%s matches=%d correct=%s", user["id"], len(matches), correct)
-    unlocked = await _solo_hit(user["id"], session, "hum", answered_at) if correct else []
+    unlocked = await _solo_hit(user["id"], session, "hum", answered_at, known) if correct else []
     return {
         "correct": correct,
         "song": _session_song(session),
