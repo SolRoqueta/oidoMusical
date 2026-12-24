@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { addToHistory } from "../utils/history";
 import WaveformPlayer from "./WaveformPlayer";
 import PublishSongPrompt from "./PublishSongPrompt";
+import { announceAchievements } from "../utils/achievements";
 import { pickMimeType, extensionFor, micErrorText, MIN_RECORDING_MS, TOO_SHORT_TEXT } from "../utils/recording";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
@@ -137,6 +138,7 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
       }
       const data = await res.json();
       setResults(data);
+      announceAchievements(data.achievements);
       // /recognize already logged the match, so the top of the day may have changed.
       if (data.found) onRecognized?.();
     } catch {

@@ -2932,7 +2932,9 @@ h1 {
 }
 
 .game-room-status.playing,
-.game-room-status.thinking {
+.game-room-status.thinking,
+.game-room-status.humming,
+.game-room-status.guessing {
   background: #d4f5e0;
   color: var(--success);
 }
@@ -2948,7 +2950,9 @@ h1 {
 }
 
 [data-theme="dark"] .game-room-status.playing,
-[data-theme="dark"] .game-room-status.thinking {
+[data-theme="dark"] .game-room-status.thinking,
+[data-theme="dark"] .game-room-status.humming,
+[data-theme="dark"] .game-room-status.guessing {
   background: #1a3a28;
   color: #4ade80;
 }
@@ -4530,6 +4534,699 @@ h1 {
   }
 }
 /* === End Notifications === */
+
+/* === Achievements (#84) === */
+.achievements {
+  margin: 1.2rem 0;
+  text-align: left;
+}
+
+.achievements-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.achievements-streak {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.achievements-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 0.6rem;
+}
+
+.achievement {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.7rem 0.6rem;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--btn-save-bg);
+  text-align: center;
+}
+
+.achievement-icon {
+  font-size: 1.8rem;
+  line-height: 1.2;
+}
+
+.achievement-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.achievement-desc {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.achievement.locked {
+  background: transparent;
+  border-style: dashed;
+}
+
+.achievement.locked .achievement-icon {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.achievement.locked .achievement-title {
+  color: var(--text-secondary);
+}
+
+.achievement-progress {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  margin-top: 0.2rem;
+}
+
+.achievement-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bar-bg);
+  overflow: hidden;
+}
+
+.achievement-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.achievement-count {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.achievement-publish {
+  margin-top: 0.3rem;
+  font-size: 0.75rem;
+  padding: 0.25rem 0.7rem;
+}
+
+.achievement-posted {
+  margin-top: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.achievement-toasts {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: min(340px, calc(100vw - 2rem));
+}
+
+.achievement-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--card-border);
+  border-left: 4px solid var(--accent);
+  border-radius: 12px;
+  background: var(--card-bg);
+  color: var(--text);
+  box-shadow: 0 6px 20px var(--card-shadow);
+  animation: game-notice-in 0.25s ease-out;
+}
+
+.achievement-toast-icon {
+  font-size: 1.9rem;
+  line-height: 1;
+}
+
+.achievement-toast-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.achievement-toast-kicker {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.achievement-toast-title {
+  font-size: 0.95rem;
+}
+
+.achievement-toast-desc {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.achievement-toast-error {
+  font-size: 0.75rem;
+  color: var(--error);
+}
+
+.achievement-toast-publish {
+  margin-top: 0.3rem;
+  font-size: 0.75rem;
+}
+
+.achievement-toast-close {
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 0.85rem;
+  padding: 0.1rem 0.25rem;
+}
+
+.achievement-toast .publish-done {
+  margin-top: 0.3rem;
+}
+
+@media (max-width: 480px) {
+  .achievement-toasts {
+    left: 0.5rem;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    max-width: none;
+  }
+
+  .achievements-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .achievement-toast {
+    animation: none;
+  }
+}
+/* === End Achievements === */
+/* === Liga semanal (#85) === */
+.league-countdown {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.league-countdown strong {
+  color: var(--accent);
+}
+
+.league-legend {
+  margin: 0 0 0.4rem;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+.league-row {
+  grid-template-columns: 2.2rem minmax(0, 1fr) auto 2.5rem;
+}
+
+.league-row .daily-ranking-score {
+  text-align: right;
+}
+
+.league-breakdown {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.league-wins {
+  grid-column: 2 / -1;
+  font-size: 0.75rem;
+  color: var(--accent);
+}
+
+.league-last {
+  text-align: left;
+}
+
+.league-last h3 {
+  margin: 0 0 0.5rem;
+  color: var(--text-heading);
+  font-size: 1rem;
+}
+
+.league-last-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
+.league-last-list a {
+  color: var(--text-heading);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.league-rules {
+  text-align: left;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.league-rules summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.league-rules ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+/* === End Liga semanal === */
+
+/* === Game variants (#80) === */
+.variant-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.6rem;
+  width: 100%;
+  max-width: 460px;
+}
+
+.variant-card .game-mode-desc {
+  font-size: 0.75rem;
+}
+
+.game-rules-list .variant-rule {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.variant-hint {
+  margin: 0;
+  max-width: 460px;
+  font-size: 0.85rem;
+  text-align: center;
+  color: var(--accent);
+}
+
+.variant-decades {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.variant-decade-btn {
+  min-height: 44px;
+  border: 1px solid var(--card-border);
+  background: var(--btn-save-bg);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.variant-decade-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.game-player-chip.variant-out {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+.variant-out-tag {
+  margin-left: 0.35rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-block;
+  background: rgba(229, 62, 62, 0.15);
+  color: #c53030;
+}
+
+[data-theme="dark"] .variant-out-tag {
+  color: #fc8181;
+}
+
+.variant-game-over {
+  margin: 0 0 0.5rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+  text-align: center;
+  color: var(--accent);
+}
+
+@media (max-width: 480px) {
+  .variant-decades {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+/* === End Game variants === */
+
+/* === Torneos (#81) === */
+.tourney-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.tourney-create-btn {
+  align-self: stretch;
+}
+
+.tourney-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  border: none;
+}
+
+.tourney-sizes legend {
+  margin-bottom: 0.4rem;
+}
+
+.tourney-size {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 3rem;
+  min-height: 44px;
+  padding: 0 0.9rem;
+  border: 1px solid var(--card-border);
+  border-radius: 999px;
+  background: var(--card-bg);
+  color: var(--text);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tourney-size input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.tourney-size.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.tourney-size:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tourney-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.tourney-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tourney-status {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.tourney-status.alert,
+.tourney-status.active {
+  color: var(--accent);
+}
+
+.tourney-card {
+  max-width: 960px;
+}
+
+.tourney-champion {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 1rem;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--text-heading);
+  text-align: center;
+}
+
+.tourney-champion p {
+  margin: 0;
+  font-weight: 700;
+}
+
+.tourney-champion-cup {
+  font-size: 2.5rem;
+  line-height: 1;
+}
+
+.tourney-people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  text-align: left;
+}
+
+.tourney-person {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  color: var(--text);
+}
+
+.tourney-person.declined {
+  opacity: 0.6;
+}
+
+.tourney-person-status {
+  margin-left: auto;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.tourney-person.accepted .tourney-person-status {
+  color: var(--success);
+}
+
+.tourney-bracket {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(200px, 1fr);
+  gap: 1rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+  text-align: left;
+}
+
+.tourney-round {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tourney-round-title {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+  color: var(--text-heading);
+}
+
+.tourney-matches {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  gap: 0.6rem;
+  flex: 1;
+}
+
+.tourney-match {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--card-bg);
+  box-shadow: var(--card-shadow);
+}
+
+.tourney-match.mine {
+  border-color: var(--accent);
+}
+
+.tourney-player {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  color: var(--text);
+}
+
+.tourney-player-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tourney-player.tbd {
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+.tourney-player.won {
+  color: var(--text-heading);
+  font-weight: 700;
+}
+
+.tourney-player.lost {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+
+.tourney-won-mark {
+  margin-left: auto;
+  color: var(--success);
+  font-weight: 700;
+}
+
+.tourney-vs {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+
+.tourney-match-status {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.tourney-play {
+  align-self: flex-start;
+  min-height: 40px;
+  margin-top: 0.3rem;
+}
+
+.game-match-link {
+  text-decoration: none;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .tourney-bracket {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    overflow-x: visible;
+  }
+}
+/* === End Torneos === */
+
+/* === Tarareala vos (#79) === */
+.game-player-chip.hum-it-hummer {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.hum-it-song {
+  max-width: 460px;
+}
+
+.hum-it-mic {
+  font-size: 2.5rem;
+  line-height: 1;
+}
+/* === End Tarareala vos === */
+
+/* === Room invite link (#83) === */
+.room-invite-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1.5rem;
+  text-align: center;
+}
+
+.room-invite-link .profile-share-manual {
+  width: 100%;
+  max-width: 420px;
+}
+
+.room-invite-cta {
+  justify-content: center;
+  text-decoration: none;
+}
+
+.invite-card .room-invite-cta {
+  margin-top: 0.5rem;
+}
+
+@media (pointer: coarse) {
+  .room-invite-link .btn-profile-share,
+  .invite-card .btn-profile-share,
+  .room-invite-cta {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 480px) {
+  .room-invite-link .btn-profile-share,
+  .invite-card .btn-profile-share {
+    max-width: 100%;
+    box-sizing: border-box;
+    padding-left: 1.25rem;
+    padding-right: 1.25rem;
+  }
+}
+/* === End Room invite link === */
 
 /* =====================================================================
    Hardening (a11y + error states): styles for the new markup

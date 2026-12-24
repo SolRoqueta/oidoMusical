@@ -232,12 +232,14 @@ def init_db():
                 id INT AUTO_INCREMENT PRIMARY KEY,
                 user_id INT NOT NULL,
                 mode VARCHAR(10) NOT NULL,
+                variant VARCHAR(16) NOT NULL DEFAULT 'normal',
                 game_key VARCHAR(32) DEFAULT NULL,
                 score INT NOT NULL DEFAULT 0,
                 rounds INT NOT NULL DEFAULT 0,
                 place INT DEFAULT NULL,
                 players INT NOT NULL DEFAULT 1,
                 best_streak INT DEFAULT NULL,
+                league_score INT DEFAULT NULL,
                 posted TINYINT(1) NOT NULL DEFAULT 0,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
@@ -245,6 +247,44 @@ def init_db():
                 INDEX idx_game_results_game (game_key)
             )
         """)
+        # Each right answer in a game (#84), for the achievements (see achievements.py):
+        # how it was answered (typed / hum), the Deezer track, the genre the player picked
+        # for that round (NULL for "all genres" and post songs) and the seconds since the
+        # song started (NULL for songs whose answer was known: a post's song, a challenge).
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS game_hits (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                mode VARCHAR(10) NOT NULL,
+                method VARCHAR(5) NOT NULL,
+                track_id BIGINT DEFAULT NULL,
+                genre_id INT DEFAULT NULL,
+                genre VARCHAR(50) DEFAULT NULL,
+                seconds FLOAT DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                INDEX idx_game_hits_user_genre (user_id, genre_id)
+            )
+        """)
+        # Unlocked achievements (#84), one per user and code; `label` is a genre's name
+        # for genre_<id>, `posted` marks one already published to the feed.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS user_achievements (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                code VARCHAR(30) NOT NULL,
+                label VARCHAR(50) DEFAULT NULL,
+                posted TINYINT(1) NOT NULL DEFAULT 0,
+                unlocked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                UNIQUE KEY unique_user_achievement (user_id, code)
+            )
+        """)
+        # Solo hits that count for the league (#85): rounds of a post's song (#58) don't,
+        # since the song is known in advance. NULL in rows saved before it existed.
+        _add_column(conn, cursor, "game_results", "league_score", "INT DEFAULT NULL")
+        # Game variant (#80): normal, intro, artist, decade or sudden_death (rooms only)
+        _add_column(conn, cursor, "game_results", "variant", "VARCHAR(16) NOT NULL DEFAULT 'normal'")
         # The navbar bell (#82): see notifications.py for the types and their payloads.
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS notifications (
@@ -307,6 +347,85 @@ def init_db():
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
                 UNIQUE KEY unique_user_day (user_id, day),
                 INDEX idx_daily_results_day (day, finished)
+            )
+        """)
+        # Liga semanal (#85, see league.py): the weeks already closed (one row each, so
+        # only one request closes a week) and who won each one (the weekly badge).
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS league_weeks (
+                week_start DATE PRIMARY KEY,
+                closed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS league_wins (
+                user_id INT NOT NULL,
+                week_start DATE NOT NULL,
+                points INT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (user_id, week_start),
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                INDEX idx_league_wins_week (week_start)
+            )
+        """)
+        # Torneos entre amigos (#81, see tournaments.py). tournaments.status: pending |
+        # active | finished | cancelled; champion_id is the 🏆 on the profile, `posted`
+        # marks it published. tournament_players.status: invited | accepted | declined;
+        # `seed` is set at the start. tournament_matches: one per bracket slot (round_no
+        # from 1, slot from 0), status waiting | ready | done; reason: played | coin |
+        # forfeit | deadline; room_id is the match's in-memory room; player*_seen marks who
+        # opened it (for the deadline).
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS tournaments (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                creator_id INT NOT NULL,
+                size TINYINT NOT NULL,
+                status VARCHAR(10) NOT NULL DEFAULT 'pending',
+                champion_id INT DEFAULT NULL,
+                posted TINYINT(1) NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                started_at TIMESTAMP NULL DEFAULT NULL,
+                finished_at TIMESTAMP NULL DEFAULT NULL,
+                FOREIGN KEY (creator_id) REFERENCES users(id) ON DELETE CASCADE,
+                FOREIGN KEY (champion_id) REFERENCES users(id) ON DELETE SET NULL,
+                INDEX idx_tournaments_champion (champion_id)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS tournament_players (
+                tournament_id INT NOT NULL,
+                user_id INT NOT NULL,
+                status VARCHAR(10) NOT NULL DEFAULT 'invited',
+                seed TINYINT DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (tournament_id, user_id),
+                FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                INDEX idx_tournament_players_user (user_id)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS tournament_matches (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                tournament_id INT NOT NULL,
+                round_no TINYINT NOT NULL,
+                slot TINYINT NOT NULL,
+                player1_id INT DEFAULT NULL,
+                player2_id INT DEFAULT NULL,
+                winner_id INT DEFAULT NULL,
+                status VARCHAR(10) NOT NULL DEFAULT 'waiting',
+                reason VARCHAR(10) DEFAULT NULL,
+                room_id VARCHAR(16) DEFAULT NULL,
+                player1_seen TINYINT(1) NOT NULL DEFAULT 0,
+                player2_seen TINYINT(1) NOT NULL DEFAULT 0,
+                deadline_at TIMESTAMP NULL DEFAULT NULL,
+                finished_at TIMESTAMP NULL DEFAULT NULL,
+                FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,
+                FOREIGN KEY (player1_id) REFERENCES users(id) ON DELETE SET NULL,
+                FOREIGN KEY (player2_id) REFERENCES users(id) ON DELETE SET NULL,
+                FOREIGN KEY (winner_id) REFERENCES users(id) ON DELETE SET NULL,
+                UNIQUE KEY unique_tournament_slot (tournament_id, round_no, slot),
+                INDEX idx_tournament_matches_status (status, deadline_at)
             )
         """)
         # ACRCloud calls per user per Argentine hour (see recognition.py), for the usage

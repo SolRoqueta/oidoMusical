@@ -2,8 +2,12 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { closeRoom } from "../utils/gameRooms";
+import VariantAnswer from "../components/VariantAnswer";
 import AnswerInput from "../components/AnswerInput";
 import GameResultPrompt from "../components/GameResultPrompt";
+import { announceAchievements } from "../utils/achievements";
+import RoomInviteLink from "../components/RoomInviteLink";
+import { VARIANTS, variantById, answerPrompt, answerPayload, decadeLabel, guessText } from "../utils/gameVariants";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const WS_BASE = API_URL.replace(/^http/, "ws");
@@ -25,6 +29,11 @@ const PHASES = {
   PLAYING: "PLAYING",
   THINKING: "THINKING",
   WATCHING: "WATCHING",
+  // "Tarareala vos" (#79): I hum / someone else hums / I guess / the others guess my hum
+  HUMMING: "HUMMING",
+  HUM_WAIT: "HUM_WAIT",
+  GUESSING: "GUESSING",
+  HUM_DONE: "HUM_DONE",
   ROUND_END: "ROUND_END",
   LEFT: "LEFT", // I left the room with "Salir de la sala"
   OFFLINE: "OFFLINE", // gave up reconnecting after RECONNECT_MAX_TRIES
@@ -39,23 +48,52 @@ const RECONNECT_MAX_MS = 15000;
 const RECONNECT_MAX_TRIES = 6;
 const TIMER_ANNOUNCE_S = [10, 5]; // the answer countdown is announced only at these seconds
 const NOTICE_MS = 4000;
+const HUM_MS = 45000;          // per hum attempt and to guess (the server sends the real values)
+const HUM_PREVIEW_MS = 15000;  // how much of the song the hummer can listen to
 // Close codes >= 4000 are rejections the server says retrying won't fix
 const WS_CLOSE_FATAL = 4000;
 
-// `guess` is the song they answered ({ title, artist }), or what ACRCloud heard in the hum
-function wrongAnswerText(reason, name, isMe, guess) {
-  const said = guess ? `${guess.title} — ${guess.artist}` : null;
+// `eliminated`: the miss knocked them out (sudden death)
+function wrongAnswerText(reason, name, isMe, guess, eliminated) {
+  const text = missText(reason, name, isMe, guess);
+  if (!eliminated) return text;
+  return `${text}. ${isMe ? "Quedaste afuera de la partida" : `${name} quedó afuera`}`;
+}
+
+// `guess` is what they answered (a song, an artist or a decade), or what ACRCloud heard in the hum
+function missText(reason, name, isMe, guess) {
+  const said = guessText(guess);
+  const humText = humMissText(reason, name, isMe);
+  if (humText) return humText;
   if (isMe) {
     if (reason === "timeout") return "Se te acabó el tiempo";
     if (reason === "give_up") return "Te rendiste";
     if (reason === "hum") return said ? `Tu tarareo sonó a ${said}, pero no era` : "No reconocimos tu tarareo";
-    return said ? `Te equivocaste: no era ${said}` : "Te equivocaste";
+    return said ? `Te equivocaste: no era ${guess.decade ? "de " : ""}${said}` : "Te equivocaste";
   }
   if (reason === "timeout") return `A ${name} se le acabó el tiempo`;
   if (reason === "give_up") return `${name} se rindió`;
   if (reason === "disconnect") return `${name} se desconectó`;
   if (reason === "hum") return `${name} tarareó, pero no era la canción`;
   return said ? `${name} se equivocó: dijo ${said}` : `${name} se equivocó`;
+}
+
+// Why a "Tarareala vos" round ended without points; `name` is the hummer
+function humMissText(reason, name, isMe) {
+  switch (reason) {
+    case "hum_failed": return isMe ? "No reconocimos la canción en tu tarareo: pasa el turno" : `No reconocimos el tarareo de ${name}: pasa el turno`;
+    case "hum_timeout": return isMe ? "Se te acabó el tiempo para tararear" : `A ${name} se le acabó el tiempo para tararear`;
+    case "hum_limit": return `El reconocedor no pudo escuchar a ${name} ahora: pasa el turno`;
+    case "hum_original": return isMe ? "Sonó a la grabación original, no a un tarareo: pasa el turno" : `El tarareo de ${name} sonó a la grabación original: pasa el turno`;
+    case "hummer_left": return isMe ? "Te desconectaste y pasó tu turno" : `${name} se desconectó y pasó su turno`;
+    case "guess_timeout": return isMe ? "Nadie adivinó tu tarareo a tiempo" : `Nadie adivinó a tiempo el tarareo de ${name}`;
+    case "no_guesses": return isMe ? "Nadie adivinó tu tarareo" : `Nadie adivinó el tarareo de ${name}`;
+    default: return null;
+  }
+}
+
+function attemptsText(n) {
+  return n === 1 ? "un intento" : `${n} intentos`;
 }
 
 // Shown in the lobby to every player until the creator starts the game
@@ -67,6 +105,14 @@ const GAME_RULES = [
   "Si te equivocás, se te acaba el tiempo o te rendís, perdés tu PARAR en esa ronda y la canción sigue para los demás.",
   "\"Seguir escuchando\" retoma la canción, pero también gasta tu PARAR de esa ronda.",
   "Si nadie adivina, se muestra la canción. Gana quien sume más puntos.",
+];
+
+// "Tarareala vos" replaces the usual rules
+const HUM_IT_RULES = [
+  "En cada ronda le toca tararear a un jugador, por turnos. Solo él ve la canción y puede escuchar un pedacito para recordarla.",
+  "Tiene 45 segundos para grabar su tarareo. Si el reconocedor no encuentra la canción, tiene un intento más; si tampoco, pasa el turno.",
+  "Cuando el tarareo vale, los demás lo escuchan (en persona, en vivo) y tienen 45 segundos para escribir la canción. Cada uno tiene 2 intentos.",
+  "El primero que adivina suma 2 puntos y el que tarareó suma 1. Gana quien sume más puntos.",
 ];
 
 // Game modes the creator picks in the lobby (server values: "in_person" | "online")
@@ -118,6 +164,15 @@ function gameEndText(scores) {
     : `Terminó la partida. Empataron ${leaders.join(" y ")} con ${pts}`;
 }
 
+function gameOverText(winnerName, isMe, isMatch) {
+  if (!winnerName) return "Quedaron todos afuera";
+  if (isMatch) return isMe ? "¡Ganaste el partido y pasás de ronda!" : `¡${winnerName} ganó el partido!`;
+  return isMe ? "¡Ganaste la muerte súbita!" : `¡${winnerName} ganó la muerte súbita!`;
+}
+
+// Why a tournament match (#81) ended, besides the score
+const MATCH_REASON_TEXT = { coin: "Empataron: se definió por sorteo.", forfeit: "Fue por abandono." };
+
 function getToken() {
   return localStorage.getItem("oidoMusical_token");
 }
@@ -156,6 +211,20 @@ export default function Game() {
   const [announcement, setAnnouncement] = useState(null);  // { id, text } for screen readers
   const [reconnectAttempt, setReconnectAttempt] = useState(0); // > 0 while reconnecting
   const offline = reconnectAttempt > 0;
+  const [variant, setVariant] = useState("normal");        // game variant (#80), picked by the creator
+  const [eliminated, setEliminated] = useState(false);     // I'm out of this sudden death game
+  const [gameOver, setGameOver] = useState(null);          // sudden death or match ended: { winnerId, winnerName, reason? }
+  const [match, setMatch] = useState(null);                // tournament match (#81): { tournamentId, matchId, rounds, done }
+  const [humAvailable, setHumAvailable] = useState(true);  // ACRCloud configured ("Tarareala vos" needs it)
+  // "Tarareala vos" turn: { hummerId, hummerName, attemptsLeft, relay, clipId, triesLeft, song?, previewUrl? }
+  const [humTurn, setHumTurn] = useState(null);
+  const [humWin, setHumWin] = useState(null);              // round won: { hummerName, points, hummerPoints }
+  const [humAudioPlaying, setHumAudioPlaying] = useState(false); // the hummer's preview or the relayed hum
+  const [humClipReady, setHumClipReady] = useState(false);
+  const [humClipError, setHumClipError] = useState(false);
+  const [humRecording, setHumRecording] = useState(false); // I'm recording my hum: no preview meanwhile
+  const [roundSeconds, setRoundSeconds] = useState(PREVIEW_MS / 1000); // round length, for the bar's ARIA values
+  const [thinkTotalMs, setThinkTotalMs] = useState(THINK_MS);        // the countdown's full length (answer or hum)
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
@@ -175,6 +244,11 @@ export default function Game() {
   useEffect(() => { userRef.current = user; }, [user]);
   const modeRef = useRef("online");
   const creatorIdRef = useRef(null);
+  // Round length and audible part of it, from the server ("Solo la intro" plays only the start)
+  const roundMsRef = useRef(PREVIEW_MS);
+  const listenMsRef = useRef(PREVIEW_MS);
+  const humClipUrlRef = useRef(null); // object URL of the relayed hum
+  const humClipIdRef = useRef(null);  // the clip being loaded or shown; a late response for another is dropped
 
   // In person, the song only plays on the creator's device
   const canHearAudio = useCallback(() => {
@@ -199,25 +273,91 @@ export default function Game() {
   const stopAudio = useCallback(() => {
     stopGameAudio();
     audioRef.current = null;
+    setHumAudioPlaying(false);
   }, []);
 
+  const dropHumClip = useCallback(() => {
+    if (humClipUrlRef.current) URL.revokeObjectURL(humClipUrlRef.current);
+    humClipUrlRef.current = null;
+    humClipIdRef.current = null;
+    setHumClipReady(false);
+    setHumClipError(false);
+  }, []);
+
+  // The hummer's preview (capped at HUM_PREVIEW_MS) or the relayed hum, on this device
+  // even in person: it's the hummer's own reminder, or the guessers' clip.
+  const playHumAudio = useCallback((url, maxMs) => {
+    stopGameAudio();
+    const audio = new Audio(url);
+    audioRef.current = audio;
+    _activeAudio = audio;
+    audio.addEventListener("play", () => setHumAudioPlaying(true));
+    audio.addEventListener("pause", () => setHumAudioPlaying(false));
+    audio.addEventListener("ended", () => setHumAudioPlaying(false));
+    if (maxMs) {
+      audio.addEventListener("timeupdate", () => {
+        if (audio.currentTime * 1000 >= maxMs) audio.pause();
+      });
+    }
+    audio.play().catch(() => setHumAudioPlaying(false));
+  }, []);
+
+  // Screen reader announcement (the live region swaps a keyed child, so the
+  // same text twice in a row is read again)
+  const announce = useCallback((text) => {
+    if (!text) return;
+    setAnnouncement({ id: ++announceIdRef.current, text });
+  }, []);
+
+  const loadHumClip = useCallback(async (clipId) => {
+    humClipIdRef.current = clipId;
+    setHumClipError(false);
+    try {
+      const token = getToken();
+      const res = await fetch(`${API_URL}/game/rooms/${roomId}/hum-clip?clip=${encodeURIComponent(clipId)}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error();
+      const blob = await res.blob();
+      if (humClipIdRef.current !== clipId) return;
+      if (humClipUrlRef.current) URL.revokeObjectURL(humClipUrlRef.current);
+      humClipUrlRef.current = URL.createObjectURL(blob);
+      setHumClipReady(true);
+      playHumAudio(humClipUrlRef.current);
+    } catch {
+      if (humClipIdRef.current === clipId) {
+        setHumClipError(true);
+        announce("No se pudo cargar el tarareo");
+      }
+    }
+  }, [roomId, playHumAudio, announce]);
+
+  const handleHumRecording = (recording) => {
+    setHumRecording(recording);
+    if (recording) stopAudio();
+  };
+
   // Plays the preview starting at `offset` seconds (used to resume after
-  // "Seguir escuchando"). The total listening time never exceeds 30s.
+  // "Seguir escuchando"). The round never lasts more than its length (30s),
+  // and the audio stops after the audible part ("Solo la intro": 3s).
   const playPreview = useCallback((url, offset = 0) => {
     stopGameAudio();
     audioRef.current = null;
+    const roundMs = roundMsRef.current;
+    const listenMs = listenMsRef.current;
     const offsetMs = Math.max(offset, 0) * 1000;
-    setProgress(Math.min((offsetMs / PREVIEW_MS) * 100, 100));
-    if (offsetMs >= PREVIEW_MS) return;
+    setProgress(Math.min((offsetMs / roundMs) * 100, 100));
+    if (offsetMs >= roundMs) return;
 
     const runProgress = (audio) => {
       const startTime = Date.now();
       if (progressIntervalRef.current) clearInterval(progressIntervalRef.current);
       progressIntervalRef.current = setInterval(() => {
         const listened = offsetMs + (Date.now() - startTime);
-        setProgress(Math.min((listened / PREVIEW_MS) * 100, 100));
+        setProgress(Math.min((listened / roundMs) * 100, 100));
+        if (audio && listened >= listenMs) audio.pause();
 
-        if (listened >= PREVIEW_MS) {
+        if (listened >= roundMs) {
           clearInterval(progressIntervalRef.current);
           progressIntervalRef.current = null;
           if (audio) audio.pause();
@@ -226,7 +366,7 @@ export default function Game() {
     };
 
     // In person, devices other than the creator's only show the progress bar
-    if (!canHearAudio()) {
+    if (!canHearAudio() || offsetMs >= listenMs) {
       runProgress(null);
       return;
     }
@@ -234,6 +374,9 @@ export default function Game() {
     const audio = new Audio(url);
     audioRef.current = audio;
     _activeAudio = audio;
+    audio.addEventListener("timeupdate", () => {
+      if (audio.currentTime * 1000 >= listenMs) audio.pause();
+    });
 
     audio.addEventListener("canplaythrough", () => {
       // The round may have moved on (someone stopped) before the audio loaded
@@ -250,24 +393,18 @@ export default function Game() {
     audio.load();
   }, [clearAllTimers, canHearAudio]);
 
-  // Screen reader announcement (the live region swaps a keyed child, so the
-  // same text twice in a row is read again)
-  const announce = useCallback((text) => {
-    if (!text) return;
-    setAnnouncement({ id: ++announceIdRef.current, text });
-  }, []);
-
   // Countdown bar for the THINKING phase. `remainingMs` < THINK_MS when
   // syncing after a reconnect.
-  const startThinkCountdown = useCallback((remainingMs = THINK_MS) => {
+  const startThinkCountdown = useCallback((remainingMs = THINK_MS, totalMs = THINK_MS) => {
     if (thinkIntervalRef.current) clearInterval(thinkIntervalRef.current);
     const startTime = Date.now();
-    setThinkTime(Math.max((remainingMs / THINK_MS) * 100, 0));
+    setThinkTotalMs(totalMs);
+    setThinkTime(Math.max((remainingMs / totalMs) * 100, 0));
     // Only announce the marks still ahead (a resumed clock may start below 10 s)
     let pending = TIMER_ANNOUNCE_S.filter((s) => s * 1000 < remainingMs);
     thinkIntervalRef.current = setInterval(() => {
       const left = remainingMs - (Date.now() - startTime);
-      setThinkTime(Math.max((left / THINK_MS) * 100, 0));
+      setThinkTime(Math.max((left / totalMs) * 100, 0));
       const due = pending.filter((s) => left <= s * 1000);
       if (due.length) {
         pending = pending.filter((s) => left > s * 1000);
@@ -359,6 +496,15 @@ export default function Game() {
     let lastScores = [];  // for the end-of-game announcement
     const toastTimers = toastTimersRef.current;
 
+    function applyVariant(data) {
+      if ("humAvailable" in data) setHumAvailable(!!data.humAvailable);
+      if (!data.variant) return;
+      setVariant(data.variant);
+      roundMsRef.current = (data.roundSeconds || PREVIEW_MS / 1000) * 1000;
+      listenMsRef.current = (data.listenSeconds || PREVIEW_MS / 1000) * 1000;
+      setRoundSeconds(roundMsRef.current / 1000);
+    }
+
     function applyPlayers(list) {
       setPlayers(list);
       setScores((prev) => prev.filter((s) => list.some((p) => p.id === s.id)));
@@ -371,18 +517,67 @@ export default function Game() {
       const u = userRef.current;
       if (u) {
         const me = list.find((p) => p.id === u.id);
-        if (me) setCanStop(me.canStop);
+        if (me) {
+          setCanStop(me.canStop);
+          setEliminated(!!me.eliminated);
+        }
       }
+    }
+
+    // A "Tarareala vos" phase: hum_turn / hum_valid messages and the state sync
+    function applyHumPhase(data, guessing) {
+      const u = userRef.current;
+      const isMe = !!u && data.hummerId === u.id;
+      setPhase(guessing ? (isMe ? PHASES.HUM_DONE : PHASES.GUESSING) : (isMe ? PHASES.HUMMING : PHASES.HUM_WAIT));
+      setHumTurn({
+        hummerId: data.hummerId,
+        hummerName: data.hummerName,
+        attemptsLeft: data.attemptsLeft,
+        relay: !!data.relay,
+        clipId: data.clipId || null,
+        triesLeft: data.triesLeft || 0,
+        song: data.song || null,
+        previewUrl: data.previewUrl || null,
+      });
+      setSongInfo(null);
+      setRoundResult(null);
+      setHumWin(null);
+      setAnswerBusy(false);
+      setHumRecording(false);
+      setStopperName(data.hummerName);
+      if (data.previewUrl) previewUrlRef = data.previewUrl;
+      const totalMs = (data.phaseSeconds || HUM_MS / 1000) * 1000;
+      const remainingMs = (data.remaining ?? totalMs / 1000) * 1000;
+      if (data.checking) {
+        setCheckingName(data.hummerName);
+        setThinkTotalMs(totalMs);
+        setThinkTime(Math.max((remainingMs / totalMs) * 100, 0));
+      } else {
+        setCheckingName(null);
+        startThinkCountdown(remainingMs, totalMs);
+      }
+      if (guessing && !isMe && data.relay && data.clipId) loadHumClip(data.clipId);
     }
 
     function applyRoundEnd(data) {
       const u = userRef.current;
+      if (data.previewUrl) previewUrlRef = data.previewUrl;
+      dropHumClip();
+      setHumTurn(null);
+      setHumRecording(false);
+      setHumWin(data.type === "round_won" && data.hummerName
+        ? { hummerName: data.hummerName, points: data.points, hummerPoints: data.hummerPoints }
+        : null);
       setPhase(PHASES.ROUND_END);
       setSongInfo(data.song);
       setScores(data.scores);
       if (data.scores) lastScores = data.scores;
       setAnswerBusy(false);
       setCheckingName(null);
+      setGameOver(data.type === "game_over"
+        ? { winnerId: data.winnerId, winnerName: data.winnerName, reason: data.reason }
+        : data.matchOver ?? null);
+      if (data.matchOver || data.match) setMatch((m) => m && { ...m, done: true });
       if (data.type === "round_won") {
         setRoundResult("won");
         setWinnerName(data.winnerName);
@@ -392,10 +587,40 @@ export default function Game() {
         setRoundResult("lost");
         setWinnerName(null);
         setWinMethod(null);
-        setRoundNotice(data.reason
-          ? wrongAnswerText(data.reason, data.username, !!u && data.userId === u.id, data.guess)
-          : null);
+        setRoundNotice(roundEndNotice(data, u));
       }
+    }
+
+    // Why a round ended without a winner (null if it just ran out)
+    function roundEndNotice(data, u) {
+      const mine = !!u && data.userId === u.id;
+      return (data.reason === "hum_limit" || data.reason === "hum_original") && mine && data.message
+        ? data.message
+        : data.reason ? wrongAnswerText(data.reason, data.username, mine, data.guess, data.eliminated) : null;
+    }
+
+    // Screen reader summary of a round end (and of the game, if it ended with it)
+    function roundEndAnnouncement(data) {
+      const u = userRef.current;
+      const song = songText(data.song);
+      let text;
+      if (data.type === "round_won") {
+        text = u && data.winnerId === u.id
+          ? `¡Adivinaste!${song ? ` Era ${song}` : ""}`
+          : `${data.winnerName} adivinó${song ? `: era ${song}` : ""}`;
+      } else if (data.type === "game_over") {
+        const why = roundEndNotice(data, u);
+        text = `${why ? `${why}. ` : ""}${song ? `La canción era ${song}` : ""}`;
+      } else {
+        const why = roundEndNotice(data, u);
+        text = `${why ? `${why}. ` : ""}Nadie adivinó${song ? `: era ${song}` : ""}`;
+      }
+      const over = data.type === "game_over" ? data : data.matchOver;
+      if (over) {
+        const end = gameOverText(over.winnerName, !!u && over.winnerId === u.id, !!data.match || !!data.matchOver);
+        text = text ? `${text}. ${end}` : end;
+      }
+      return text;
     }
 
     // Full snapshot from the server on (re)connect: render whatever phase
@@ -410,11 +635,16 @@ export default function Game() {
         setMode(data.mode);
       }
       setChallenge(!!data.challenge);
+      setMatch(data.match ?? null);
+      applyVariant(data);
+      setGameOver(null);
       setError(null);
       setStopperName(null);
       setRoundNotice(null);
       setAnswerBusy(false);
       setCheckingName(null);
+      setHumTurn(null);
+      dropHumClip();
       if (data.previewUrl) previewUrlRef = data.previewUrl;
       // The snapshot has no round number, and the game may have changed while
       // I was away: forget the count and the scores until the next round ends.
@@ -422,7 +652,9 @@ export default function Game() {
       else roundNo = null;
       lastScores = [];
 
-      if (data.state === "PLAYING") {
+      if (data.state === "HUMMING" || data.state === "GUESSING") {
+        applyHumPhase(data, data.state === "GUESSING");
+      } else if (data.state === "PLAYING") {
         setPhase(PHASES.PLAYING);
         setSongInfo(null);
         setRoundResult(null);
@@ -438,11 +670,12 @@ export default function Game() {
         if (data.checking) {
           // A hum is being analyzed: the clock is paused
           setCheckingName(data.stopperName);
+          setThinkTotalMs(THINK_MS);
           setThinkTime(Math.max((remainingMs / THINK_MS) * 100, 0));
         } else {
           startThinkCountdown(remainingMs);
         }
-      } else if (data.state === "ROUND_END") {
+      } else if (data.state === "ROUND_END" || data.state === "GAME_OVER") {
         if (data.round) applyRoundEnd(data.round);
         else setPhase(PHASES.ROUND_END);
         if (previewUrlRef) playSongLoop(previewUrlRef);
@@ -497,6 +730,10 @@ export default function Game() {
             setMode(data.mode);
             break;
 
+          case "variant":
+            applyVariant(data);
+            break;
+
           case "player_event":
             showToast(
               playerEventText(data.event, data.username),
@@ -505,7 +742,9 @@ export default function Game() {
             break;
 
           case "game_start":
+            applyVariant(data);
             setGameResult(null);
+            setGameOver(null);
             setChallenge(false);
             setPhase(PHASES.PLAYING);
             setSongInfo(null);
@@ -514,7 +753,6 @@ export default function Game() {
             setRoundResult(null);
             setWinnerName(null);
             setStopperName(null);
-            setCanStop(true);
             setAnswerBusy(false);
             setCheckingName(null);
             setRoundNotice(null);
@@ -523,6 +761,83 @@ export default function Game() {
             roundNo = roundNo === null ? null : roundNo + 1;
             announce(roundNo ? `Ronda ${roundNo}: escuchá la canción` : "Nueva ronda: escuchá la canción");
             break;
+
+          case "hum_turn":
+            clearAllTimers();
+            stopAudio();
+            dropHumClip();
+            setGameResult(null);
+            setGameOver(null);
+            setChallenge(false);
+            setRoundNotice(null);
+            previewUrlRef = null;
+            applyVariant(data);
+            applyHumPhase(data, false);
+            {
+              const u = userRef.current;
+              announce(u && data.hummerId === u.id ? "Te toca tararear" : `Le toca tararear a ${data.hummerName}`);
+            }
+            break;
+
+          case "hum_checking":
+            if (thinkIntervalRef.current) {
+              clearInterval(thinkIntervalRef.current);
+              thinkIntervalRef.current = null;
+            }
+            setCheckingName(data.hummerName);
+            {
+              const u = userRef.current;
+              if (!u || data.hummerId !== u.id) announce(`Analizando el tarareo de ${data.hummerName}…`);
+            }
+            break;
+
+          case "hum_retry": {
+            const u = userRef.current;
+            const isMe = !!u && data.hummerId === u.id;
+            const heard = guessText(data.heard);
+            setCheckingName(null);
+            setAnswerBusy(false);
+            setHumTurn((prev) => (prev ? { ...prev, attemptsLeft: data.attemptsLeft } : prev));
+            const missed = data.original ? data.message : heard ? `Tu tarareo sonó a ${heard}, pero no era.` : "No reconocimos la canción en tu tarareo.";
+            const notice = isMe
+              ? `${missed} Te queda ${attemptsText(data.attemptsLeft)} más`
+              : `No reconocimos el tarareo de ${data.hummerName}. Le queda ${attemptsText(data.attemptsLeft)} más`;
+            setRoundNotice(notice);
+            announce(notice);
+            startThinkCountdown((data.remaining ?? HUM_MS / 1000) * 1000, HUM_MS);
+            break;
+          }
+
+          case "hum_resume":
+            // The recording couldn't be analyzed: not counted, the clock goes on
+            setCheckingName(null);
+            setAnswerBusy(false);
+            startThinkCountdown((data.remaining ?? 0) * 1000, HUM_MS);
+            break;
+
+          case "hum_valid":
+            stopAudio();
+            setRoundNotice(null);
+            applyHumPhase(data, true);
+            {
+              const u = userRef.current;
+              announce(u && data.hummerId === u.id
+                ? "¡Tu tarareo valió! Los demás están adivinando"
+                : `${data.hummerName} tarareó: ¿qué canción es?`);
+            }
+            break;
+
+          case "guess_wrong": {
+            const u = userRef.current;
+            const isMe = !!u && data.userId === u.id;
+            if (isMe) {
+              setAnswerBusy(false);
+              setHumTurn((prev) => (prev ? { ...prev, triesLeft: data.triesLeft } : prev));
+            }
+            setRoundNotice(missText("wrong", data.username, isMe, data.guess));
+            announce(missText("wrong", data.username, isMe, data.guess));
+            break;
+          }
 
           case "player_stopped": {
             const u = userRef.current;
@@ -574,8 +889,11 @@ export default function Game() {
             setStopperName(null);
             setAnswerBusy(false);
             setCheckingName(null);
-            setRoundNotice(wrongAnswerText(data.reason, data.username, isMe, data.guess));
-            announce(`${wrongAnswerText(data.reason, data.username, isMe, data.guess)}. Sigue la canción`);
+            {
+              const text = wrongAnswerText(data.reason, data.username, isMe, data.guess, data.eliminated);
+              setRoundNotice(text);
+              announce(`${text}. Sigue la canción`);
+            }
             if (isMe) setCanStop(false);
             // Resume the audio where it was paused
             if (previewUrlRef) {
@@ -604,24 +922,12 @@ export default function Game() {
 
           case "round_won":
           case "round_lost":
+          case "game_over":
             clearAllTimers();
             stopAudio();
             applyRoundEnd(data);
             if (previewUrlRef) playSongLoop(previewUrlRef);
-            if (data.type === "round_won") {
-              const u = userRef.current;
-              const song = songText(data.song);
-              announce(u && data.winnerId === u.id
-                ? `¡Adivinaste!${song ? ` Era ${song}` : ""}`
-                : `${data.winnerName} adivinó${song ? `: era ${song}` : ""}`);
-            } else {
-              const u = userRef.current;
-              const song = songText(data.song);
-              const why = data.reason
-                ? `${wrongAnswerText(data.reason, data.username, !!u && data.userId === u.id, data.guess)}. `
-                : "";
-              announce(`${why}Nadie adivinó${song ? `: era ${song}` : ""}`);
-            }
+            announce(roundEndAnnouncement(data));
             break;
 
           case "back_to_lobby":
@@ -630,12 +936,16 @@ export default function Game() {
             lastScores = [];
             clearAllTimers();
             stopAudio();
+            dropHumClip();
+            setHumTurn(null);
             setPhase(PHASES.LOBBY);
             setSongInfo(null);
             setProgress(0);
             setThinkTime(100);
             setRoundResult(null);
             setCanStop(true);
+            setEliminated(false);
+            setGameOver(null);
             setAnswerBusy(false);
             setCheckingName(null);
             setRoundNotice(null);
@@ -644,6 +954,10 @@ export default function Game() {
           case "game_result":
             // The game ended for me (back to the lobby, room closed or I left): offer to publish it
             setGameResult(data.result);
+            break;
+
+          case "achievements":
+            announceAchievements(data.achievements);
             break;
 
           case "room_closed":
@@ -779,6 +1093,7 @@ export default function Game() {
       }
       clearAllTimers();
       stopAudio();
+      dropHumClip();
       toastTimers.forEach(clearTimeout);
       toastTimers.clear();
       setToasts([]);
@@ -786,14 +1101,16 @@ export default function Game() {
   }, [roomId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Move the focus to the new phase's heading (e.g. when someone else stops
-  // and the PARAR button unmounts). Not on the first render, and not when I
-  // enter THINKING: AnswerInput focuses its own input.
+  // and the PARAR button unmounts). Not on the first render, and not when the
+  // phase shows the answer search box (THINKING, GUESSING): AnswerInput
+  // focuses its own input. The decade buttons have none, so the heading does.
   useEffect(() => {
     if (prevPhaseRef.current === phase) return;
     prevPhaseRef.current = phase;
-    if (phase === PHASES.THINKING) return;
+    if (phase === PHASES.THINKING && variant !== "decade") return;
+    if (phase === PHASES.GUESSING && humTurn?.triesLeft > 0) return;
     phaseHeadingRef.current?.focus();
-  }, [phase]);
+  }, [phase, variant, humTurn]);
 
   // ── Handlers ──
 
@@ -810,6 +1127,10 @@ export default function Game() {
     if (m !== mode) wsSend({ type: "set_mode", mode: m });
   };
 
+  const handleSetVariant = (v) => {
+    if (v !== variant) wsSend({ type: "set_variant", variant: v });
+  };
+
   const handleStart = () => {
     wsSend({ type: "start", genres: [...selectedGenres] });
   };
@@ -818,17 +1139,18 @@ export default function Game() {
     wsSend({ type: "stop" });
   };
 
-  // Typed answer: the suggestion the player picked. The server checks it.
-  const handleAnswer = (track) => {
+  // Typed answer: the suggestion (or decade) the player picked. The server checks it.
+  const handleAnswer = (pick) => {
     if (answerBusy) return;
     setAnswerBusy(true);
-    wsSend({ type: "answer", trackId: track.id });
+    wsSend({ type: "answer", ...answerPayload(variant, pick) });
   };
 
   // Hummed answer: uploaded over HTTP; the outcome comes over the WebSocket
   const handleHum = async (blob, filename) => {
     if (answerBusy) return;
     setAnswerBusy(true);
+    if (humTurn) stopAudio();
     setError(null);
     const formData = new FormData();
     formData.append("audio", blob, filename);
@@ -848,6 +1170,12 @@ export default function Game() {
       setError("No se pudo enviar el tarareo");
       setAnswerBusy(false);
     }
+  };
+
+  const toggleHumAudio = (url, maxMs) => {
+    const audio = audioRef.current;
+    if (audio && !audio.paused) audio.pause();
+    else if (url) playHumAudio(url, maxMs);
   };
 
   const handleKeepListening = () => {
@@ -896,16 +1224,64 @@ export default function Game() {
 
   const creatorName = players.find((p) => p.isCreator)?.username || "el creador";
   // Whole seconds for the progress bars' ARIA values (the fill stays smooth)
-  const previewElapsed = Math.min(Math.floor((progress / 100) * (PREVIEW_MS / 1000)), PREVIEW_MS / 1000);
-  const thinkLeft = Math.max(Math.ceil((thinkTime / 100) * (THINK_MS / 1000)), 0);
+  const previewElapsed = Math.min(Math.floor((progress / 100) * roundSeconds), roundSeconds);
+  const thinkSeconds = Math.round(thinkTotalMs / 1000);
+  const thinkLeft = Math.max(Math.ceil((thinkTime / 100) * thinkSeconds), 0);
   const thinkBarProps = {
     role: "progressbar",
     "aria-label": "Tiempo para responder",
     "aria-valuemin": 0,
-    "aria-valuemax": THINK_MS / 1000,
+    "aria-valuemax": thinkSeconds,
     "aria-valuenow": thinkLeft,
     "aria-valuetext": `Quedan ${thinkLeft} segundos`,
   };
+  const variantInfo = variantById(variant);
+  const humIt = variant === "hum_it";
+  const minPlayers = humIt ? 2 : 1;
+
+  // "Tarareala vos": who hums, and who ran out of picks
+  const humChips = (
+    <ul className="game-players-list game-players-inline">
+      {players.map((p) => {
+        const hummer = humTurn && p.id === humTurn.hummerId;
+        return (
+          <li
+            key={p.id}
+            className={`game-player-chip mini${hummer ? " hum-it-hummer" : !p.canStop ? " eliminated" : ""}${p.connected === false ? " disconnected" : ""}`}
+          >
+            {hummer && <span aria-hidden="true">🎙️ </span>}
+            {p.username}
+            {hummer && <span className="sr-only">, tararea</span>}
+            {p.connected === false && <span className="game-player-offline">(desconectado)</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  const humCountdown = (
+    <div className="game-replay">
+      <div className="game-progress-bar game-progress-countdown" {...thinkBarProps}>
+        <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
+      </div>
+      <span className="game-timer-seconds" aria-hidden="true">{thinkLeft} s</span>
+    </div>
+  );
+  const humSongCard = humTurn?.song && (
+    <div className="game-song-card hum-it-song">
+      {humTurn.song.cover && <img src={humTurn.song.cover} alt="" className="game-song-cover" />}
+      <div className="game-song-info">
+        <span className="game-song-title">{humTurn.song.title}</span>
+        <span className="game-song-artist">{humTurn.song.artist}</span>
+      </div>
+    </div>
+  );
+
+  const leaveButton = (
+    <button type="button" className="game-leave-btn" onClick={handleLeave}>
+      {isAdmin ? "Cerrar la sala" : "Salir de la sala"}
+    </button>
+  );
 
   return (
     <div className="game-page">
@@ -949,12 +1325,19 @@ export default function Game() {
               <circle cx="6" cy="18" r="3" />
               <circle cx="18" cy="16" r="3" />
             </svg>
-            <h1 tabIndex={-1} ref={phaseHeadingRef}>Adivina la Cancion</h1>
+            <h1 tabIndex={-1} ref={phaseHeadingRef}>Adivina la Canción</h1>
             <p className="subtitle">Sala de {players.find((p) => p.isCreator)?.username || "..."}</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
 
             {gameResult && <GameResultPrompt key={gameResult.resultId} result={gameResult} />}
+
+            {match && (
+              <p className="game-challenge-notice">
+                🏆 Partido de torneo: {match.rounds} canciones en variante normal; quien sume más pasa de ronda.{" "}
+                <Link to={`/tournaments/${match.tournamentId}`}>Ver el torneo</Link>
+              </p>
+            )}
 
             {challenge && (
               <p className="game-challenge-notice">🎵 Es un reto: la primera ronda es la canción de la publicación.</p>
@@ -964,7 +1347,8 @@ export default function Game() {
             <div className="game-rules">
               <p className="game-rules-title">Cómo se juega</p>
               <ul className="game-rules-list">
-                {GAME_RULES.map((rule) => <li key={rule}>{rule}</li>)}
+                {(humIt ? HUM_IT_RULES : GAME_RULES).map((rule) => <li key={rule}>{rule}</li>)}
+                {variantInfo.rule && <li className="variant-rule">{variantInfo.emoji} {variantInfo.rule}</li>}
               </ul>
             </div>
 
@@ -982,8 +1366,10 @@ export default function Game() {
               </ul>
             </div>
 
+            {!match && <RoomInviteLink roomId={roomId} hostName={creatorName} />}
+
             {/* Game mode: the creator picks, everyone sees it */}
-            <div className="game-mode-section">
+            {!match && <div className="game-mode-section">
               <p className="game-genres-label">Tipo de partida:</p>
               <div className="game-mode-options">
                 {MODES.map((m) => (
@@ -1002,7 +1388,31 @@ export default function Game() {
                 ))}
               </div>
               <p className="game-mode-notice">{modeNotice(mode, creatorName, isAdmin)}</p>
-            </div>
+            </div>}
+
+            {/* Game variant (#80): the creator picks, everyone sees it */}
+            {!match && <div className="game-mode-section">
+              <p className="game-genres-label" id="game-variant-label">Variante:</p>
+              <div className="variant-options" role="group" aria-labelledby="game-variant-label">
+                {VARIANTS.map((v) => {
+                  const unavailable = v.needsHum && !humAvailable;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      className={`game-mode-card variant-card${variant === v.id ? " game-mode-selected" : ""}${isAdmin ? "" : " readonly"}`}
+                      onClick={() => handleSetVariant(v.id)}
+                      disabled={!isAdmin || unavailable || offline}
+                      aria-pressed={variant === v.id}
+                    >
+                      <span className="game-mode-emoji" aria-hidden="true">{v.emoji}</span>
+                      <span className="game-mode-label">{v.label}</span>
+                      <span className="game-mode-desc">{unavailable ? "El reconocimiento por tarareo no está disponible." : v.description}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>}
 
             {/* Genre selection — admin only */}
             {isAdmin && (
@@ -1036,14 +1446,27 @@ export default function Game() {
                 <button
                   className="btn btn-record"
                   onClick={handleStart}
-                  disabled={players.length < 1 || offline}
+                  disabled={players.length < minPlayers || offline || (!!match && (match.done || players.filter((p) => p.connected !== false).length < 2))}
                 >
                   Empezar
                 </button>
+                {players.length < minPlayers && (
+                  <p className="game-hint">Para Tarareala vos hacen falta al menos 2 jugadores.</p>
+                )}
+                {match && !match.done && players.length < 2 && <p className="game-waiting-text">Esperando a tu rival...</p>}
               </>
             )}
 
-            {!isAdmin && (
+            {!isAdmin && match && (
+              <button
+                className="btn btn-record"
+                onClick={handleStart}
+                disabled={offline || match.done || players.filter((p) => p.connected !== false).length < 2}
+              >
+                Empezar
+              </button>
+            )}
+            {!isAdmin && !match && (
               <p className="game-waiting-text">Esperando que el creador inicie la partida...</p>
             )}
           </>
@@ -1059,7 +1482,13 @@ export default function Game() {
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
-            <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}>Escuchando... presiona PARAR cuando sepas la cancion</h2>
+            <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}>Escuchando... presiona PARAR cuando sepas la canción</h2>
+            {variant !== "normal" && (
+              <p className="variant-hint">
+                <span aria-hidden="true">{variantInfo.emoji} </span>
+                {variantInfo.label}: {variantInfo.description}
+              </p>
+            )}
             {mode === "in_person" && !isAdmin && (
               <p className="game-mode-hint">🔊 La música suena en el dispositivo de {creatorName}</p>
             )}
@@ -1070,9 +1499,9 @@ export default function Game() {
                 role="progressbar"
                 aria-label="Fragmento de la canción"
                 aria-valuemin={0}
-                aria-valuemax={PREVIEW_MS / 1000}
+                aria-valuemax={roundSeconds}
                 aria-valuenow={previewElapsed}
-                aria-valuetext={`Quedan ${PREVIEW_MS / 1000 - previewElapsed} segundos`}
+                aria-valuetext={`Quedan ${roundSeconds - previewElapsed} segundos`}
               >
                 <div className="game-progress-fill" style={{ width: `${progress}%` }}></div>
               </div>
@@ -1083,24 +1512,27 @@ export default function Game() {
               {players.map((p) => (
                 <li
                   key={p.id}
-                  className={`game-player-chip mini${!p.canStop ? " eliminated" : ""}${p.connected === false ? " disconnected" : ""}`}
+                  className={`game-player-chip mini${!p.canStop ? " eliminated" : ""}${p.connected === false ? " disconnected" : ""}${p.eliminated ? " variant-out" : ""}`}
                   title={p.connected === false ? "Desconectado, esperando que vuelva" : undefined}
                 >
                   {p.username}
                   {!p.canStop && <span className="game-status-dot red" aria-hidden="true"></span>}
-                  {!p.canStop && <span className="sr-only">, ya usó su PARAR</span>}
+                  {!p.canStop && !p.eliminated && <span className="sr-only">, ya usó su PARAR</span>}
+                  {p.eliminated && <span className="variant-out-tag">afuera</span>}
                   {p.connected === false && <span className="game-player-offline">(desconectado)</span>}
                 </li>
               ))}
             </ul>
 
-            {canStop ? (
+            {eliminated ? (
+              <p className="game-hint">Quedaste afuera: mirá cómo sigue la partida</p>
+            ) : canStop ? (
               <button className="btn game-btn-parar" onClick={handleStop} disabled={offline}>PARAR</button>
             ) : (
               <p className="game-hint">Ya usaste tu PARAR en esta ronda</p>
             )}
             <button type="button" className="game-leave-btn" onClick={handleLeave}>
-              {isAdmin ? "Cerrar la sala" : "Salir de la sala"}
+              {match && !gameOver ? "Abandonar el partido" : isAdmin ? "Cerrar la sala" : "Salir de la sala"}
             </button>
           </>
         )}
@@ -1114,14 +1546,15 @@ export default function Game() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}>¿Que cancion es?</h2>
+            <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}>{answerPrompt(variant)}</h2>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown" {...thinkBarProps}>
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
               </div>
               <span className="game-timer-seconds" aria-hidden="true">{thinkLeft} s</span>
             </div>
-            <AnswerInput
+            <VariantAnswer
+              variant={variant}
               onPick={handleAnswer}
               onHum={handleHum}
               humEnabled={humEnabled}
@@ -1156,10 +1589,125 @@ export default function Game() {
           </>
         )}
 
+        {/* HUMMING: my turn to hum ("Tarareala vos") */}
+        {phase === PHASES.HUMMING && humTurn && (
+          <>
+            <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}><span aria-hidden="true">🎙️ </span>Te toca tararear</h2>
+            <p className="game-hint">Solo vos ves la canción. Escuchá un pedacito si querés y después tarareala sin decir la letra ni el nombre.</p>
+            {humSongCard}
+            {humTurn.previewUrl && (
+              <button
+                type="button"
+                className="btn game-reveal-toggle"
+                onClick={() => toggleHumAudio(humTurn.previewUrl, HUM_PREVIEW_MS)}
+                disabled={answerBusy || !!checkingName || humRecording}
+              >
+                {humAudioPlaying ? "⏸ Pausar" : "▶ Escuchar un pedacito"}
+              </button>
+            )}
+            {mode === "in_person" && (
+              <p className="game-mode-hint">🎧 Escuchala con auriculares o bajito: los demás están al lado.</p>
+            )}
+            {humCountdown}
+            {humTurn.attemptsLeft === 1 && <p className="game-hint">Último intento</p>}
+            {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
+            <AnswerInput
+              humOnly
+              humEnabled
+              onHum={handleHum}
+              onRecordingChange={handleHumRecording}
+              busy={answerBusy || !!checkingName || offline}
+              busyText={offline ? "Sin conexión, esperá un momento..." : "Analizando tu tarareo..."}
+            />
+            {humChips}
+            {leaveButton}
+          </>
+        )}
+
+        {/* HUM_WAIT: someone else is humming */}
+        {phase === PHASES.HUM_WAIT && humTurn && (
+          <>
+            <div className="game-listening hum-it-mic" aria-hidden="true">🎙️</div>
+            <h2 className="game-waiting-text" tabIndex={-1} ref={phaseHeadingRef}>
+              {checkingName
+                ? `Analizando el tarareo de ${checkingName}...`
+                : mode === "in_person"
+                  ? `Le toca tararear a ${humTurn.hummerName}: escuchalo en vivo`
+                  : `Le toca tararear a ${humTurn.hummerName}...`}
+            </h2>
+            {humCountdown}
+            {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
+            {humChips}
+            {leaveButton}
+          </>
+        )}
+
+        {/* GUESSING: the hum was validated, I guess */}
+        {phase === PHASES.GUESSING && humTurn && (
+          <>
+            <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}>¿Qué canción tarareó {humTurn.hummerName}?</h2>
+            {humTurn.relay && humClipError ? (
+              <>
+                <p className="answer-error" aria-hidden="true">No se pudo cargar el tarareo.</p>
+                <button type="button" className="btn game-reveal-toggle" onClick={() => loadHumClip(humTurn.clipId)}>
+                  Reintentar
+                </button>
+              </>
+            ) : humTurn.relay ? (
+              <button
+                type="button"
+                className="btn game-reveal-toggle"
+                onClick={() => toggleHumAudio(humClipUrlRef.current)}
+                disabled={!humClipReady}
+              >
+                {!humClipReady ? "Cargando el tarareo..." : humAudioPlaying ? "⏸ Pausar el tarareo" : "▶ Escuchar el tarareo"}
+              </button>
+            ) : (
+              <p className="game-mode-hint">🔊 {humTurn.hummerName} tarareó en vivo: ¡adiviná!</p>
+            )}
+            {humCountdown}
+            {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
+            {humTurn.triesLeft > 0 ? (
+              <>
+                <AnswerInput
+                  onPick={handleAnswer}
+                  humEnabled={false}
+                  busy={answerBusy || offline}
+                  busyText={offline ? "Sin conexión, esperá un momento..." : "Validando tu respuesta..."}
+                />
+                <p className="game-hint">Te queda {attemptsText(humTurn.triesLeft)}</p>
+              </>
+            ) : (
+              <p className="game-hint">Ya usaste tus intentos: esperá a los demás</p>
+            )}
+            {humChips}
+            {leaveButton}
+          </>
+        )}
+
+        {/* HUM_DONE: my hum was validated, the others guess */}
+        {phase === PHASES.HUM_DONE && humTurn && (
+          <>
+            <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}><span aria-hidden="true">🎶 </span>¡Tu tarareo valió!</h2>
+            <p className="game-waiting-text">Los demás están adivinando...</p>
+            {humSongCard}
+            {humCountdown}
+            {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
+            {humChips}
+            {leaveButton}
+          </>
+        )}
+
         {/* ROUND_END */}
         {phase === PHASES.ROUND_END && (
           <>
             <div className="game-result">
+              {gameOver && (
+                <p className="variant-game-over">
+                  {match ? "🏆" : "🥁"} {gameOverText(gameOver.winnerName, !!user && gameOver.winnerId === user.id, !!match)}
+                  {match && MATCH_REASON_TEXT[gameOver.reason] && <> {MATCH_REASON_TEXT[gameOver.reason]}</>}
+                </p>
+              )}
               {roundResult === "won" ? (
                 <>
                   <div className="game-result-icon correct">
@@ -1168,7 +1716,16 @@ export default function Game() {
                       <polyline points="22 4 12 14.01 9 11.01" />
                     </svg>
                   </div>
-                  <h2 className="game-congrats" tabIndex={-1} ref={phaseHeadingRef}>{winnerName} adivinó{winMethod === "hum" ? " tarareando" : ""}!</h2>
+                  {humWin ? (
+                    <>
+                      <h2 className="game-congrats" tabIndex={-1} ref={phaseHeadingRef}>¡{winnerName} adivinó el tarareo de {humWin.hummerName}!</h2>
+                      <p className="game-round-notice">
+                        +{humWin.points} para {winnerName}{humWin.hummerPoints ? `, +${humWin.hummerPoints} para ${humWin.hummerName}` : ""}
+                      </p>
+                    </>
+                  ) : (
+                    <h2 className="game-congrats" tabIndex={-1} ref={phaseHeadingRef}>{winnerName} adivinó{winMethod === "hum" ? " tarareando" : ""}!</h2>
+                  )}
                 </>
               ) : (
                 <>
@@ -1179,7 +1736,7 @@ export default function Game() {
                       <circle cx="18" cy="16" r="3" />
                     </svg>
                   </div>
-                  <h2 className="game-congrats" tabIndex={-1} ref={phaseHeadingRef}>La cancion era:</h2>
+                  <h2 className="game-congrats" tabIndex={-1} ref={phaseHeadingRef}>La canción era:</h2>
                 </>
               )}
               {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
@@ -1193,6 +1750,9 @@ export default function Game() {
                   <span className="game-song-title">{songInfo.title}</span>
                   <span className="game-song-artist">{songInfo.artist}</span>
                   {songInfo.album && <span className="game-song-album">{songInfo.album}</span>}
+                  {variant === "decade" && songInfo.year && (
+                    <span className="game-song-album">{songInfo.year} · los {decadeLabel(Math.floor(songInfo.year / 10) * 10)}</span>
+                  )}
                 </div>
               </div>
             )}
@@ -1220,7 +1780,10 @@ export default function Game() {
                 {scores.map((s, i) => (
                   <div key={s.id} className={`game-scoreboard-row${i === 0 ? " first" : ""}`}>
                     <span className="game-scoreboard-rank">#{i + 1}</span>
-                    <span className="game-scoreboard-name">{s.username}</span>
+                    <span className="game-scoreboard-name">
+                      {s.username}
+                      {s.eliminated && <span className="variant-out-tag">afuera</span>}
+                    </span>
                     <span className="game-scoreboard-points">{s.score} pts</span>
                   </div>
                 ))}
@@ -1230,15 +1793,23 @@ export default function Game() {
             {/* Admin controls */}
             {isAdmin && (
               <div className="game-round-end-buttons">
-                <button className="btn btn-record" onClick={handleNextRound} disabled={offline}>Siguiente cancion</button>
-                <button className="btn game-btn-rindo" onClick={handleBackToLobby} disabled={offline}>Volver al lobby</button>
+                {!gameOver && <button className="btn btn-record" onClick={handleNextRound} disabled={offline}>Siguiente canción</button>}
+                {(!match || gameOver) && <button className="btn game-btn-rindo" onClick={handleBackToLobby} disabled={offline}>Volver al lobby</button>}
               </div>
             )}
-            {!isAdmin && (
-              <p className="game-waiting-text">Esperando al creador...</p>
+            {!isAdmin && match && !gameOver && (
+              <div className="game-round-end-buttons">
+                <button className="btn btn-record" onClick={handleNextRound} disabled={offline}>Siguiente canción</button>
+              </div>
+            )}
+            {!isAdmin && !match && (
+              <p className="game-waiting-text">{gameOver ? "Esperando que el creador vuelva al lobby..." : "Esperando al creador..."}</p>
+            )}
+            {match && gameOver && (
+              <Link to={`/tournaments/${match.tournamentId}`} className="btn btn-record game-match-link">Ver el torneo</Link>
             )}
             <button type="button" className="game-leave-btn" onClick={handleLeave}>
-              {isAdmin ? "Cerrar la sala" : "Salir de la sala"}
+              {match && !gameOver ? "Abandonar el partido" : isAdmin ? "Cerrar la sala" : "Salir de la sala"}
             </button>
           </>
         )}

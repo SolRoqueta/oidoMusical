@@ -11,6 +11,7 @@ import {
 } from "../utils/social";
 import ConfirmDialog from "../components/ConfirmDialog";
 import ProfileExtras from "../components/ProfileExtras";
+import Achievements from "../components/Achievements";
 import { streakText } from "../utils/daily";
 
 export default function PublicProfile() {
@@ -209,6 +210,8 @@ export default function PublicProfile() {
             </button>
           )}
         </div>}
+
+        {profile.role !== "admin" && <Achievements userId={profile.id} />}
 
         <ProfileExtras extras={profile} />
 

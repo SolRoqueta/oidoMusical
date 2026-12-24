@@ -9,7 +9,7 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false);
   const { user, loginWithGoogle, backendReady } = useAuth();
   const navigate = useNavigate();
-  const [pendingInvite] = useState(() => peekPostLoginRedirect()?.startsWith("/invite/") ?? false);
+  const [pendingRedirect] = useState(() => peekPostLoginRedirect() ?? "");
 
   // Once logged in (just now, or already), go back to the page that sent us here, if any.
   useEffect(() => {
@@ -49,8 +49,11 @@ export default function Login() {
         <h1 className="auth-title">OidoMusical</h1>
         <p className="auth-subtitle">Tararea una canción y descubre su nombre</p>
 
-        {pendingInvite && (
+        {pendingRedirect.startsWith("/invite/") && (
           <p className="auth-invite-hint">Iniciá sesión para ver la invitación de tu amigo.</p>
+        )}
+        {pendingRedirect.startsWith("/room-invite/") && (
+          <p className="auth-invite-hint">Iniciá sesión para entrar a la sala a la que te invitaron.</p>
         )}
 
         {/* Live regions stay mounted so screen readers announce changes to their text. */}

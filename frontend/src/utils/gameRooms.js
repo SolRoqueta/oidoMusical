@@ -66,3 +66,39 @@ export async function closeRoom(roomId) {
   }
   return await res.json();
 }
+
+async function readJson(res, fallback) {
+  let data = {};
+  try {
+    data = await res.json();
+  } catch {
+    // Non-JSON error page
+  }
+  if (!res.ok) throw new Error(parseError(data, fallback));
+  return data;
+}
+
+// Room invite links (#83). The returned path is relative to the app origin.
+export async function createRoomInvite(roomId) {
+  const res = await fetch(`${API_URL}/game/rooms/${encodeURIComponent(roomId)}/invite-link`, {
+    method: "POST",
+    headers: authHeaders(),
+  });
+  return readJson(res, "No se pudo generar el link de la sala");
+}
+
+export async function joinRoomInvite(token) {
+  const res = await fetch(`${API_URL}/game/room-invite/${encodeURIComponent(token)}/join`, {
+    method: "POST",
+    headers: authHeaders(),
+  });
+  return readJson(res, "No se pudo entrar a la sala");
+}
+
+export async function requestFromRoomInvite(token) {
+  const res = await fetch(`${API_URL}/game/room-invite/${encodeURIComponent(token)}/request`, {
+    method: "POST",
+    headers: authHeaders(),
+  });
+  return readJson(res, "No se pudo enviar la solicitud de amistad");
+}

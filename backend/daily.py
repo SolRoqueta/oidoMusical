@@ -33,6 +33,7 @@ from auth import get_current_user
 from database import get_connection
 from posts import FRIEND_IDS_SQL
 import game
+import achievements
 
 router = APIRouter(prefix="/daily", tags=["daily"])
 logger = logging.getLogger("oido.daily")
@@ -466,7 +467,8 @@ async def guess(body: GuessBody, user: dict = Depends(get_current_user)):
     correct = game._same_song({"id": song["track_id"], "title": song["title"], "artist": song["artist"]}, picked)
     row = await asyncio.to_thread(_record_answer, user["id"], day, MARK_RIGHT if correct else MARK_WRONG)
     logger.info("daily guess user_id=%s attempt=%d correct=%s", user["id"], row["attempts"], correct)
-    return {**daily_state(day, song, row), "correct": correct, "guess": game._guess_info(picked)}
+    unlocked = await achievements.check_safely(user["id"]) if row["finished"] else []
+    return {**daily_state(day, song, row), "correct": correct, "guess": game._guess_info(picked), "achievements": unlocked}
 
 
 @router.post("/skip")
@@ -474,7 +476,8 @@ async def skip(body: DayBody, user: dict = Depends(get_current_user)):
     day = _current_day(body.day)
     song = await daily_song(day)
     row = await asyncio.to_thread(_record_answer, user["id"], day, MARK_SKIP)
-    return daily_state(day, song, row)
+    unlocked = await achievements.check_safely(user["id"]) if row["finished"] else []
+    return {**daily_state(day, song, row), "achievements": unlocked}
 
 
 @router.get("/ranking")

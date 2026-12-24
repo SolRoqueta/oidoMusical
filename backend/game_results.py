@@ -13,6 +13,7 @@ from database import get_connection
 logger = logging.getLogger("oido.game_results")
 
 MODE_SOLO = "solo"
+VARIANT_NORMAL = "normal"
 
 
 def competition_places(scores: dict[int, int]) -> dict[int, int]:
@@ -22,7 +23,8 @@ def competition_places(scores: dict[int, int]) -> dict[int, int]:
 
 
 def save_results(rows: list[dict]) -> list[int]:
-    """Insert result rows ({user_id, mode, game_key?, score, rounds, place?, players, best_streak?}).
+    """Insert result rows ({user_id, mode, variant?, game_key?, score, rounds, place?, players, best_streak?,
+    league_score?}).
 
     Returns the new ids in the same order. Blocking: call it with asyncio.to_thread
     from async code.
@@ -35,11 +37,13 @@ def save_results(rows: list[dict]) -> list[int]:
         ids = []
         for row in rows:
             cursor.execute(
-                "INSERT INTO game_results (user_id, mode, game_key, score, rounds, place, players, best_streak)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                "INSERT INTO game_results"
+                " (user_id, mode, variant, game_key, score, rounds, place, players, best_streak, league_score)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
-                    row["user_id"], row["mode"], row.get("game_key"), row["score"], row["rounds"],
-                    row.get("place"), row.get("players", 1), row.get("best_streak"),
+                    row["user_id"], row["mode"], row.get("variant") or VARIANT_NORMAL, row.get("game_key"),
+                    row["score"], row["rounds"], row.get("place"), row.get("players", 1), row.get("best_streak"),
+                    row.get("league_score"),
                 ),
             )
             ids.append(cursor.lastrowid)
@@ -55,6 +59,7 @@ def result_info(row: dict, result_id: int | None = None) -> dict:
     return {
         "resultId": result_id if result_id is not None else row["id"],
         "mode": row["mode"],
+        "variant": row.get("variant") or VARIANT_NORMAL,
         "score": row["score"],
         "rounds": row["rounds"],
         "place": row.get("place"),

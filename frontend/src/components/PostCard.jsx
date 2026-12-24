@@ -8,6 +8,7 @@ import PostComments from "./PostComments";
 import ReportButton from "./ReportButton";
 import { createRoom } from "../utils/gameRooms";
 import { dailySquares, dailyScoreText } from "../utils/daily";
+import { formatWeekDay, pointsText } from "../utils/league";
 
 function SongBody({ song }) {
   return (
@@ -91,10 +92,52 @@ function DailyBody({ result }) {
   );
 }
 
+// An unlocked achievement (#84): what the server stored when it was published.
+function BadgeBody({ badge }) {
+  return (
+    <div className="post-song post-game">
+      <span className="post-cover post-cover-empty" aria-hidden="true">{badge.icon}</span>
+      <div className="post-song-info">
+        <span className="song-title">{badge.title}</span>
+        {badge.description && <span className="song-artist">{badge.description}</span>}
+      </div>
+    </div>
+  );
+}
+
+// A weekly league win (#85), published by the server when the week closes.
+function LeagueBody({ result }) {
+  return (
+    <div className="post-song post-game">
+      <span className="post-cover post-cover-empty" aria-hidden="true">🎶</span>
+      <div className="post-song-info">
+        <span className="song-title">Salió 1.º en su liga con {pointsText(result.points)}</span>
+        <Link to="/league" className="song-artist">Semana del {formatWeekDay(result.weekStart)}</Link>
+      </div>
+    </div>
+  );
+}
+
+// A tournament won (#81): what the server stored when it was published.
+function TourneyBody({ result }) {
+  return (
+    <div className="post-song post-game">
+      <span className="post-cover post-cover-empty" aria-hidden="true">🏆</span>
+      <div className="post-song-info">
+        <span className="song-title">Campeón de un torneo de {result.size} jugadores</span>
+        {result.runnerUp && <span className="song-artist">Le ganó la final a {result.runnerUp}</span>}
+      </div>
+    </div>
+  );
+}
+
 function actionText(post) {
   if (post.type === "song") return "tarareó";
   if (post.type === "game") return gameModeText(post.payload.mode);
   if (post.type === "daily") return "jugó el desafío del día";
+  if (post.type === "badge") return "desbloqueó un logro";
+  if (post.type === "league") return "ganó la liga semanal";
+  if (post.type === "tourney") return "ganó un torneo";
   return "publicó";
 }
 
@@ -142,6 +185,9 @@ export default function PostCard({ post, onDeleted, commentsOpen = false }) {
       {post.type === "song" && <SongChallenge post={post} onError={setError} />}
       {post.type === "game" && <GameBody result={post.payload} />}
       {post.type === "daily" && <DailyBody result={post.payload} />}
+      {post.type === "badge" && <BadgeBody badge={post.payload} />}
+      {post.type === "league" && <LeagueBody result={post.payload} />}
+      {post.type === "tourney" && <TourneyBody result={post.payload} />}
       {post.comment && <p className="post-comment">{post.comment}</p>}
       <div className="post-footer">
         <PostReactions

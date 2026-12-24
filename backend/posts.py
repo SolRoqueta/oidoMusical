@@ -8,6 +8,11 @@ POST_TYPES, never taken from the request:
   recorded when the game ended, so nobody can post a made-up score.
 - "daily" (#78): the user's own Desafío del día result (daily.py), without the song:
   it's added per viewer, once they played that day or the day is over.
+- "badge" (#84): one of the user's own unlocked achievements (achievements.py), at
+  most once each. Not "achievement": posts.type is a VARCHAR(10).
+- "tourney" (#81): a tournament the user won (tournaments.py), at most once each.
+- "league" (#85): {weekStart, points}, published by league.py when the user wins their
+  weekly league. Not in POST_TYPES: users can't create it.
 
 Visibility: the author and their accepted friends. can_view_post() is the single
 place that rule lives, for the feed and for anything attached to a post.
@@ -198,6 +203,18 @@ async def _daily_payload(cursor, user_id: int, result_id: int | None) -> dict:
     return daily_post_payload(cursor, user_id, result_id)
 
 
+async def _badge_payload(cursor, user_id: int, achievement_id: int | None) -> dict:
+    from achievements import achievement_post_payload
+
+    return achievement_post_payload(cursor, user_id, achievement_id)
+
+
+async def _tourney_payload(cursor, user_id: int, tournament_id: int | None) -> dict:
+    from tournaments import tournament_post_payload
+
+    return tournament_post_payload(cursor, user_id, tournament_id)
+
+
 def _attach_daily_songs(cursor, posts: list[dict], viewer_id: int) -> list[dict]:
     from daily import attach_daily_songs
 
@@ -209,6 +226,8 @@ POST_TYPES = {
     "song": lambda cursor, user_id, body: _song_payload(cursor, user_id, body.song),
     "game": lambda cursor, user_id, body: _game_payload(cursor, user_id, body.resultId),
     "daily": lambda cursor, user_id, body: _daily_payload(cursor, user_id, body.resultId),
+    "badge": lambda cursor, user_id, body: _badge_payload(cursor, user_id, body.resultId),
+    "tourney": lambda cursor, user_id, body: _tourney_payload(cursor, user_id, body.resultId),
 }
 
 

@@ -4,6 +4,7 @@ import SearchHistory from "../components/SearchHistory";
 import FriendsFeed from "../components/FriendsFeed";
 import TopSongsToday from "../components/TopSongsToday";
 import DailyChallengeCard from "../components/DailyChallengeCard";
+import LeagueCard from "../components/LeagueCard";
 
 // Home for non-admin users: friends feed on the left, humming + today's top on the right.
 export default function Home() {
@@ -21,6 +22,7 @@ export default function Home() {
       <FriendsFeed refreshKey={feedVersion} />
       <aside className="home-side">
         <DailyChallengeCard />
+        <LeagueCard />
         <div className="main-panel">
           <h1>OidoMusical</h1>
           <p className="subtitle">Tararea una canción y descubre su nombre</p>

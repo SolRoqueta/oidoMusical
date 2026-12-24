@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { getAvatarEmoji } from "../pages/Profile";
 import { formatPostDate } from "../utils/posts";
+import { formatWeekDay, pointsText } from "../utils/league";
 import {
   getNotifications,
   getUnreadCount,
@@ -50,6 +51,31 @@ function describe(n) {
           : <>Revisamos tu reporte: {TARGET_LABEL[d.targetType] ?? "el contenido"} no infringe las normas.</>,
         to: null,
       };
+    case "achievement":
+      return { text: <>Desbloqueaste el logro <strong>{d.title}</strong>: {d.description}</>, to: "/profile" };
+    case "league_win":
+      return {
+        text: <>¡Ganaste la liga semanal del {d.weekStart ? formatWeekDay(d.weekStart) : ""} con {pointsText(d.points ?? 0)}! 🎶</>,
+        to: "/league",
+      };
+    case "tournament_invite":
+      return { text: <><strong>{who}</strong> te invitó a su torneo 🏆</>, to: `/tournaments/${d.tournamentId}`, goneText: "El torneo ya no existe" };
+    case "tournament_match":
+      return { text: <>Te toca jugar tu partido del torneo contra <strong>{who}</strong> 🎵</>, to: `/tournaments/${d.tournamentId}`, goneText: "El torneo ya no existe" };
+    case "tournament_result":
+      return {
+        text: d.won
+          ? <>Le ganaste a <strong>{who}</strong> y pasás de ronda en el torneo</>
+          : <>Perdiste con <strong>{who}</strong>: quedaste afuera del torneo</>,
+        to: `/tournaments/${d.tournamentId}`,
+        goneText: "El torneo ya no existe",
+      };
+    case "tournament_won":
+      return { text: <>¡Ganaste el torneo! 🏆</>, to: `/tournaments/${d.tournamentId}`, goneText: "El torneo ya no existe" };
+    case "tournament_end":
+      return { text: <><strong>{who}</strong> ganó el torneo 🏆</>, to: `/tournaments/${d.tournamentId}`, goneText: "El torneo ya no existe" };
+    case "tournament_cancel":
+      return { text: <><strong>{who}</strong> canceló su torneo</>, to: `/tournaments/${d.tournamentId}`, goneText: "El torneo ya no existe" };
     default:
       return { text: "Notificación", to: null };
   }
@@ -205,7 +231,7 @@ export default function NotificationBell() {
                   <li key={n.id}>
                     <button className={`notif-item${n.read ? "" : " unread"}`} onClick={() => handleItem(n, target)}>
                       <span className="notif-avatar" aria-hidden="true">
-                        {n.actor ? getAvatarEmoji(n.actor.avatar) : "🎼"}
+                        {n.actor ? getAvatarEmoji(n.actor.avatar) : (n.data.icon ?? "🎼")}
                       </span>
                       <span className="notif-body">
                         <span className="notif-text">{text}</span>

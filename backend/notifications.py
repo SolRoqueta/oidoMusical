@@ -14,6 +14,14 @@ Types and payloads:
 - song_challenge   {roomId, postId, actorId}     the author of the challenged post
 - room_invite      {roomId, actorId}
 - report_resolved  {targetType, outcome}         outcome: "removed" | "dismissed"
+- achievement      {achievementId, code, label}  label: a genre's name (see achievements.py)
+- league_win       {weekStart, points}           won their weekly league (league.py)
+- tournament_invite {tournamentId, actorId}      invited to a tournament (tournaments.py)
+- tournament_match  {tournamentId, matchId, actorId}  "te toca jugar": the actor is the rival
+- tournament_result {tournamentId, matchId, won, reason, actorId?}  a match (not the final) ended
+- tournament_won    {tournamentId}               won the tournament
+- tournament_end    {tournamentId, actorId?}     the tournament ended: the actor is the champion
+- tournament_cancel {tournamentId, actorId}      the creator cancelled it before it started
 """
 
 import json
@@ -29,7 +37,9 @@ logger = logging.getLogger("oido.notifications")
 
 TYPES = (
     "friend_request", "friend_accepted", "post_reaction", "post_comment",
-    "song_challenge", "room_invite", "report_resolved",
+    "song_challenge", "room_invite", "report_resolved", "achievement", "league_win",
+    "tournament_invite", "tournament_match", "tournament_result", "tournament_won", "tournament_end",
+    "tournament_cancel",
 )
 LIST_DEFAULT_LIMIT = 20
 LIST_MAX_LIMIT = 50
@@ -98,12 +108,16 @@ def _actor_ids(payload: dict) -> list:
 
 
 def _serialize(rows: list[dict], cursor) -> list[dict]:
-    # Imported here: game imports this module to notify room invitations.
+    # Imported here: game imports this module to notify room invitations, and
+    # achievements to notify unlocks.
     from game import rooms
+    from achievements import describe as describe_achievement
 
     items = [(row, _payload(row["payload"])) for row in rows]
-    actor_ids, post_ids, comment_ids = set(), set(), set()
+    actor_ids, post_ids, comment_ids, tournament_ids = set(), set(), set(), set()
     for _, p in items:
+        if isinstance(p.get("tournamentId"), int):
+            tournament_ids.add(p["tournamentId"])
         actor_ids.update(a for a in _actor_ids(p) if isinstance(a, int))
         if isinstance(p.get("postId"), int):
             post_ids.add(p["postId"])
@@ -118,6 +132,7 @@ def _serialize(rows: list[dict], cursor) -> list[dict]:
                   for r in cursor.fetchall()}
     posts = _existing_ids(cursor, "posts", post_ids)
     comments = _existing_ids(cursor, "post_comments", comment_ids)
+    tournaments = _existing_ids(cursor, "tournaments", tournament_ids)
 
     result = []
     for row, p in items:
@@ -138,6 +153,16 @@ def _serialize(rows: list[dict], cursor) -> list[dict]:
         if row["type"] == "report_resolved":
             data["targetType"] = p.get("targetType")
             data["outcome"] = p.get("outcome")
+        if row["type"] == "achievement" and isinstance(p.get("code"), str):
+            data = describe_achievement(p["code"], p.get("label"))
+        if row["type"].startswith("tournament_"):
+            data["tournamentId"] = p.get("tournamentId")
+            data["won"] = p.get("won")
+            data["reason"] = p.get("reason")
+            gone = p.get("tournamentId") not in tournaments
+        if row["type"] == "league_win":
+            data["weekStart"] = p.get("weekStart")
+            data["points"] = p.get("points")
         actor = actors[present[0]] if present else None
         if ids and not present:
             gone = True

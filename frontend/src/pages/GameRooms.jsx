@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { getAvatarEmoji } from "./Profile";
 import { getFriends } from "../utils/social";
 import { createRoom, getMyRooms, closeRoom } from "../utils/gameRooms";
+import TournamentsSection from "../components/TournamentsSection";
 
 export default function GameRooms() {
   const { user } = useAuth();
@@ -79,7 +80,10 @@ export default function GameRooms() {
       case "LOBBY": return "En lobby";
       case "PLAYING": return "Jugando";
       case "THINKING": return "Pensando";
+      case "HUMMING": return "Tarareando";
+      case "GUESSING": return "Adivinando";
       case "ROUND_END": return "Fin de ronda";
+      case "GAME_OVER": return "Terminada";
       default: return state;
     }
   };
@@ -208,6 +212,8 @@ export default function GameRooms() {
             </div>
           )}
         </div>
+
+        {!loading && <TournamentsSection friends={friends} />}
 
         {/* Refresh button */}
         <button type="button" className="game-rooms-refresh" onClick={loadRooms} title="Actualizar salas" aria-busy={refreshing}>

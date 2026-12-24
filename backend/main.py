@@ -33,6 +33,9 @@ from daily import router as daily_router
 from post_comments import router as post_comments_router
 from reports import router as reports_router, admin_router as admin_reports_router
 from notifications import router as notifications_router
+import achievements
+from league import router as league_router
+from tournaments import router as tournaments_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -91,6 +94,9 @@ app.include_router(post_comments_router)
 app.include_router(reports_router)
 app.include_router(admin_reports_router)
 app.include_router(notifications_router)
+app.include_router(achievements.router)
+app.include_router(league_router)
+app.include_router(tournaments_router)
 
 
 MAX_AUDIO_BYTES = 5 * 1024 * 1024  # 5 MB
@@ -136,6 +142,7 @@ async def recognize_audio(audio: UploadFile = File(...), user: dict = Depends(ge
         }
 
     # Log the kept results to search_log (matches below the min score are not logged)
+    logged = False
     conn = None
     try:
         conn = get_connection()
@@ -153,14 +160,19 @@ async def recognize_audio(audio: UploadFile = File(...), user: dict = Depends(ge
             )
         conn.commit()
         cursor.close()
+        logged = True
     except Exception:
         logger.exception("search_log insert failed for user_id=%s", user["id"])
     finally:
         if conn is not None:
             conn.close()
 
+    # A humming match (scores up to 1) may complete the "Afinado" achievement.
+    hummed = max(s["score"] for s in songs) <= achievements.HUMMING_MAX_SCORE
+    unlocked = await achievements.check_safely(user["id"]) if logged and hummed else []
     return {
         "found": True,
         "message": f"Se encontraron {len(songs)} resultado(s)",
         "songs": songs,
+        "achievements": unlocked,
     }

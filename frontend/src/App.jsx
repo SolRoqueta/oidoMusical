@@ -12,9 +12,13 @@ import GameRooms from "./pages/GameRooms";
 import Friends from "./pages/Friends";
 import PublicProfile from "./pages/PublicProfile";
 import Invite from "./pages/Invite";
+import RoomInvite from "./pages/RoomInvite";
 import Home from "./pages/Home";
 import NotificationBell from "./components/NotificationBell";
+import AchievementToasts from "./components/AchievementToasts";
 import Daily from "./pages/Daily";
+import League from "./pages/League";
+import Tournament from "./pages/Tournament";
 import "./App.css";
 
 const APP_NAME = "Oído Musical";
@@ -28,9 +32,12 @@ const PAGE_TITLES = [
   [/^\/game\/?$/, "Juego"],
   [/^\/game\/[^/]+/, "Sala"],
   [/^\/daily\/?$/, "Desafío del día"],
+  [/^\/league\/?$/, "Liga semanal"],
+  [/^\/tournaments\/[^/]+/, "Torneo"],
   [/^\/friends\/?$/, "Amigos"],
   [/^\/user\/[^/]+/, "Perfil"],
   [/^\/invite\/[^/]+/, "Invitación"],
+  [/^\/room-invite\/[^/]+/, "Invitación a sala"],
 ];
 
 function getPageTitle(pathname) {
@@ -144,6 +151,7 @@ function App() {
           </button>
         </div>
       </nav>
+      {user && <AchievementToasts />}
       <main id="main">
       <Routes>
         <Route path="/login" element={<Login />} />
@@ -216,6 +224,22 @@ function App() {
           }
         />
         <Route
+          path="/league"
+          element={
+            <ProtectedRoute>
+              {user?.role === "admin" ? <Navigate to="/admin" replace /> : <League />}
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/tournaments/:tournamentId"
+          element={
+            <ProtectedRoute>
+              {user?.role === "admin" ? <Navigate to="/admin" replace /> : <Tournament />}
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/friends"
           element={
             <ProtectedRoute>
@@ -236,6 +260,14 @@ function App() {
           element={
             <ProtectedRoute>
               <Invite />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/room-invite/:token"
+          element={
+            <ProtectedRoute>
+              <RoomInvite />
             </ProtectedRoute>
           }
         />

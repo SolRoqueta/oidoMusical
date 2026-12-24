@@ -33,7 +33,7 @@ export default function ProtectedRoute({ children }) {
 
   if (!user) {
     // An invite link opened while logged out: come back to it after logging in.
-    if (location.pathname.startsWith("/invite/")) {
+    if (location.pathname.startsWith("/invite/") || location.pathname.startsWith("/room-invite/")) {
       savePostLoginRedirect(location.pathname);
     }
     return <Navigate to="/login" replace />;

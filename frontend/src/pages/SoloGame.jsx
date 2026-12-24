@@ -1,9 +1,11 @@
 import { useState, useRef, useCallback, useEffect, useId } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { stopGameAudio } from "./Game";
-import AnswerInput from "../components/AnswerInput";
+import VariantAnswer from "../components/VariantAnswer";
 import GameResultPrompt from "../components/GameResultPrompt";
 import TimerBar from "../components/TimerBar";
+import { announceAchievements } from "../utils/achievements";
+import { SOLO_VARIANTS, variantById, answerPrompt, answerPayload, decadeLabel, guessText } from "../utils/gameVariants";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -53,12 +55,16 @@ export default function SoloGame() {
   const [runActive, setRunActive] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [finishedResult, setFinishedResult] = useState(null);
+  const [variant, setVariant] = useState("normal");          // picked before playing (#80)
+  const [roundVariant, setRoundVariant] = useState("normal"); // the current song's, as the server sent it
+  const [roundSeconds, setRoundSeconds] = useState(PREVIEW_MS / 1000); // the listening bar's length
   // The listening audio couldn't play: "error" (play() rejected / load failed)
   // or "paused" (paused from outside, e.g. OS media controls). The bar stops
   // meanwhile and a "Reproducir" button retries from the user's gesture.
   const [audioIssue, setAudioIssue] = useState(null);
   const [statusMsg, setStatusMsg] = useState(""); // polite live region (phase changes)
   const genresLabelId = useId();
+  const variantsLabelId = useId();
 
   const audioRef = useRef(null);
   const progressIntervalRef = useRef(null);
@@ -74,6 +80,12 @@ export default function SoloGame() {
   const pausedRef = useRef(false);      // the player pressed PARAR
   const resolvedRef = useRef(false);    // the round was already answered or revealed
   const runActiveRef = useRef(false);   // mirrors runActive for the unmount cleanup
+  // Round length and audible part of it, from the server ("Solo la intro" plays only the start)
+  const roundMsRef = useRef(PREVIEW_MS);
+  const listenMsRef = useRef(PREVIEW_MS);
+  // The audible part is over and we paused the audio on purpose: from here on
+  // the round clock runs in silence until roundMs (not an audio issue)
+  const introOverRef = useRef(false);
   const mountedRef = useRef(false);     // false once the page unmounted: async work must bail out
   const headingRef = useRef(null);      // the current phase's heading, focused on phase change
   const prevPhaseRef = useRef(PHASES.GENRE_SELECT); // the first render doesn't move the focus
@@ -196,42 +208,60 @@ export default function SoloGame() {
     }
   }, []);
 
+  // Pauses the audio because the audible part ("Solo la intro": 3s) is over.
+  // The round clock keeps running: the pause handler ignores this one.
+  const endIntro = useCallback((audio) => {
+    introOverRef.current = true;
+    if (!audio.paused) audio.pause();
+  }, []);
+
   // Opens a listening segment once the audio is actually sounding ("playing"),
-  // so the bar never advances without sound. The song is revealed
-  // automatically once the accumulated listening time reaches 30s.
+  // so the bar never advances without sound (once the audible part is over it
+  // runs in silence, see startListening). The song is revealed automatically
+  // once the accumulated time reaches the round length (30s); the audio stops
+  // after the audible part.
   const beginSegment = useCallback((audio) => {
     if (segmentStartRef.current !== null) return; // already counting
     if (progressIntervalRef.current) clearInterval(progressIntervalRef.current);
     segmentStartRef.current = Date.now();
 
     progressIntervalRef.current = setInterval(() => {
+      const roundMs = roundMsRef.current;
       const listened = listenedMsRef.current + (Date.now() - segmentStartRef.current);
-      setProgress(Math.min((listened / PREVIEW_MS) * 100, 100));
+      setProgress(Math.min((listened / roundMs) * 100, 100));
+      if (listened >= listenMsRef.current && !introOverRef.current) endIntro(audio);
 
-      if (listened >= PREVIEW_MS) {
+      if (listened >= roundMs) {
         clearInterval(progressIntervalRef.current);
         progressIntervalRef.current = null;
-        listenedMsRef.current = PREVIEW_MS;
+        listenedMsRef.current = roundMs;
         segmentStartRef.current = null;
         audio.pause();
         autoReveal(null);
       }
     }, 100);
-  }, [autoReveal]);
+  }, [autoReveal, endIntro]);
 
   // Starts (or resumes) playing the listening audio. The bar starts on the
   // "playing" event; if play() is rejected (autoplay blocked, Safari) the
-  // player gets a "Reproducir" button.
+  // player gets a "Reproducir" button. Past the audible part there is nothing
+  // to play: the round clock resumes in silence right away.
   const startListening = useCallback((audio) => {
     if (!mountedRef.current) return;
     setAudioIssue(null);
+    if (introOverRef.current || listenedMsRef.current >= listenMsRef.current) {
+      introOverRef.current = true;
+      beginSegment(audio);
+      return;
+    }
     audio.play().catch(() => {
       // PARAR / revealed / replaced in the meantime: the rejection is ours
-      if (!mountedRef.current || audioRef.current !== audio || pausedRef.current || resolvedRef.current) return;
+      // (also the end of the intro pausing it before it started)
+      if (!mountedRef.current || audioRef.current !== audio || pausedRef.current || resolvedRef.current || introOverRef.current) return;
       endSegment();
       setAudioIssue("error");
     });
-  }, [endSegment]);
+  }, [beginSegment, endSegment]);
 
   // `fromGesture`: called from a click (the "Reproducir" retry), so play()
   // is called right away, inside the gesture, instead of on canplaythrough.
@@ -242,12 +272,18 @@ export default function SoloGame() {
     segmentStartRef.current = null;
     audioReadyRef.current = false;
     pausedRef.current = false;
+    introOverRef.current = false;
 
     const audio = new Audio(url);
     audioRef.current = audio;
     _activeAudio = audio;
 
     const isCurrent = () => mountedRef.current && audioRef.current === audio;
+
+    // "Solo la intro": the audio stops once it played the audible part
+    audio.addEventListener("timeupdate", () => {
+      if (isCurrent() && audio.currentTime * 1000 >= listenMsRef.current) endIntro(audio);
+    });
 
     audio.addEventListener("canplaythrough", () => {
       if (!isCurrent()) return;
@@ -263,25 +299,27 @@ export default function SoloGame() {
       beginSegment(audio);
     });
     audio.addEventListener("waiting", () => {
-      if (isCurrent()) endSegment();
+      if (isCurrent() && !introOverRef.current) endSegment();
     });
     audio.addEventListener("pause", () => {
-      // Our own pauses (PARAR, reveal, stopAudio) and the natural end are not issues
-      if (!isCurrent() || pausedRef.current || resolvedRef.current || audio.ended) return;
+      // Our own pauses (PARAR, reveal, stopAudio, end of the intro) and the
+      // natural end are not issues; past the intro the round clock keeps going
+      if (!isCurrent() || pausedRef.current || resolvedRef.current || audio.ended || introOverRef.current) return;
       endSegment();
       setAudioIssue("paused");
     });
-    // The preview ran out before the 30s were counted: reveal it as before
+    // The preview ran out before the round length was counted: reveal it as before
     audio.addEventListener("ended", () => {
       if (!isCurrent() || pausedRef.current || resolvedRef.current) return;
       endSegment();
-      listenedMsRef.current = PREVIEW_MS;
+      listenedMsRef.current = roundMsRef.current;
       setProgress(100);
       autoReveal(null);
     });
 
     audio.addEventListener("error", () => {
-      if (!isCurrent()) return;
+      // Past the intro the audio has nothing left to play: the round clock goes on
+      if (!isCurrent() || introOverRef.current) return;
       endSegment();
       // Drop the failed audio so "Seguir escuchando" / "Reproducir" load the preview again
       audioRef.current = null;
@@ -292,7 +330,7 @@ export default function SoloGame() {
 
     audio.load();
     if (fromGesture) startListening(audio);
-  }, [stopAudio, startListening, beginSegment, endSegment, autoReveal]);
+  }, [stopAudio, startListening, beginSegment, endSegment, endIntro, autoReveal]);
 
   // ── Cleanup on unmount ──
 
@@ -320,8 +358,11 @@ export default function SoloGame() {
 
   // The polite live region says what changed; on the reveal it waits for the song
   useEffect(() => {
-    if (phase === PHASES.PLAYING) setStatusMsg("Escuchando la canción");
-    else if (phase === PHASES.THINKING) setStatusMsg("¿Qué canción es? Tenés 30 segundos");
+    if (phase === PHASES.PLAYING) {
+      setStatusMsg(roundVariant === "normal"
+        ? "Escuchando la canción"
+        : `Escuchando la canción. ${variantById(roundVariant).label}: ${variantById(roundVariant).description}`);
+    } else if (phase === PHASES.THINKING) setStatusMsg(`${answerPrompt(roundVariant)} Tenés 30 segundos`);
     else if (phase === PHASES.REVEAL) {
       if (!songInfo) return;
       const song = `${songInfo.title} de ${songInfo.artist}`;
@@ -330,15 +371,16 @@ export default function SoloGame() {
       else if (answerResult === "timeout") setStatusMsg(`Se acabó el tiempo: era ${song}`);
       else setStatusMsg(`La canción era ${song}`);
     } else setStatusMsg("");
-  }, [phase, answerResult, songInfo]);
+  }, [phase, answerResult, songInfo, roundVariant]);
 
   // Each phase's heading takes the focus (the button that was pressed is
-  // gone). Not on THINKING: AnswerInput focuses its own input there.
+  // gone). Not on THINKING: AnswerInput focuses its own input there (the
+  // decade buttons have no input, so the heading takes it then too).
   useEffect(() => {
     if (prevPhaseRef.current === phase) return;
     prevPhaseRef.current = phase;
-    if (phase !== PHASES.THINKING) headingRef.current?.focus();
-  }, [phase]);
+    if (phase !== PHASES.THINKING || roundVariant === "decade") headingRef.current?.focus();
+  }, [phase, roundVariant]);
 
   // ── Fetch genres on mount ──
 
@@ -381,8 +423,18 @@ export default function SoloGame() {
     selectedGenres.forEach((id) => params.append("genre_ids", id));
     if (newRun) params.append("new_run", "true");
     if (postId) params.append("post_id", postId);
+    if (variant !== "normal") params.append("variant", variant);
     const qs = params.toString();
     return `${API_URL}/game/song${qs ? `?${qs}` : ""}`;
+  };
+
+  const startRound = (data) => {
+    sessionTokenRef.current = data.sessionToken;
+    resolvedRef.current = false;
+    setRoundVariant(data.variant || "normal");
+    roundMsRef.current = (data.roundSeconds || PREVIEW_MS / 1000) * 1000;
+    listenMsRef.current = (data.listenSeconds || PREVIEW_MS / 1000) * 1000;
+    setRoundSeconds(roundMsRef.current / 1000);
   };
 
   const handlePlay = async () => {
@@ -405,8 +457,7 @@ export default function SoloGame() {
       if (!mountedRef.current) return;
       runActiveRef.current = true;
       setRunActive(true);
-      sessionTokenRef.current = data.sessionToken;
-      resolvedRef.current = false;
+      startRound(data);
       previewUrlRef.current = data.previewUrl;
       setPreviewUrl(data.previewUrl);
       setHumEnabled(!!data.humEnabled);
@@ -492,6 +543,7 @@ export default function SoloGame() {
       setGuess(data.guess || data.heard || null);
       setSongInfo(data.song);
       setPhase(PHASES.REVEAL);
+      announceAchievements(data.achievements);
     } catch (err) {
       if (resolvedRef.current || !mountedRef.current) return;
       setError(err.message);
@@ -502,14 +554,14 @@ export default function SoloGame() {
     }
   };
 
-  const handleAnswer = (track) => submitAnswer("typed", (token) =>
+  const handleAnswer = (pick) => submitAnswer("typed", (token) =>
     fetch(`${API_URL}/game/answer`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body: JSON.stringify({ sessionToken: sessionTokenRef.current, trackId: track.id }),
+      body: JSON.stringify({ sessionToken: sessionTokenRef.current, ...answerPayload(roundVariant, pick) }),
     }));
 
   const handleHum = (blob, filename) => submitAnswer("hum", (token) => {
@@ -539,8 +591,7 @@ export default function SoloGame() {
       if (!res.ok) throw new Error("No hay canciones disponibles");
       const data = await res.json();
       if (!mountedRef.current) return;
-      sessionTokenRef.current = data.sessionToken;
-      resolvedRef.current = false;
+      startRound(data);
       previewUrlRef.current = data.previewUrl;
       setPreviewUrl(data.previewUrl);
       setHumEnabled(!!data.humEnabled);
@@ -587,6 +638,7 @@ export default function SoloGame() {
       if (!mountedRef.current) return;
       runActiveRef.current = false;
       setRunActive(false);
+      announceAchievements(data.achievements);
       handleChangeGenre();
       if (data.result) {
         setFinishedResult(data.result);
@@ -654,6 +706,23 @@ export default function SoloGame() {
               <div className="game-loading-spinner"></div>
             ) : (
               <>
+                <p className="game-genres-label" id={variantsLabelId}>Variante:</p>
+                <div className="variant-options" role="group" aria-labelledby={variantsLabelId}>
+                  {SOLO_VARIANTS.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      className={`game-mode-card variant-card${variant === v.id ? " game-mode-selected" : ""}`}
+                      onClick={() => setVariant(v.id)}
+                      aria-pressed={variant === v.id}
+                    >
+                      <span className="game-mode-emoji" aria-hidden="true">{v.emoji}</span>
+                      <span className="game-mode-label">{v.label}</span>
+                      <span className="game-mode-desc">{v.description}</span>
+                    </button>
+                  ))}
+                </div>
+                {variantById(variant).rule && <p className="variant-hint">{variantById(variant).rule}</p>}
                 <p className="game-genres-label" id={genresLabelId}>Elegí uno o más géneros:</p>
                 <div className="game-genres-grid" role="group" aria-labelledby={genresLabelId}>
                   <button
@@ -702,11 +771,17 @@ export default function SoloGame() {
               <div className="game-wave-bar"></div>
             </div>
             <h2 className="game-prompt" ref={headingRef} tabIndex={-1}>Escuchando... presiona PARAR cuando sepas la cancion</h2>
+            {roundVariant !== "normal" && (
+              <p className="variant-hint">
+                <span aria-hidden="true">{variantById(roundVariant).emoji} </span>
+                {variantById(roundVariant).label}: {variantById(roundVariant).description}
+              </p>
+            )}
             <div className="game-replay">
               <TimerBar
                 percent={progress}
-                remainingMs={PREVIEW_MS * (1 - progress / 100)}
-                totalSeconds={PREVIEW_MS / 1000}
+                remainingMs={roundSeconds * 1000 * (1 - progress / 100)}
+                totalSeconds={roundSeconds}
                 label="Tiempo de escucha"
               />
             </div>
@@ -729,7 +804,7 @@ export default function SoloGame() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <h2 className="game-prompt" ref={headingRef} tabIndex={-1}>¿Que cancion es?</h2>
+            <h2 className="game-prompt" ref={headingRef} tabIndex={-1}>{answerPrompt(roundVariant)}</h2>
             <div className="game-replay">
               <TimerBar
                 percent={thinkTime}
@@ -741,7 +816,8 @@ export default function SoloGame() {
                 announceAt={[10, 5]}
               />
             </div>
-            <AnswerInput
+            <VariantAnswer
+              variant={roundVariant}
               onPick={handleAnswer}
               onHum={handleHum}
               humEnabled={humEnabled}
@@ -799,7 +875,7 @@ export default function SoloGame() {
               <p className="game-round-notice">
                 {answerMethod === "hum"
                   ? (guess ? `Por tu tarareo escuchamos: ${guess.title} — ${guess.artist}` : "No reconocimos tu tarareo")
-                  : guess && `Respondiste: ${guess.title} — ${guess.artist}`}
+                  : guess && `Respondiste: ${guessText(guess)}`}
               </p>
             )}
 
@@ -810,6 +886,9 @@ export default function SoloGame() {
                   <span className="game-song-title">{songInfo.title}</span>
                   <span className="game-song-artist">{songInfo.artist}</span>
                   {songInfo.album && <span className="game-song-album">{songInfo.album}</span>}
+                  {roundVariant === "decade" && songInfo.year && (
+                    <span className="game-song-album">{songInfo.year} · los {decadeLabel(Math.floor(songInfo.year / 10) * 10)}</span>
+                  )}
                 </div>
               </div>
             )}
@@ -833,7 +912,7 @@ export default function SoloGame() {
                 {loading ? "Cargando..." : "Siguiente cancion"}
               </button>
               <button className="btn game-btn-rindo" onClick={handleChangeGenre}>
-                Cambiar géneros
+                Cambiar géneros o variante
               </button>
               <button className="btn game-btn-rindo" onClick={handleFinish} disabled={finishing}>
                 {finishing ? "Terminando..." : "Terminar partida"}
