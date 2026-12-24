@@ -1,9 +1,11 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, Link, Navigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getAvatarEmoji } from "./Profile";
 import { getPublicProfile, sendFriendRequest, removeFriend } from "../utils/social";
+import ConfirmDialog from "../components/ConfirmDialog";
 import ProfileExtras from "../components/ProfileExtras";
+import { streakText } from "../utils/daily";
 
 export default function PublicProfile() {
   const { userId } = useParams();
@@ -12,6 +14,8 @@ export default function PublicProfile() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const actionRef = useRef(null);
 
   const loadProfile = useCallback(async () => {
     try {
@@ -49,6 +53,7 @@ export default function PublicProfile() {
       setError(err.message);
     } finally {
       setActionLoading(false);
+      setConfirmingRemove(false);
     }
   };
 
@@ -122,15 +127,21 @@ export default function PublicProfile() {
             <span className="public-profile-stat-label">Amigos</span>
             <span className="public-profile-stat-value">{profile.friends.length}</span>
           </div>
+          {profile.role !== "admin" && (
+            <div className="public-profile-stat">
+              <span className="public-profile-stat-label">Racha del desafío</span>
+              <span className="public-profile-stat-value">{streakText(profile.dailyStreak || 0)}</span>
+            </div>
+          )}
         </div>
 
         {error && <p className="auth-error">{error}</p>}
 
-        {profile.role !== "admin" && <div className="public-profile-action">
+        {profile.role !== "admin" && <div className="public-profile-action" ref={actionRef} tabIndex={-1}>
           {profile.friendshipStatus === "accepted" ? (
             <button
               className="btn-friend-remove-lg"
-              onClick={handleRemoveFriend}
+              onClick={() => setConfirmingRemove(true)}
               disabled={actionLoading}
             >
               <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
@@ -176,6 +187,17 @@ export default function PublicProfile() {
           </div>
         )}
       </div>
+      <ConfirmDialog
+        open={confirmingRemove}
+        title="¿Eliminar amigo?"
+        message={`${profile.username} va a dejar de estar en tu lista de amigos.`}
+        confirmLabel="Eliminar"
+        destructive
+        busy={actionLoading}
+        onConfirm={handleRemoveFriend}
+        onCancel={() => setConfirmingRemove(false)}
+        returnFocusRef={actionRef}
+      />
     </div>
   );
 }

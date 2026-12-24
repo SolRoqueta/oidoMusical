@@ -7,6 +7,7 @@ from typing import Optional
 from database import get_connection
 from auth import require_admin, normalize_username, normalize_email, validated_or_400
 from moderation import ensure_clean
+import recognition
 
 logger = logging.getLogger("oido.admin")
 
@@ -26,6 +27,11 @@ class UpdateUserBody(BaseModel):
     username: Optional[str] = None
     email: Optional[str] = None
     role: Optional[str] = None
+
+
+@router.get("/recognition-usage")
+def recognition_usage(admin: dict = Depends(require_admin)):
+    return recognition.usage_today()
 
 
 @router.get("/users")
@@ -168,6 +174,36 @@ def get_user_saved(user_id: int, admin: dict = Depends(require_admin)):
                 "timestamp": r["created_at"].isoformat(),
             }
             for r in rows
+        ]
+    finally:
+        cursor.close()
+        conn.close()
+
+
+@router.get("/moderation-log")
+def get_moderation_log(include_ok: bool = False, admin: dict = Depends(require_admin)):
+    """Latest decisions of the claude moderation provider, newest first. Approvals are
+    left out unless include_ok, so they don't push out what needs review."""
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            "SELECT id, field, text_excerpt, category, decision, provider, latency_ms, created_at"
+            " FROM moderation_log" + ("" if include_ok else " WHERE decision <> 'ok'") +
+            " ORDER BY id DESC LIMIT 100"
+        )
+        return [
+            {
+                "id": r["id"],
+                "field": r["field"],
+                "text": r["text_excerpt"],
+                "category": r["category"],
+                "decision": r["decision"],
+                "provider": r["provider"],
+                "latencyMs": r["latency_ms"],
+                "timestamp": r["created_at"].isoformat(),
+            }
+            for r in cursor.fetchall()
         ]
     finally:
         cursor.close()

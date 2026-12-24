@@ -13,6 +13,7 @@ from mysql.connector import errors as mysql_errors
 from auth import get_current_user, require_admin
 from database import get_connection
 from posts import can_view_post, AUTO_HIDE_REPORTS, parse_json_object
+from notifications import notify
 
 router = APIRouter(prefix="/posts", tags=["reports"])
 admin_router = APIRouter(prefix="/admin/reports", tags=["admin"])
@@ -108,6 +109,16 @@ def _target_content(cursor, target_type: str, target_id: int) -> dict | None:
             "createdAt": row["created_at"].isoformat() if row["created_at"] else None}
 
 
+def _notify_reporters(cursor, target_type: str, target_id: int, outcome: str) -> None:
+    """Tell each user with a pending report on the item how the review ended."""
+    cursor.execute(
+        "SELECT DISTINCT user_id FROM reports WHERE target_type = %s AND target_id = %s AND status = 'pending'",
+        (target_type, target_id),
+    )
+    for row in cursor.fetchall():
+        notify(cursor, row["user_id"], "report_resolved", {"targetType": target_type, "outcome": outcome})
+
+
 def _check_type(target_type: str) -> None:
     if target_type not in TARGET_TYPES:
         raise HTTPException(status_code=400, detail="Tipo de contenido inválido")
@@ -157,8 +168,9 @@ def list_reports(admin: dict = Depends(require_admin)):
 def dismiss_reports(target_type: str, target_id: int, admin: dict = Depends(require_admin)):
     _check_type(target_type)
     conn = get_connection()
-    cursor = conn.cursor()
+    cursor = conn.cursor(dictionary=True)
     try:
+        _notify_reporters(cursor, target_type, target_id, "dismissed")
         cursor.execute(
             "UPDATE reports SET status = 'dismissed' WHERE target_type = %s AND target_id = %s AND status = 'pending'",
             (target_type, target_id),
@@ -176,7 +188,7 @@ def dismiss_reports(target_type: str, target_id: int, admin: dict = Depends(requ
 def delete_reported_content(target_type: str, target_id: int, admin: dict = Depends(require_admin)):
     _check_type(target_type)
     conn = get_connection()
-    cursor = conn.cursor()
+    cursor = conn.cursor(dictionary=True)
     try:
         if target_type == "post":
             # Comments go with the post (FK cascade); drop their reports too.
@@ -189,6 +201,8 @@ def delete_reported_content(target_type: str, target_id: int, admin: dict = Depe
         else:
             cursor.execute("DELETE FROM post_comments WHERE id = %s", (target_id,))
         deleted = cursor.rowcount
+        if deleted:
+            _notify_reporters(cursor, target_type, target_id, "removed")
         cursor.execute("DELETE FROM reports WHERE target_type = %s AND target_id = %s", (target_type, target_id))
         conn.commit()
         if not deleted:

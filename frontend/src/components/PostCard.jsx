@@ -7,6 +7,7 @@ import PostReactions from "./PostReactions";
 import PostComments from "./PostComments";
 import ReportButton from "./ReportButton";
 import { createRoom } from "../utils/gameRooms";
+import { dailySquares, dailyScoreText } from "../utils/daily";
 
 function SongBody({ song }) {
   return (
@@ -70,13 +71,34 @@ function GameBody({ result }) {
   );
 }
 
+// A Desafío del día result. The server only includes the song once the viewer
+// played that day (or the day is over), so it doesn't spoil it.
+function DailyBody({ result }) {
+  return (
+    <div className="post-song post-game">
+      <span className="post-cover post-cover-empty" aria-hidden="true">🎵</span>
+      <div className="post-song-info">
+        <span className="song-title">
+          #{result.number} {dailySquares(result.marks)} ({dailyScoreText(result)})
+        </span>
+        {result.song ? (
+          <span className="song-artist">{result.song.title} — {result.song.artist}</span>
+        ) : (
+          <Link to="/daily" className="song-artist">Jugá el desafío para ver la canción</Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function actionText(post) {
   if (post.type === "song") return "tarareó";
   if (post.type === "game") return gameModeText(post.payload.mode);
+  if (post.type === "daily") return "jugó el desafío del día";
   return "publicó";
 }
 
-export default function PostCard({ post, onDeleted }) {
+export default function PostCard({ post, onDeleted, commentsOpen = false }) {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState(null);
 
@@ -113,6 +135,7 @@ export default function PostCard({ post, onDeleted }) {
       {post.type === "song" && <SongBody song={post.payload} />}
       {post.type === "song" && <SongChallenge post={post} onError={setError} />}
       {post.type === "game" && <GameBody result={post.payload} />}
+      {post.type === "daily" && <DailyBody result={post.payload} />}
       {post.comment && <p className="post-comment">{post.comment}</p>}
       <div className="post-footer">
         <PostReactions
@@ -126,6 +149,7 @@ export default function PostCard({ post, onDeleted }) {
         key={`${post.id}-${post.commentCount}`}
         postId={post.id}
         initialCount={post.commentCount}
+        defaultOpen={commentsOpen}
       />
       {error && <p className="status error">{error}</p>}
     </article>

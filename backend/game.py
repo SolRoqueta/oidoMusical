@@ -18,6 +18,7 @@ from database import get_connection
 import game_results
 import recognition
 from posts import can_view_post, parse_json_object
+from notifications import notify
 
 load_dotenv()
 
@@ -73,7 +74,7 @@ SOLO_RUN_TTL = 6 * 3600  # an abandoned run is forgotten after this long
 
 
 def _new_solo_run() -> dict:
-    return {"hits": 0, "rounds": 0, "streak": 0, "best_streak": 0, "pending": None, "updated_at": time.time()}
+    return {"hits": 0, "rounds": 0, "streak": 0, "best_streak": 0, "pending": None, "played": [], "updated_at": time.time()}
 
 
 def _count_solo_round(run: dict, hit: bool):
@@ -199,6 +200,33 @@ async def _fetch_chart_tracks(genre_id: int = 0) -> list[dict]:
         _chart_cache[genre_id] = {"data": tracks, "fetched_at": now}
 
     return tracks
+
+
+PLAYED_MAX = 200  # ids remembered per solo run or room, oldest forgotten first
+
+
+def _remember_played(played: list[int], track_id: int | None):
+    if track_id is None:
+        return
+    played.append(track_id)
+    del played[:-PLAYED_MAX]
+
+
+def _pick_unplayed(tracks: list[dict], played: list[int]) -> dict:
+    """A random track that hasn't sounded yet in this run or room (#100), remembered in `played`.
+
+    Once the whole chart has sounded it starts over, but never with the song just played.
+    """
+    seen = set(played)
+    candidates = [t for t in tracks if t.get("id") not in seen]
+    if not candidates:
+        last = played[-1] if played else None
+        pool_ids = {t.get("id") for t in tracks}
+        played[:] = [i for i in played if i not in pool_ids or i == last]
+        candidates = [t for t in tracks if t.get("id") != last] or tracks
+    track = random.choice(candidates)
+    _remember_played(played, track.get("id"))
+    return track
 
 
 # ── Answers: typed (Deezer search) or hummed (ACRCloud) ──
@@ -390,15 +418,23 @@ async def _read_hum(audio: UploadFile) -> bytes:
         raise HTTPException(status_code=413, detail="La grabación es demasiado grande (máximo 5 MB)")
     if not content:
         raise HTTPException(status_code=400, detail="La grabación está vacía")
+    if len(content) < recognition.MIN_AUDIO_BYTES:
+        raise HTTPException(status_code=400, detail=recognition.TOO_SHORT_MESSAGE)
     return content
 
 
-async def _identify_hum(content: bytes, audio: UploadFile) -> list[dict]:
+async def _identify_hum(content: bytes, audio: UploadFile, user_id: int) -> list[dict]:
     """ACRCloud matches for a hummed answer. Service problems raise HTTPException (not counted as an answer)."""
     try:
-        return await recognition.identify(content, audio.filename or "audio", audio.content_type or "application/octet-stream")
+        return await recognition.identify(
+            content, audio.filename or "audio", audio.content_type or "application/octet-stream", user_id,
+        )
     except recognition.RecognitionNotConfigured:
         raise HTTPException(status_code=503, detail="El reconocimiento por tarareo no está disponible")
+    except recognition.AudioTooShort:
+        raise HTTPException(status_code=400, detail=recognition.TOO_SHORT_MESSAGE)
+    except recognition.RecognitionLimitReached as e:
+        raise HTTPException(status_code=429, detail=str(e))
     except recognition.RecognitionError:
         raise HTTPException(status_code=502, detail="No se pudo analizar el tarareo. Probá de nuevo o escribí el nombre")
 
@@ -443,13 +479,16 @@ async def get_song(
         track = await _fetch_track(deezer_id)
         if track is None:
             raise HTTPException(status_code=502, detail="No se pudo cargar la canción de la publicación")
+        run = _solo_runs.setdefault(user["id"], _new_solo_run())
+        _remember_played(run["played"], track.get("id"))
     else:
         chosen = [g for g in genre_ids if g] or ([genre_id] if genre_id else [])
         genre = random.choice(chosen) if chosen else 0
         tracks = await _fetch_chart_tracks(genre)
         if not tracks:
             raise HTTPException(status_code=503, detail="No hay canciones disponibles")
-        track = random.choice(tracks)
+        run = _solo_runs.setdefault(user["id"], _new_solo_run())
+        track = _pick_unplayed(tracks, run["played"])
 
     token = secrets.token_urlsafe(32)
     _sessions[token] = {
@@ -462,7 +501,6 @@ async def get_song(
         "user_id": user["id"],
         "created_at": time.time(),
     }
-    run = _solo_runs.setdefault(user["id"], _new_solo_run())
     _settle_pending_round(run)
     run["pending"] = token
 
@@ -534,7 +572,7 @@ async def hum_song(
     """Hummed answer: correct if ACRCloud recognizes the round's song in the recording."""
     session = _user_session(sessionToken, user)
     content = await _read_hum(audio)
-    matches = await _identify_hum(content, audio)
+    matches = await _identify_hum(content, audio, user["id"])
     _end_session(sessionToken)
     correct = any(_same_song(session, m) for m in matches)
     _resolve_solo_round(user["id"], sessionToken, correct)
@@ -632,6 +670,8 @@ class RoomState:
         # Deezer id of a post's song to play as the first round (a challenge, #58).
         # Used once, by the first song of the first game.
         self.first_track_id: int | None = first_track_id
+        # Deezer ids already played in this room, so a song doesn't repeat (#100)
+        self.played_ids: list[int] = []
 
     # ── Player management ──
 
@@ -897,7 +937,11 @@ class RoomState:
             await self._save_and_send_results(pending)
             return
 
-        track = random.choice(tracks)
+        if first is not None:
+            track = first
+            _remember_played(self.played_ids, track.get("id"))
+        else:
+            track = _pick_unplayed(tracks, self.played_ids)
         self.current_song = track
         self.stopper_id = None
         self.listened_seconds = 0.0
@@ -1031,7 +1075,7 @@ class RoomState:
         self._cancel_think_timer()
         await self.broadcast({"type": "answer_checking", "userId": user_id, "username": pc.username})
         try:
-            matches = await _identify_hum(content, audio)
+            matches = await _identify_hum(content, audio, user_id)
         except HTTPException:
             if self._still_answering(user_id, song):
                 await self._resume_think()
@@ -1313,6 +1357,7 @@ class RoomState:
         self.selected_genres = []
         self.game_key = None
         self.rounds_played = 0
+        self.played_ids = []
 
 
 # Multi-room store
@@ -1352,6 +1397,10 @@ def create_room(body: CreateRoomBody, user: dict = Depends(get_current_user)):
         if author_id not in body.invited_ids:
             raise HTTPException(status_code=400, detail="Tenés que invitar al autor de la publicación")
 
+    room_id = secrets.token_urlsafe(6)
+    while room_id in rooms:
+        room_id = secrets.token_urlsafe(6)
+
     # Validate all invited_ids are accepted friends
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
@@ -1369,13 +1418,16 @@ def create_room(body: CreateRoomBody, user: dict = Depends(get_current_user)):
         invalid = set(body.invited_ids) - valid_friend_ids
         if invalid:
             raise HTTPException(status_code=400, detail="Algunos usuarios no son tus amigos")
+        for friend_id in set(body.invited_ids):
+            # Only the post's author learns which song: the other invitees may not see the post.
+            if first_track_id is not None and friend_id == author_id:
+                notify(cursor, friend_id, "song_challenge", {"roomId": room_id, "postId": body.post_id, "actorId": user["id"]})
+            else:
+                notify(cursor, friend_id, "room_invite", {"roomId": room_id, "actorId": user["id"]})
+        conn.commit()
     finally:
         cursor.close()
         conn.close()
-
-    room_id = secrets.token_urlsafe(6)
-    while room_id in rooms:
-        room_id = secrets.token_urlsafe(6)
 
     invited_set = set(body.invited_ids)
     new_room = RoomState(room_id, user["id"], user["username"], invited_set, first_track_id)

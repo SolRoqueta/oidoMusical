@@ -6,12 +6,15 @@ POST_TYPES, never taken from the request:
   that ACRCloud recognized for that user (and its links can't point anywhere else).
 - "game" (#54): copied from the user's own game_results row, which the game server
   recorded when the game ended, so nobody can post a made-up score.
+- "daily" (#78): the user's own Desafío del día result (daily.py), without the song:
+  it's added per viewer, once they played that day or the day is over.
 
 Visibility: the author and their accepted friends. can_view_post() is the single
 place that rule lives, for the feed and for anything attached to a post.
 """
 
 import json
+import asyncio
 import logging
 from datetime import datetime
 
@@ -23,6 +26,7 @@ from auth import get_current_user
 from database import get_connection
 from moderation import ensure_clean
 import game_results
+from notifications import notify_reaction
 
 router = APIRouter(prefix="/posts", tags=["posts"])
 logger = logging.getLogger("oido.posts")
@@ -86,13 +90,53 @@ def _normalize_comment(value: str | None) -> str | None:
     return comment
 
 
+async def _deezer_search(client: httpx.AsyncClient, query: str, limit: int) -> list[dict]:
+    resp = await client.get(DEEZER_SEARCH_URL, params={"q": query, "limit": limit})
+    resp.raise_for_status()
+    return resp.json().get("data") or []
+
+
+def _plain_query(title: str, artist: str) -> str:
+    """'<first artist> <title>' without "(feat. X)", "- Remix" and similar notes, for Deezer's plain search."""
+    from game import _ARTIST_SPLIT_RE, _DASH_SUFFIX_RE, _FEAT_RE, _PAREN_RE
+
+    first_artist = _ARTIST_SPLIT_RE.split(artist or "")[0].strip() or (artist or "").strip()
+    base_title = _FEAT_RE.sub("", _DASH_SUFFIX_RE.sub("", _PAREN_RE.sub("", title or ""))).strip() or (title or "").strip()
+    return f"{first_artist} {base_title}".strip()
+
+
+def _matching_track(tracks: list[dict], title: str, artist: str) -> dict | None:
+    from game import _same_song
+
+    candidates = [
+        (track, {"title": track.get("title") or "", "artist": (track.get("artist") or {}).get("name") or ""})
+        for track in tracks
+    ]
+    song = {"title": title, "artist": artist}
+    for track, candidate in candidates:
+        if _same_song(song, candidate):
+            return track
+    # Deezer spells "Ke$ha" as "Kesha", and _normalize turns "$" into a word break.
+    if "$" in title + artist:
+        song = {key: value.replace("$", "s") for key, value in song.items()}
+        for track, candidate in candidates:
+            if _same_song(song, {key: value.replace("$", "s") for key, value in candidate.items()}):
+                return track
+    return None
+
+
 async def deezer_lookup(title: str, artist: str) -> dict | None:
-    """Deezer id and cover for a recognized song: {} when Deezer has no such track, None when the lookup failed."""
+    """Deezer id and cover for a recognized song: {} when Deezer has no such track, None when the lookup failed.
+
+    The exact artist/track search often misses (and never matches ACRCloud's "Song (feat. X)" / "A, B"),
+    so it falls back to a plain search and keeps the first result that is the same song.
+    """
     try:
         async with httpx.AsyncClient(timeout=DEEZER_TIMEOUT) as client:
-            resp = await client.get(DEEZER_SEARCH_URL, params={"q": f'artist:"{artist}" track:"{title}"', "limit": 1})
-            resp.raise_for_status()
-            tracks = resp.json().get("data") or []
+            tracks = await _deezer_search(client, f'artist:"{artist}" track:"{title}"', 1)
+            if not tracks:
+                found = _matching_track(await _deezer_search(client, _plain_query(title, artist), 25), title, artist)
+                tracks = [found] if found else []
     except Exception as e:
         logger.info("Deezer lookup failed: %s", e)
         return None
@@ -148,10 +192,23 @@ async def _game_payload(cursor, user_id: int, result_id: int | None) -> dict:
     return game_results.result_info(cursor.fetchone())
 
 
+async def _daily_payload(cursor, user_id: int, result_id: int | None) -> dict:
+    from daily import daily_post_payload
+
+    return daily_post_payload(cursor, user_id, result_id)
+
+
+def _attach_daily_songs(cursor, posts: list[dict], viewer_id: int) -> list[dict]:
+    from daily import attach_daily_songs
+
+    return attach_daily_songs(cursor, posts, viewer_id)
+
+
 # type -> async builder(cursor, user_id, body) returning the payload to store.
 POST_TYPES = {
     "song": lambda cursor, user_id, body: _song_payload(cursor, user_id, body.song),
     "game": lambda cursor, user_id, body: _game_payload(cursor, user_id, body.resultId),
+    "daily": lambda cursor, user_id, body: _daily_payload(cursor, user_id, body.resultId),
 }
 
 
@@ -245,7 +302,7 @@ async def create_post(body: CreatePostBody, user: dict = Depends(get_current_use
     builder = POST_TYPES.get(body.type)
     if builder is None:
         raise HTTPException(status_code=400, detail="Tipo de publicación inválido")
-    comment = _normalize_comment(body.comment)
+    comment = await asyncio.to_thread(_normalize_comment, body.comment)
 
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
@@ -261,6 +318,7 @@ async def create_post(body: CreatePostBody, user: dict = Depends(get_current_use
             (cursor.lastrowid,),
         )
         post = attach_reactions(cursor, [serialize_post(cursor.fetchone(), user["id"])], user["id"])[0]
+        _attach_daily_songs(cursor, [post], user["id"])
         post["commentCount"] = 0
         return post
     finally:
@@ -325,6 +383,7 @@ def get_feed(
             next_cursor = f"{last['created_at'].isoformat()}_{last['id']}"
         posts = attach_reactions(cursor, [serialize_post(r, user["id"]) for r in rows], user["id"])
         attach_comment_counts(cursor, posts)
+        _attach_daily_songs(cursor, posts, user["id"])
         return {"posts": posts, "nextCursor": next_cursor}
     finally:
         cursor.close()
@@ -339,7 +398,8 @@ def react_to_post(post_id: int, body: ReactionBody, user: dict = Depends(get_cur
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
-        if not can_view_post(cursor, user["id"], post_id):
+        post = can_view_post(cursor, user["id"], post_id)
+        if not post:
             raise HTTPException(status_code=404, detail="Publicación no encontrada")
         cursor.execute(
             "SELECT reaction FROM post_reactions WHERE post_id = %s AND user_id = %s",
@@ -349,6 +409,11 @@ def react_to_post(post_id: int, body: ReactionBody, user: dict = Depends(get_cur
         if current and current["reaction"] == body.reaction:
             cursor.execute("DELETE FROM post_reactions WHERE post_id = %s AND user_id = %s", (post_id, user["id"]))
         else:
+            # Only a first reaction notifies: switching or toggling it shouldn't ping again.
+            # Before the INSERT: notify_reaction locks the post, and taking that lock after
+            # the INSERT's foreign-key share lock would let two reactions deadlock.
+            if not current:
+                notify_reaction(cursor, post["user_id"], post_id, user["id"], body.reaction)
             cursor.execute(
                 "INSERT INTO post_reactions (post_id, user_id, reaction) VALUES (%s, %s, %s)"
                 " ON DUPLICATE KEY UPDATE reaction = VALUES(reaction)",
@@ -357,6 +422,26 @@ def react_to_post(post_id: int, body: ReactionBody, user: dict = Depends(get_cur
         conn.commit()
         post = attach_reactions(cursor, [{"id": post_id}], user["id"])[0]
         return post["reactions"]
+    finally:
+        cursor.close()
+        conn.close()
+
+
+# Declared after /feed so "feed" isn't taken for a post id.
+@router.get("/{post_id}")
+def get_post(post_id: int, user: dict = Depends(get_current_user)):
+    """One post, for links such as a notification's (404 if it's gone or can't be seen)."""
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        if not can_view_post(cursor, user["id"], post_id):
+            raise HTTPException(status_code=404, detail="Publicación no encontrada")
+        cursor.execute(
+            "SELECT p.*, u.username, u.avatar FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = %s",
+            (post_id,),
+        )
+        posts = attach_reactions(cursor, [serialize_post(cursor.fetchone(), user["id"])], user["id"])
+        return attach_comment_counts(cursor, posts)[0]
     finally:
         cursor.close()
         conn.close()

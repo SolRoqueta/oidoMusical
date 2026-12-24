@@ -8,6 +8,8 @@ from pydantic import BaseModel
 from database import get_connection
 from auth import get_current_user, create_invite_token, decode_invite_token
 from profile_extras import load_profile_extras
+from notifications import notify
+from daily import daily_streak as load_daily_streak
 
 router = APIRouter(prefix="/social", tags=["social"])
 
@@ -114,6 +116,7 @@ def send_friend_request(body: FriendRequestBody, user: dict = Depends(get_curren
                 "UPDATE friendships SET status = 'accepted' WHERE id = %s",
                 (existing["id"],),
             )
+            notify(cursor, body.receiver_id, "friend_accepted", {"actorId": user["id"]})
             conn.commit()
             return {"message": "Solicitud aceptada automaticamente (ambos se enviaron solicitud)", "autoAccepted": True}
 
@@ -121,8 +124,10 @@ def send_friend_request(body: FriendRequestBody, user: dict = Depends(get_curren
             "INSERT INTO friendships (sender_id, receiver_id, status) VALUES (%s, %s, 'pending')",
             (user["id"], body.receiver_id),
         )
+        friendship_id = cursor.lastrowid
+        notify(cursor, body.receiver_id, "friend_request", {"actorId": user["id"], "friendshipId": friendship_id})
         conn.commit()
-        return {"message": "Solicitud enviada", "id": cursor.lastrowid}
+        return {"message": "Solicitud enviada", "id": friendship_id}
     finally:
         cursor.close()
         conn.close()
@@ -163,7 +168,7 @@ def accept_friend_request(request_id: int, user: dict = Depends(get_current_user
     cursor = conn.cursor(dictionary=True)
     try:
         cursor.execute(
-            "SELECT id, receiver_id, status FROM friendships WHERE id = %s",
+            "SELECT id, sender_id, receiver_id, status FROM friendships WHERE id = %s",
             (request_id,),
         )
         req = cursor.fetchone()
@@ -175,9 +180,11 @@ def accept_friend_request(request_id: int, user: dict = Depends(get_current_user
             raise HTTPException(status_code=409, detail="La solicitud ya fue aceptada")
 
         cursor.execute(
-            "UPDATE friendships SET status = 'accepted' WHERE id = %s",
+            "UPDATE friendships SET status = 'accepted' WHERE id = %s AND status = 'pending'",
             (request_id,),
         )
+        if cursor.rowcount == 1:
+            notify(cursor, req["sender_id"], "friend_accepted", {"actorId": user["id"]})
         conn.commit()
         return {"message": "Solicitud aceptada"}
     finally:
@@ -319,6 +326,7 @@ def get_public_profile(user_id: int, user: dict = Depends(get_current_user)):
                     friendship_status = "pending_received"
 
         extras = load_profile_extras(cursor, user_id)
+        daily_streak = load_daily_streak(cursor, user_id)
 
         return {
             "id": profile["id"],
@@ -331,6 +339,7 @@ def get_public_profile(user_id: int, user: dict = Depends(get_current_user)):
             "friendshipStatus": friendship_status,
             "friendshipId": friendship_id,
             "isOwnProfile": user_id == user["id"],
+            "dailyStreak": daily_streak,
             **extras,
         }
     finally:
@@ -439,6 +448,7 @@ def view_invite(token: str, user: dict = Depends(get_current_user)):
         friends_count = cursor.fetchone()["count"]
 
         rel = None if sharer["id"] == user["id"] else _friendship_between(cursor, user["id"], sharer["id"])
+        extras = load_profile_extras(cursor, sharer["id"])
         return {
             "sharer": {
                 "id": sharer["id"],
@@ -447,6 +457,7 @@ def view_invite(token: str, user: dict = Depends(get_current_user)):
                 "createdAt": sharer["created_at"].isoformat() if sharer["created_at"] else None,
                 "searchCount": search_count,
                 "friendsCount": friends_count,
+                **extras,
             },
             "status": _invite_status(user["id"], sharer["id"], rel),
             "friendshipId": rel["id"] if rel else None,
@@ -480,6 +491,8 @@ def request_from_invite(token: str, user: dict = Depends(get_current_user)):
                 "INSERT INTO friendships (sender_id, receiver_id, status) VALUES (%s, %s, 'pending')",
                 (user["id"], sharer["id"]),
             )
+            friendship_id = cursor.lastrowid
+            notify(cursor, sharer["id"], "friend_request", {"actorId": user["id"], "friendshipId": friendship_id})
             conn.commit()
         except mysql_errors.IntegrityError:
             # A concurrent click already inserted this same request.
@@ -488,7 +501,7 @@ def request_from_invite(token: str, user: dict = Depends(get_current_user)):
             if not rel:
                 raise
             return {"status": _invite_status(user["id"], sharer["id"], rel), "created": False, "friendshipId": rel["id"]}
-        return {"status": "pending_sent", "created": True, "friendshipId": cursor.lastrowid}
+        return {"status": "pending_sent", "created": True, "friendshipId": friendship_id}
     finally:
         cursor.close()
         conn.close()

@@ -132,6 +132,7 @@ export default function Game() {
   const [toasts, setToasts] = useState([]);                // [{ id, text, good }] player join/leave notices
   const [gameResult, setGameResult] = useState(null);      // my result when the game ended (game_result)
   const [challenge, setChallenge] = useState(false);       // the first round is a post's song (#58)
+  const [roomClosed, setRoomClosed] = useState(false);     // the error is the room closing: retrying won't help
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
@@ -316,6 +317,7 @@ export default function Game() {
 
     function applyPlayers(list) {
       setPlayers(list);
+      setScores((prev) => prev.filter((s) => list.some((p) => p.id === s.id)));
       const creator = list.find((p) => p.isCreator);
       if (creator) {
         creatorIdRef.current = creator.id;
@@ -567,6 +569,7 @@ export default function Game() {
             clearAllTimers();
             stopAudio();
             if (leftRef.current) break;
+            setRoomClosed(true);
             setError(data.message || "La sala fue cerrada");
             setPhase(PHASES.ERROR);
             break;
@@ -580,6 +583,8 @@ export default function Game() {
               fatalRef.current = true;
               clearAllTimers();
               stopAudio();
+              // The room closed while my socket was down: a reload can't bring it back
+              if (data.message === "Sala no encontrada") setRoomClosed(true);
               setPhase(PHASES.ERROR);
             }
             break;
@@ -806,7 +811,7 @@ export default function Game() {
                 {players.map((p) => (
                   <div key={p.id} className={`game-player-chip${p.isCreator ? " admin" : ""}${p.connected === false ? " disconnected" : ""}`}>
                     <span className="game-player-name">{p.username}</span>
-                    {p.isCreator && <span className="game-admin-badge">Admin</span>}
+                    {p.isCreator && <span className="game-admin-badge">🎧 Anfitrión</span>}
                     {p.connected === false && <span className="game-player-offline">(desconectado)</span>}
                   </div>
                 ))}
@@ -1076,8 +1081,14 @@ export default function Game() {
             <p className="status error">{error}</p>
             {gameResult && <GameResultPrompt key={gameResult.resultId} result={gameResult} />}
             <div className="game-round-end-buttons">
-              <button className="btn btn-record" onClick={() => window.location.reload()}>Reintentar</button>
-              <Link to="/game" className="btn game-btn-rindo" style={{ textDecoration: "none", textAlign: "center" }}>Volver a salas</Link>
+              {roomClosed ? (
+                <Link to="/game" className="btn btn-record" style={{ textDecoration: "none", textAlign: "center" }}>Volver a salas</Link>
+              ) : (
+                <>
+                  <button className="btn btn-record" onClick={() => window.location.reload()}>Reintentar</button>
+                  <Link to="/game" className="btn game-btn-rindo" style={{ textDecoration: "none", textAlign: "center" }}>Volver a salas</Link>
+                </>
+              )}
             </div>
           </>
         )}

@@ -80,6 +80,10 @@ export function getFeed(cursor) {
   return request(`/posts/feed${query}`, {}, "No se pudo cargar el feed");
 }
 
+export function getPost(postId) {
+  return request(`/posts/${postId}`, {}, "Esta publicación ya no está disponible");
+}
+
 export async function getTopSongsToday() {
   try {
     return await request("/songs/top-today", {}, "No se pudo cargar el top del día");

@@ -245,6 +245,82 @@ def init_db():
                 INDEX idx_game_results_game (game_key)
             )
         """)
+        # The navbar bell (#82): see notifications.py for the types and their payloads.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS notifications (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                type VARCHAR(20) NOT NULL,
+                payload JSON NOT NULL,
+                read_at TIMESTAMP NULL DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                INDEX idx_notifications_user_id (user_id, id),
+                INDEX idx_notifications_user_unread (user_id, read_at)
+            )
+        """)
+        # Decisions of the claude moderation provider (see moderation.py), for the admin
+        # panel to review false positives. decision: ok, blocked, unchecked (Claude failed
+        # and the text went through) or rejected (Claude failed, fail-closed). text_excerpt
+        # is NULL for "ok"; rows older than 30 days are purged (moderation.LOG_RETENTION_DAYS).
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS moderation_log (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                field VARCHAR(20) NOT NULL,
+                text_hash CHAR(64) NOT NULL,
+                text_excerpt VARCHAR(200) DEFAULT NULL,
+                category VARCHAR(20) DEFAULT NULL,
+                decision VARCHAR(10) NOT NULL,
+                provider VARCHAR(20) NOT NULL,
+                latency_ms INT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_moderation_log_created (created_at)
+            )
+        """)
+        # Desafío del día (#78): the song of each day (Argentina time), stored the first
+        # time it's asked for, and each player's game of that day (one per user per day).
+        # marks: one letter per answer, x = wrong, s = skipped, o = right (see daily.py).
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS daily_songs (
+                day DATE PRIMARY KEY,
+                track_id BIGINT NOT NULL,
+                title VARCHAR(255) NOT NULL,
+                artist VARCHAR(255) NOT NULL,
+                album VARCHAR(255) NOT NULL DEFAULT '',
+                cover VARCHAR(500) NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS daily_results (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                day DATE NOT NULL,
+                attempts TINYINT NOT NULL DEFAULT 0,
+                marks VARCHAR(5) NOT NULL DEFAULT '',
+                solved TINYINT(1) NOT NULL DEFAULT 0,
+                finished TINYINT(1) NOT NULL DEFAULT 0,
+                seconds_used TINYINT DEFAULT NULL,
+                posted TINYINT(1) NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                finished_at TIMESTAMP NULL DEFAULT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                UNIQUE KEY unique_user_day (user_id, day),
+                INDEX idx_daily_results_day (day, finished)
+            )
+        """)
+        # ACRCloud calls per user per Argentine hour (see recognition.py), for the usage
+        # limits and the admin panel. `day` leads the key so a whole day sums from it.
+        # No FK: a deleted user's calls still count toward the app's daily limit.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS recognition_usage (
+                day DATE NOT NULL,
+                user_id INT NOT NULL,
+                hour TINYINT NOT NULL,
+                count INT NOT NULL DEFAULT 0,
+                PRIMARY KEY (day, user_id, hour)
+            )
+        """)
         conn.commit()
         cursor.close()
     finally:

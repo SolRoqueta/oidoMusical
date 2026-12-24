@@ -617,6 +617,7 @@ h1 {
 .btn-home,
 .btn-game,
 .btn-friends,
+.btn-notif,
 .btn-logout {
   flex-shrink: 0;
 }
@@ -1810,8 +1811,6 @@ h1 {
 .game-admin-badge {
   font-size: 0.65rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   color: var(--warning);
   background: rgba(236, 201, 75, 0.15);
   padding: 0.1rem 0.4rem;
@@ -2735,19 +2734,26 @@ h1 {
   font-weight: 600;
   color: #fff;
   text-decoration: none;
-  transition: opacity 0.2s;
+  transition: background-color 0.2s;
 }
 
-.profile-extras-link:hover {
-  opacity: 0.85;
-}
-
+/* Hover shifts the brand color instead of fading it: fading drops text contrast below AA. */
 .profile-extras-link.spotify {
   background: #1db954;
+  color: #0b0b0b;
+}
+
+.profile-extras-link.spotify:hover {
+  background: #1ed760;
 }
 
 .profile-extras-link.ytmusic {
   background: #e02020;
+  color: #fff;
+}
+
+.profile-extras-link.ytmusic:hover {
+  background: #c41a1a;
 }
 
 /* === Game Rooms Page === */
@@ -3811,6 +3817,47 @@ h1 {
   color: var(--text-secondary);
 }
 
+/* ── Admin: recognition usage ── */
+.admin-usage {
+  margin-top: 2.5rem;
+  text-align: left;
+}
+
+.admin-usage-total {
+  margin: 0 0 0.25rem;
+  font-size: 1.1rem;
+}
+
+.admin-usage-total strong {
+  font-size: 1.6rem;
+  color: var(--accent);
+}
+
+.admin-usage-limits {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.admin-usage-users {
+  margin: 0;
+  padding-left: 1.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+}
+
+.admin-usage-users li {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.admin-usage-count {
+  margin-left: auto;
+  font-weight: 700;
+}
+
 /* ── Admin: reports queue ── */
 .admin-reports {
   margin-top: 2.5rem;
@@ -3891,6 +3938,599 @@ h1 {
   font-size: 0.8rem;
 }
 
+.admin-moderation-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+/* ── Desafío del día (#78) ── */
+.daily-page {
+  display: flex;
+  justify-content: center;
+  padding: 2rem;
+  min-height: calc(100vh - 60px);
+}
+
+.daily-card {
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 20px;
+  padding: 2rem;
+  box-shadow: 0 4px 24px var(--card-shadow);
+  text-align: center;
+}
+
+.daily-title {
+  margin: 0;
+  color: var(--text-heading);
+  font-size: 1.4rem;
+}
+
+.daily-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+}
+
+.daily-bar {
+  position: relative;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--bar-loading);
+  overflow: hidden;
+}
+
+.daily-bar-unlocked,
+.daily-bar-played {
+  position: absolute;
+  inset: 0 auto 0 0;
+}
+
+.daily-bar-unlocked {
+  background: var(--bar-bg);
+}
+
+.daily-bar-played {
+  background: var(--accent);
+}
+
+.daily-bar-notch {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--card-bg);
+}
+
+.daily-play {
+  align-self: center;
+}
+
+.daily-attempts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.daily-attempt {
+  min-height: 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.daily-attempt-x {
+  border-color: var(--error-solid);
+  color: var(--error);
+}
+
+.daily-attempt-o {
+  border-color: var(--success-solid);
+  color: var(--success);
+}
+
+.daily-feedback {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.daily-skip {
+  align-self: center;
+}
+
+.daily-result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  text-align: left;
+}
+
+.daily-result .game-result-headline {
+  text-align: center;
+}
+
+.daily-share {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.daily-share-text {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.daily-ranking h3 {
+  margin: 0 0 0.5rem;
+  color: var(--text-heading);
+  font-size: 1rem;
+}
+
+.daily-ranking-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.daily-ranking-row {
+  display: grid;
+  grid-template-columns: 2.2rem minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  text-align: left;
+}
+
+.daily-ranking-me {
+  background: var(--btn-save-bg);
+}
+
+.daily-ranking-place,
+.daily-ranking-score {
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.daily-ranking-user {
+  color: var(--text);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.daily-home-card {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 1rem 1.2rem;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 16px;
+  box-shadow: 0 4px 24px var(--card-shadow);
+  color: var(--text);
+  text-decoration: none;
+  text-align: left;
+}
+
+.daily-home-card:hover {
+  border-color: var(--accent-soft);
+}
+
+.daily-home-icon {
+  font-size: 1.8rem;
+}
+
+.daily-home-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.daily-home-title {
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.daily-home-status {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.daily-home-cta {
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .daily-page {
+    padding: 1rem;
+  }
+
+  .daily-card {
+    padding: 1.25rem;
+  }
+}
+/* ── End of Desafío del día ── */
+
+/* === Confirm dialog + #89 UX fixes === */
+.results > .status {
+  text-align: center;
+}
+
+.confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(20, 14, 32, 0.55);
+}
+
+.confirm-dialog {
+  width: 100%;
+  max-width: 400px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 16px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  padding: 1.5rem;
+  color: var(--text);
+  text-align: left;
+}
+
+.confirm-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.15rem;
+  color: var(--text-heading);
+}
+
+.confirm-message {
+  margin: 0 0 1.25rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.confirm-btn {
+  min-height: 44px;
+  padding: 0.5rem 1.1rem;
+  border-radius: 10px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.confirm-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.confirm-btn:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.confirm-cancel {
+  background: transparent;
+  border-color: var(--btn-clear-border);
+  color: var(--text);
+}
+
+.confirm-cancel:hover:not(:disabled) {
+  background: var(--btn-bg);
+}
+
+.confirm-primary {
+  background: var(--accent-solid);
+  color: #fff;
+}
+
+.confirm-danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+.confirm-danger:hover:not(:disabled) {
+  background: var(--danger-hover);
+}
+
+@media (max-width: 400px) {
+  .confirm-actions {
+    flex-direction: column-reverse;
+  }
+
+  .confirm-btn {
+    width: 100%;
+  }
+}
+/* === End confirm dialog + #89 UX fixes === */
+
+/* === Notifications (navbar bell, #82) === */
+.notif {
+  position: relative;
+}
+
+.btn-notif {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--card-border);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+
+.btn-notif:hover,
+.btn-notif[aria-expanded="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--btn-clear-hover-bg);
+}
+
+.notif-badge {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: var(--error-solid);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.notif-panel {
+  position: absolute;
+  top: calc(100% + 0.6rem);
+  left: 0;
+  z-index: 200;
+  width: 340px;
+  max-height: min(70vh, 480px);
+  display: flex;
+  flex-direction: column;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px var(--card-shadow), 0 2px 6px rgba(0, 0, 0, 0.12);
+  color: var(--text);
+  overflow: hidden;
+}
+
+.notif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.8rem;
+  border-bottom: 1px solid var(--card-border);
+}
+
+.notif-title {
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.notif-readall,
+.notif-more {
+  background: none;
+  border: none;
+  padding: 0.3rem 0.2rem;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.notif-readall:disabled {
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+.notif-readall:not(:disabled):hover,
+.notif-more:hover {
+  text-decoration: underline;
+}
+
+.notif-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+}
+
+.notif-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.6rem 0.8rem;
+  border: none;
+  border-bottom: 1px solid var(--card-border);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notif-item.unread {
+  background: var(--btn-save-bg);
+}
+
+.notif-item:hover,
+.notif-item:focus-visible {
+  background: var(--btn-bg);
+}
+
+.notif-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.notif-avatar {
+  font-size: 1.3rem;
+  line-height: 1.2;
+}
+
+.notif-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  overflow-wrap: anywhere;
+}
+
+.notif-gone {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-style: italic;
+}
+
+.notif-date {
+  color: var(--date-color);
+  font-size: 0.75rem;
+}
+
+.notif-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin-top: 0.4rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.notif-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.notif-empty {
+  margin: 0;
+  padding: 1.2rem 0.8rem;
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  text-align: center;
+}
+
+.notif-panel .status {
+  margin: 0.5rem 0.8rem;
+}
+
+.notif-more {
+  padding: 0.6rem;
+}
+
+.feed-focus {
+  margin-bottom: 1.2rem;
+  scroll-margin-top: 4.5rem;
+}
+
+.feed-focus-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.feed-focus .post-card {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .notif-panel {
+    position: fixed;
+    top: 3.6rem;
+    left: 0.5rem;
+    right: 0.5rem;
+    width: auto;
+  }
+}
+/* The bell is one more navbar button: at phone widths the username gives way. */
+@media (max-width: 480px) {
+  .navbar {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .navbar-user {
+    min-width: 0;
+    gap: 0.3rem;
+  }
+
+  .navbar-user-link {
+    min-width: 0;
+  }
+
+  .navbar-user-link > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+/* === End Notifications === */
+
 /* === Mobile adaptation ===
    Phones are the main context: recording on the spot, one hand, often a
    noisy place. These rules come last so they override the desktop values. */
@@ -3923,6 +4563,7 @@ body {
   .btn-home,
   .btn-game,
   .btn-friends,
+  .btn-notif,
   .btn-logout {
     width: 44px;
     height: 44px;
