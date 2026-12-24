@@ -3,6 +3,7 @@ import { useParams, Link, Navigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getAvatarEmoji } from "./Profile";
 import { getPublicProfile, sendFriendRequest, removeFriend } from "../utils/social";
+import ConfirmDialog from "../components/ConfirmDialog";
 import ProfileExtras from "../components/ProfileExtras";
 
 export default function PublicProfile() {
@@ -12,6 +13,7 @@ export default function PublicProfile() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
 
   const loadProfile = useCallback(async () => {
     try {
@@ -49,6 +51,7 @@ export default function PublicProfile() {
       setError(err.message);
     } finally {
       setActionLoading(false);
+      setConfirmingRemove(false);
     }
   };
 
@@ -130,7 +133,7 @@ export default function PublicProfile() {
           {profile.friendshipStatus === "accepted" ? (
             <button
               className="btn-friend-remove-lg"
-              onClick={handleRemoveFriend}
+              onClick={() => setConfirmingRemove(true)}
               disabled={actionLoading}
             >
               <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
@@ -176,6 +179,16 @@ export default function PublicProfile() {
           </div>
         )}
       </div>
+      <ConfirmDialog
+        open={confirmingRemove}
+        title="¿Eliminar amigo?"
+        message={`${profile.username} va a dejar de estar en tu lista de amigos.`}
+        confirmLabel="Eliminar"
+        destructive
+        busy={actionLoading}
+        onConfirm={handleRemoveFriend}
+        onCancel={() => setConfirmingRemove(false)}
+      />
     </div>
   );
 }

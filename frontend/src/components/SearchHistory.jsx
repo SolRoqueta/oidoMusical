@@ -1,8 +1,11 @@
 import { useState, useEffect } from "react";
 import { getHistory, clearHistory } from "../utils/history";
+import ConfirmDialog from "./ConfirmDialog";
 
 export default function SearchHistory({ refreshKey, onClear }) {
   const [history, setHistory] = useState([]);
+  const [confirming, setConfirming] = useState(false);
+  const [clearing, setClearing] = useState(false);
 
   useEffect(() => {
     getHistory().then(setHistory);
@@ -11,9 +14,15 @@ export default function SearchHistory({ refreshKey, onClear }) {
   if (history.length === 0) return null;
 
   const handleClear = async () => {
-    await clearHistory();
-    setHistory([]);
-    onClear?.();
+    setClearing(true);
+    try {
+      await clearHistory();
+      setHistory([]);
+      onClear?.();
+    } finally {
+      setClearing(false);
+      setConfirming(false);
+    }
   };
 
   const formatDate = (timestamp) => {
@@ -34,10 +43,20 @@ export default function SearchHistory({ refreshKey, onClear }) {
     <div className="history">
       <div className="history-header">
         <h2>Historial</h2>
-        <button className="btn-clear" onClick={handleClear}>
+        <button className="btn-clear" onClick={() => setConfirming(true)}>
           Limpiar historial
         </button>
       </div>
+      <ConfirmDialog
+        open={confirming}
+        title="¿Borrar el historial?"
+        message="Se van a borrar todas las canciones que reconociste. No se puede deshacer."
+        confirmLabel="Borrar historial"
+        destructive
+        busy={clearing}
+        onConfirm={handleClear}
+        onCancel={() => setConfirming(false)}
+      />
       <ul className="song-list">
         {history.map((entry) => (
           <li key={entry.id} className="song-item">
