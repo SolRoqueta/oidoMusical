@@ -3,6 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { closeRoom } from "../utils/gameRooms";
 import VariantAnswer from "../components/VariantAnswer";
+import AnswerInput from "../components/AnswerInput";
 import GameResultPrompt from "../components/GameResultPrompt";
 import { announceAchievements } from "../utils/achievements";
 import RoomInviteLink from "../components/RoomInviteLink";
@@ -28,6 +29,11 @@ const PHASES = {
   PLAYING: "PLAYING",
   THINKING: "THINKING",
   WATCHING: "WATCHING",
+  // "Tarareala vos" (#79): I hum / someone else hums / I guess / the others guess my hum
+  HUMMING: "HUMMING",
+  HUM_WAIT: "HUM_WAIT",
+  GUESSING: "GUESSING",
+  HUM_DONE: "HUM_DONE",
   ROUND_END: "ROUND_END",
   LEFT: "LEFT", // I left the room with "Salir de la sala"
   ERROR: "ERROR",
@@ -37,6 +43,8 @@ const PREVIEW_MS = 30000;
 const THINK_MS = 30000; // time to type or hum the answer (the server sends the real value)
 const RECONNECT_MS = 2000;
 const NOTICE_MS = 4000;
+const HUM_MS = 45000;          // per hum attempt and to guess (the server sends the real values)
+const HUM_PREVIEW_MS = 15000;  // how much of the song the hummer can listen to
 // Close codes >= 4000 are rejections the server says retrying won't fix
 const WS_CLOSE_FATAL = 4000;
 
@@ -50,6 +58,8 @@ function wrongAnswerText(reason, name, isMe, guess, eliminated) {
 // `guess` is what they answered (a song, an artist or a decade), or what ACRCloud heard in the hum
 function missText(reason, name, isMe, guess) {
   const said = guessText(guess);
+  const humText = humMissText(reason, name, isMe);
+  if (humText) return humText;
   if (isMe) {
     if (reason === "timeout") return "Se te acabó el tiempo";
     if (reason === "give_up") return "Te rendiste";
@@ -63,6 +73,24 @@ function missText(reason, name, isMe, guess) {
   return said ? `${name} se equivocó: dijo ${said}` : `${name} se equivocó`;
 }
 
+// Why a "Tarareala vos" round ended without points; `name` is the hummer
+function humMissText(reason, name, isMe) {
+  switch (reason) {
+    case "hum_failed": return isMe ? "No reconocimos la canción en tu tarareo: pasa el turno" : `No reconocimos el tarareo de ${name}: pasa el turno`;
+    case "hum_timeout": return isMe ? "Se te acabó el tiempo para tararear" : `A ${name} se le acabó el tiempo para tararear`;
+    case "hum_limit": return `El reconocedor no pudo escuchar a ${name} ahora: pasa el turno`;
+    case "hum_original": return isMe ? "Sonó a la grabación original, no a un tarareo: pasa el turno" : `El tarareo de ${name} sonó a la grabación original: pasa el turno`;
+    case "hummer_left": return isMe ? "Te desconectaste y pasó tu turno" : `${name} se desconectó y pasó su turno`;
+    case "guess_timeout": return isMe ? "Nadie adivinó tu tarareo a tiempo" : `Nadie adivinó a tiempo el tarareo de ${name}`;
+    case "no_guesses": return isMe ? "Nadie adivinó tu tarareo" : `Nadie adivinó el tarareo de ${name}`;
+    default: return null;
+  }
+}
+
+function attemptsText(n) {
+  return n === 1 ? "un intento" : `${n} intentos`;
+}
+
 // Shown in the lobby to every player until the creator starts the game
 const GAME_RULES = [
   "Suena un fragmento de una canción (hasta 30 segundos).",
@@ -72,6 +100,14 @@ const GAME_RULES = [
   "Si te equivocás, se te acaba el tiempo o te rendís, perdés tu PARAR en esa ronda y la canción sigue para los demás.",
   "\"Seguir escuchando\" retoma la canción, pero también gasta tu PARAR de esa ronda.",
   "Si nadie adivina, se muestra la canción. Gana quien sume más puntos.",
+];
+
+// "Tarareala vos" replaces the usual rules
+const HUM_IT_RULES = [
+  "En cada ronda le toca tararear a un jugador, por turnos. Solo él ve la canción y puede escuchar un pedacito para recordarla.",
+  "Tiene 45 segundos para grabar su tarareo. Si el reconocedor no encuentra la canción, tiene un intento más; si tampoco, pasa el turno.",
+  "Cuando el tarareo vale, los demás lo escuchan (en persona, en vivo) y tienen 45 segundos para escribir la canción. Cada uno tiene 2 intentos.",
+  "El primero que adivina suma 2 puntos y el que tarareó suma 1. Gana quien sume más puntos.",
 ];
 
 // Game modes the creator picks in the lobby (server values: "in_person" | "online")
@@ -151,6 +187,14 @@ export default function Game() {
   const [variant, setVariant] = useState("normal");        // game variant (#80), picked by the creator
   const [eliminated, setEliminated] = useState(false);     // I'm out of this sudden death game
   const [gameOver, setGameOver] = useState(null);          // sudden death ended: { winnerId, winnerName }
+  const [humAvailable, setHumAvailable] = useState(true);  // ACRCloud configured ("Tarareala vos" needs it)
+  // "Tarareala vos" turn: { hummerId, hummerName, attemptsLeft, relay, clipId, triesLeft, song?, previewUrl? }
+  const [humTurn, setHumTurn] = useState(null);
+  const [humWin, setHumWin] = useState(null);              // round won: { hummerName, points, hummerPoints }
+  const [humAudioPlaying, setHumAudioPlaying] = useState(false); // the hummer's preview or the relayed hum
+  const [humClipReady, setHumClipReady] = useState(false);
+  const [humClipError, setHumClipError] = useState(false);
+  const [humRecording, setHumRecording] = useState(false); // I'm recording my hum: no preview meanwhile
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
@@ -168,6 +212,8 @@ export default function Game() {
   // Round length and audible part of it, from the server ("Solo la intro" plays only the start)
   const roundMsRef = useRef(PREVIEW_MS);
   const listenMsRef = useRef(PREVIEW_MS);
+  const humClipUrlRef = useRef(null); // object URL of the relayed hum
+  const humClipIdRef = useRef(null);  // the clip being loaded or shown; a late response for another is dropped
 
   // In person, the song only plays on the creator's device
   const canHearAudio = useCallback(() => {
@@ -192,7 +238,59 @@ export default function Game() {
   const stopAudio = useCallback(() => {
     stopGameAudio();
     audioRef.current = null;
+    setHumAudioPlaying(false);
   }, []);
+
+  const dropHumClip = useCallback(() => {
+    if (humClipUrlRef.current) URL.revokeObjectURL(humClipUrlRef.current);
+    humClipUrlRef.current = null;
+    humClipIdRef.current = null;
+    setHumClipReady(false);
+    setHumClipError(false);
+  }, []);
+
+  // The hummer's preview (capped at HUM_PREVIEW_MS) or the relayed hum, on this device
+  // even in person: it's the hummer's own reminder, or the guessers' clip.
+  const playHumAudio = useCallback((url, maxMs) => {
+    stopGameAudio();
+    const audio = new Audio(url);
+    audioRef.current = audio;
+    _activeAudio = audio;
+    audio.addEventListener("play", () => setHumAudioPlaying(true));
+    audio.addEventListener("pause", () => setHumAudioPlaying(false));
+    audio.addEventListener("ended", () => setHumAudioPlaying(false));
+    if (maxMs) {
+      audio.addEventListener("timeupdate", () => {
+        if (audio.currentTime * 1000 >= maxMs) audio.pause();
+      });
+    }
+    audio.play().catch(() => setHumAudioPlaying(false));
+  }, []);
+
+  const loadHumClip = useCallback(async (clipId) => {
+    humClipIdRef.current = clipId;
+    setHumClipError(false);
+    try {
+      const token = getToken();
+      const res = await fetch(`${API_URL}/game/rooms/${roomId}/hum-clip?clip=${encodeURIComponent(clipId)}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error();
+      const blob = await res.blob();
+      if (humClipIdRef.current !== clipId) return;
+      if (humClipUrlRef.current) URL.revokeObjectURL(humClipUrlRef.current);
+      humClipUrlRef.current = URL.createObjectURL(blob);
+      setHumClipReady(true);
+      playHumAudio(humClipUrlRef.current);
+    } catch {
+      if (humClipIdRef.current === clipId) setHumClipError(true);
+    }
+  }, [roomId, playHumAudio]);
+
+  const handleHumRecording = (recording) => {
+    setHumRecording(recording);
+    if (recording) stopAudio();
+  };
 
   // Plays the preview starting at `offset` seconds (used to resume after
   // "Seguir escuchando"). The round never lasts more than its length (30s),
@@ -252,13 +350,13 @@ export default function Game() {
 
   // Countdown bar for the THINKING phase. `remainingMs` < THINK_MS when
   // syncing after a reconnect.
-  const startThinkCountdown = useCallback((remainingMs = THINK_MS) => {
+  const startThinkCountdown = useCallback((remainingMs = THINK_MS, totalMs = THINK_MS) => {
     if (thinkIntervalRef.current) clearInterval(thinkIntervalRef.current);
     const startTime = Date.now();
-    setThinkTime(Math.max((remainingMs / THINK_MS) * 100, 0));
+    setThinkTime(Math.max((remainingMs / totalMs) * 100, 0));
     thinkIntervalRef.current = setInterval(() => {
       const left = remainingMs - (Date.now() - startTime);
-      setThinkTime(Math.max((left / THINK_MS) * 100, 0));
+      setThinkTime(Math.max((left / totalMs) * 100, 0));
       if (left <= 0) {
         clearInterval(thinkIntervalRef.current);
         thinkIntervalRef.current = null;
@@ -344,6 +442,7 @@ export default function Game() {
     const toastTimers = toastTimersRef.current;
 
     function applyVariant(data) {
+      if ("humAvailable" in data) setHumAvailable(!!data.humAvailable);
       if (!data.variant) return;
       setVariant(data.variant);
       roundMsRef.current = (data.roundSeconds || PREVIEW_MS / 1000) * 1000;
@@ -369,8 +468,49 @@ export default function Game() {
       }
     }
 
+    // A "Tarareala vos" phase: hum_turn / hum_valid messages and the state sync
+    function applyHumPhase(data, guessing) {
+      const u = userRef.current;
+      const isMe = !!u && data.hummerId === u.id;
+      setPhase(guessing ? (isMe ? PHASES.HUM_DONE : PHASES.GUESSING) : (isMe ? PHASES.HUMMING : PHASES.HUM_WAIT));
+      setHumTurn({
+        hummerId: data.hummerId,
+        hummerName: data.hummerName,
+        attemptsLeft: data.attemptsLeft,
+        relay: !!data.relay,
+        clipId: data.clipId || null,
+        triesLeft: data.triesLeft || 0,
+        song: data.song || null,
+        previewUrl: data.previewUrl || null,
+      });
+      setSongInfo(null);
+      setRoundResult(null);
+      setHumWin(null);
+      setAnswerBusy(false);
+      setHumRecording(false);
+      setStopperName(data.hummerName);
+      if (data.previewUrl) previewUrlRef = data.previewUrl;
+      const totalMs = (data.phaseSeconds || HUM_MS / 1000) * 1000;
+      const remainingMs = (data.remaining ?? totalMs / 1000) * 1000;
+      if (data.checking) {
+        setCheckingName(data.hummerName);
+        setThinkTime(Math.max((remainingMs / totalMs) * 100, 0));
+      } else {
+        setCheckingName(null);
+        startThinkCountdown(remainingMs, totalMs);
+      }
+      if (guessing && !isMe && data.relay && data.clipId) loadHumClip(data.clipId);
+    }
+
     function applyRoundEnd(data) {
       const u = userRef.current;
+      if (data.previewUrl) previewUrlRef = data.previewUrl;
+      dropHumClip();
+      setHumTurn(null);
+      setHumRecording(false);
+      setHumWin(data.type === "round_won" && data.hummerName
+        ? { hummerName: data.hummerName, points: data.points, hummerPoints: data.hummerPoints }
+        : null);
       setPhase(PHASES.ROUND_END);
       setSongInfo(data.song);
       setScores(data.scores);
@@ -386,9 +526,10 @@ export default function Game() {
         setRoundResult("lost");
         setWinnerName(null);
         setWinMethod(null);
-        setRoundNotice(data.reason
-          ? wrongAnswerText(data.reason, data.username, !!u && data.userId === u.id, data.guess, data.eliminated)
-          : null);
+        const mine = !!u && data.userId === u.id;
+        setRoundNotice((data.reason === "hum_limit" || data.reason === "hum_original") && mine && data.message
+          ? data.message
+          : data.reason ? wrongAnswerText(data.reason, data.username, mine, data.guess, data.eliminated) : null);
       }
     }
 
@@ -411,9 +552,13 @@ export default function Game() {
       setRoundNotice(null);
       setAnswerBusy(false);
       setCheckingName(null);
+      setHumTurn(null);
+      dropHumClip();
       if (data.previewUrl) previewUrlRef = data.previewUrl;
 
-      if (data.state === "PLAYING") {
+      if (data.state === "HUMMING" || data.state === "GUESSING") {
+        applyHumPhase(data, data.state === "GUESSING");
+      } else if (data.state === "PLAYING") {
         setPhase(PHASES.PLAYING);
         setSongInfo(null);
         setRoundResult(null);
@@ -513,6 +658,66 @@ export default function Game() {
             playPreview(data.previewUrl);
             break;
 
+          case "hum_turn":
+            clearAllTimers();
+            stopAudio();
+            dropHumClip();
+            setGameResult(null);
+            setGameOver(null);
+            setChallenge(false);
+            setRoundNotice(null);
+            previewUrlRef = null;
+            applyVariant(data);
+            applyHumPhase(data, false);
+            break;
+
+          case "hum_checking":
+            if (thinkIntervalRef.current) {
+              clearInterval(thinkIntervalRef.current);
+              thinkIntervalRef.current = null;
+            }
+            setCheckingName(data.hummerName);
+            break;
+
+          case "hum_retry": {
+            const u = userRef.current;
+            const isMe = !!u && data.hummerId === u.id;
+            const heard = guessText(data.heard);
+            setCheckingName(null);
+            setAnswerBusy(false);
+            setHumTurn((prev) => (prev ? { ...prev, attemptsLeft: data.attemptsLeft } : prev));
+            const missed = data.original ? data.message : heard ? `Tu tarareo sonó a ${heard}, pero no era.` : "No reconocimos la canción en tu tarareo.";
+            setRoundNotice(isMe
+              ? `${missed} Te queda ${attemptsText(data.attemptsLeft)} más`
+              : `No reconocimos el tarareo de ${data.hummerName}. Le queda ${attemptsText(data.attemptsLeft)} más`);
+            startThinkCountdown((data.remaining ?? HUM_MS / 1000) * 1000, HUM_MS);
+            break;
+          }
+
+          case "hum_resume":
+            // The recording couldn't be analyzed: not counted, the clock goes on
+            setCheckingName(null);
+            setAnswerBusy(false);
+            startThinkCountdown((data.remaining ?? 0) * 1000, HUM_MS);
+            break;
+
+          case "hum_valid":
+            stopAudio();
+            setRoundNotice(null);
+            applyHumPhase(data, true);
+            break;
+
+          case "guess_wrong": {
+            const u = userRef.current;
+            const isMe = !!u && data.userId === u.id;
+            if (isMe) {
+              setAnswerBusy(false);
+              setHumTurn((prev) => (prev ? { ...prev, triesLeft: data.triesLeft } : prev));
+            }
+            setRoundNotice(missText("wrong", data.username, isMe, data.guess));
+            break;
+          }
+
           case "player_stopped": {
             const u = userRef.current;
             clearAllTimers();
@@ -595,6 +800,8 @@ export default function Game() {
           case "back_to_lobby":
             clearAllTimers();
             stopAudio();
+            dropHumClip();
+            setHumTurn(null);
             setPhase(PHASES.LOBBY);
             setSongInfo(null);
             setProgress(0);
@@ -717,6 +924,7 @@ export default function Game() {
       }
       clearAllTimers();
       stopAudio();
+      dropHumClip();
       toastTimers.forEach(clearTimeout);
       toastTimers.clear();
       setToasts([]);
@@ -761,6 +969,7 @@ export default function Game() {
   const handleHum = async (blob, filename) => {
     if (answerBusy) return;
     setAnswerBusy(true);
+    if (humTurn) stopAudio();
     setError(null);
     const formData = new FormData();
     formData.append("audio", blob, filename);
@@ -780,6 +989,12 @@ export default function Game() {
       setError("No se pudo enviar el tarareo");
       setAnswerBusy(false);
     }
+  };
+
+  const toggleHumAudio = (url, maxMs) => {
+    const audio = audioRef.current;
+    if (audio && !audio.paused) audio.pause();
+    else if (url) playHumAudio(url, maxMs);
   };
 
   const handleKeepListening = () => {
@@ -822,6 +1037,51 @@ export default function Game() {
 
   const creatorName = players.find((p) => p.isCreator)?.username || "el creador";
   const variantInfo = variantById(variant);
+  const humIt = variant === "hum_it";
+  const minPlayers = humIt ? 2 : 1;
+
+  // "Tarareala vos": who hums, and who ran out of picks
+  const humChips = (
+    <div className="game-players-list game-players-inline">
+      {players.map((p) => {
+        const hummer = humTurn && p.id === humTurn.hummerId;
+        return (
+          <div
+            key={p.id}
+            className={`game-player-chip mini${hummer ? " hum-it-hummer" : !p.canStop ? " eliminated" : ""}${p.connected === false ? " disconnected" : ""}`}
+          >
+            {hummer && <span aria-hidden="true">🎙️ </span>}
+            {p.username}
+            {p.connected === false && <span className="game-player-offline">(desconectado)</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  const humCountdown = (
+    <div className="game-replay">
+      <div className="game-progress-bar game-progress-countdown">
+        <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
+      </div>
+    </div>
+  );
+
+  const humSongCard = humTurn?.song && (
+    <div className="game-song-card hum-it-song">
+      {humTurn.song.cover && <img src={humTurn.song.cover} alt="" className="game-song-cover" />}
+      <div className="game-song-info">
+        <span className="game-song-title">{humTurn.song.title}</span>
+        <span className="game-song-artist">{humTurn.song.artist}</span>
+      </div>
+    </div>
+  );
+
+  const leaveButton = (
+    <button type="button" className="game-leave-btn" onClick={handleLeave}>
+      {isAdmin ? "Cerrar la sala" : "Salir de la sala"}
+    </button>
+  );
 
   return (
     <div className="game-page">
@@ -858,7 +1118,7 @@ export default function Game() {
             <div className="game-rules">
               <p className="game-rules-title">Cómo se juega</p>
               <ul className="game-rules-list">
-                {GAME_RULES.map((rule) => <li key={rule}>{rule}</li>)}
+                {(humIt ? HUM_IT_RULES : GAME_RULES).map((rule) => <li key={rule}>{rule}</li>)}
                 {variantInfo.rule && <li className="variant-rule">{variantInfo.emoji} {variantInfo.rule}</li>}
               </ul>
             </div>
@@ -905,20 +1165,23 @@ export default function Game() {
             <div className="game-mode-section">
               <p className="game-genres-label">Variante:</p>
               <div className="variant-options">
-                {VARIANTS.map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    className={`game-mode-card variant-card${variant === v.id ? " game-mode-selected" : ""}${isAdmin ? "" : " readonly"}`}
-                    onClick={() => handleSetVariant(v.id)}
-                    disabled={!isAdmin}
-                    aria-pressed={variant === v.id}
-                  >
-                    <span className="game-mode-emoji" aria-hidden="true">{v.emoji}</span>
-                    <span className="game-mode-label">{v.label}</span>
-                    <span className="game-mode-desc">{v.description}</span>
-                  </button>
-                ))}
+                {VARIANTS.map((v) => {
+                  const unavailable = v.needsHum && !humAvailable;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      className={`game-mode-card variant-card${variant === v.id ? " game-mode-selected" : ""}${isAdmin ? "" : " readonly"}`}
+                      onClick={() => handleSetVariant(v.id)}
+                      disabled={!isAdmin || unavailable}
+                      aria-pressed={variant === v.id}
+                    >
+                      <span className="game-mode-emoji" aria-hidden="true">{v.emoji}</span>
+                      <span className="game-mode-label">{v.label}</span>
+                      <span className="game-mode-desc">{unavailable ? "El reconocimiento por tarareo no está disponible." : v.description}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -950,10 +1213,13 @@ export default function Game() {
                 <button
                   className="btn btn-record"
                   onClick={handleStart}
-                  disabled={players.length < 1}
+                  disabled={players.length < minPlayers}
                 >
                   Empezar
                 </button>
+                {players.length < minPlayers && (
+                  <p className="game-hint">Para Tarareala vos hacen falta al menos 2 jugadores.</p>
+                )}
               </>
             )}
 
@@ -1066,6 +1332,115 @@ export default function Game() {
           </>
         )}
 
+        {/* HUMMING: my turn to hum ("Tarareala vos") */}
+        {phase === PHASES.HUMMING && humTurn && (
+          <>
+            <p className="game-prompt">🎙️ Te toca tararear</p>
+            <p className="game-hint">Solo vos ves la canción. Escuchá un pedacito si querés y después tarareala sin decir la letra ni el nombre.</p>
+            {humSongCard}
+            {humTurn.previewUrl && (
+              <button
+                type="button"
+                className="btn game-reveal-toggle"
+                onClick={() => toggleHumAudio(humTurn.previewUrl, HUM_PREVIEW_MS)}
+                disabled={answerBusy || !!checkingName || humRecording}
+              >
+                {humAudioPlaying ? "⏸ Pausar" : "▶ Escuchar un pedacito"}
+              </button>
+            )}
+            {mode === "in_person" && (
+              <p className="game-mode-hint">🎧 Escuchala con auriculares o bajito: los demás están al lado.</p>
+            )}
+            {humCountdown}
+            {humTurn.attemptsLeft === 1 && <p className="game-hint">Último intento</p>}
+            {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
+            <AnswerInput
+              humOnly
+              humEnabled
+              onHum={handleHum}
+              onRecordingChange={handleHumRecording}
+              busy={answerBusy || !!checkingName}
+              busyText="Analizando tu tarareo..."
+            />
+            {humChips}
+            {leaveButton}
+          </>
+        )}
+
+        {/* HUM_WAIT: someone else is humming */}
+        {phase === PHASES.HUM_WAIT && humTurn && (
+          <>
+            <div className="game-listening hum-it-mic" aria-hidden="true">🎙️</div>
+            <p className="game-waiting-text">
+              {checkingName
+                ? `Analizando el tarareo de ${checkingName}...`
+                : mode === "in_person"
+                  ? `Le toca tararear a ${humTurn.hummerName}: escuchalo en vivo`
+                  : `Le toca tararear a ${humTurn.hummerName}...`}
+            </p>
+            {humCountdown}
+            {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
+            {humChips}
+            {leaveButton}
+          </>
+        )}
+
+        {/* GUESSING: the hum was validated, I guess */}
+        {phase === PHASES.GUESSING && humTurn && (
+          <>
+            <p className="game-prompt">¿Qué canción tarareó {humTurn.hummerName}?</p>
+            {humTurn.relay && humClipError ? (
+              <>
+                <p className="answer-error">No se pudo cargar el tarareo.</p>
+                <button type="button" className="btn game-reveal-toggle" onClick={() => loadHumClip(humTurn.clipId)}>
+                  Reintentar
+                </button>
+              </>
+            ) : humTurn.relay ? (
+              <button
+                type="button"
+                className="btn game-reveal-toggle"
+                onClick={() => toggleHumAudio(humClipUrlRef.current)}
+                disabled={!humClipReady}
+              >
+                {!humClipReady ? "Cargando el tarareo..." : humAudioPlaying ? "⏸ Pausar el tarareo" : "▶ Escuchar el tarareo"}
+              </button>
+            ) : (
+              <p className="game-mode-hint">🔊 {humTurn.hummerName} tarareó en vivo: ¡adiviná!</p>
+            )}
+            {humCountdown}
+            {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
+            {humTurn.triesLeft > 0 ? (
+              <>
+                <AnswerInput
+                  onPick={handleAnswer}
+                  humEnabled={false}
+                  busy={answerBusy}
+                  busyText="Validando tu respuesta..."
+                />
+                <p className="game-hint">Te queda {attemptsText(humTurn.triesLeft)}</p>
+              </>
+            ) : (
+              <p className="game-hint">Ya usaste tus intentos: esperá a los demás</p>
+            )}
+            {humChips}
+            {leaveButton}
+          </>
+        )}
+
+        {/* HUM_DONE: my hum was validated, the others guess */}
+        {phase === PHASES.HUM_DONE && humTurn && (
+          <>
+            <p className="game-prompt">🎶 ¡Tu tarareo valió!</p>
+            <p className="game-waiting-text">Los demás están adivinando...</p>
+            {humSongCard}
+            {humCountdown}
+            {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
+            {humChips}
+            {leaveButton}
+          </>
+        )}
+
         {/* ROUND_END */}
         {phase === PHASES.ROUND_END && (
           <>
@@ -1081,7 +1456,16 @@ export default function Game() {
                       <polyline points="22 4 12 14.01 9 11.01" />
                     </svg>
                   </div>
-                  <p className="game-congrats">{winnerName} adivinó{winMethod === "hum" ? " tarareando" : ""}!</p>
+                  {humWin ? (
+                    <>
+                      <p className="game-congrats">¡{winnerName} adivinó el tarareo de {humWin.hummerName}!</p>
+                      <p className="game-round-notice">
+                        +{humWin.points} para {winnerName}{humWin.hummerPoints ? `, +${humWin.hummerPoints} para ${humWin.hummerName}` : ""}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="game-congrats">{winnerName} adivinó{winMethod === "hum" ? " tarareando" : ""}!</p>
+                  )}
                 </>
               ) : (
                 <>

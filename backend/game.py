@@ -9,7 +9,7 @@ import logging
 
 import httpx
 import jwt
-from fastapi import APIRouter, HTTPException, Depends, Query, WebSocket, WebSocketDisconnect, UploadFile, File, Form
+from fastapi import APIRouter, HTTPException, Depends, Query, WebSocket, WebSocketDisconnect, UploadFile, File, Form, Response
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
@@ -56,14 +56,16 @@ ROOM_MODES = (MODE_IN_PERSON, MODE_ONLINE)
 # Game variants (#80). The creator picks one in the lobby (or the player in solo):
 # "intro" only plays the first INTRO_SECONDS of the song, "artist" asks for the
 # artist instead of the song, "decade" for the decade it came out, and in
-# "sudden_death" (rooms only) the first miss knocks a player out.
+# "sudden_death" (rooms only) the first miss knocks a player out. "hum_it" (rooms
+# only, #79) is "Tarareala vos", see below.
 VARIANT_NORMAL = "normal"
 VARIANT_INTRO = "intro"
 VARIANT_ARTIST = "artist"
 VARIANT_DECADE = "decade"
 VARIANT_SUDDEN_DEATH = "sudden_death"
+VARIANT_HUM_IT = "hum_it"
 SOLO_VARIANTS = (VARIANT_NORMAL, VARIANT_INTRO, VARIANT_ARTIST, VARIANT_DECADE)
-ROOM_VARIANTS = SOLO_VARIANTS + (VARIANT_SUDDEN_DEATH,)
+ROOM_VARIANTS = SOLO_VARIANTS + (VARIANT_SUDDEN_DEATH, VARIANT_HUM_IT)
 INTRO_SECONDS = 3         # audio heard per round in "intro"
 INTRO_ROUND_SECONDS = 15  # time to press PARAR in "intro" (the rest is silence)
 DECADES = (1970, 1980, 1990, 2000, 2010, 2020)
@@ -84,6 +86,39 @@ NO_HUM_VARIANTS = (VARIANT_ARTIST, VARIANT_DECADE)
 
 def _hum_enabled(variant: str) -> bool:
     return recognition.is_configured() and variant not in NO_HUM_VARIANTS
+
+
+# "Tarareala vos" (#79). Each round one player, the hummer (in join order, skipping the
+# disconnected), is the only one who gets the song, with its preview to remember it.
+# They have HUM_SECONDS per attempt to hum it; ACRCloud must recognize the round's song
+# (_same_song), with HUM_ATTEMPTS attempts, or the turn passes and nobody scores. A
+# recording ACRCloud couldn't analyze (too short, service error) isn't an attempt; a
+# recognition quota reached (#90) passes the turn, since that hummer can't go on.
+# Once validated, the rest have GUESS_SECONDS to type it (GUESS_TRIES picks each).
+# Online, the server relays the hum (kept in memory for that round only, served by
+# /rooms/{id}/hum-clip); in person everyone heard it live. The first right guess gives
+# HUM_IT_GUESSER_POINTS to the guesser and HUM_IT_HUMMER_POINTS to the hummer.
+# The hummer knows the song (and could tell it), so a right guess counts like a known
+# song for achievements (no genre, no seconds); the validated hum counts for "Afinado".
+HUM_SECONDS = 45
+HUM_ATTEMPTS = 2
+GUESS_SECONDS = 45
+GUESS_TRIES = 2
+HUM_IT_GUESSER_POINTS = 2
+HUM_IT_HUMMER_POINTS = 1
+HUM_IT_MIN_PLAYERS = 2
+HUM_IT_FEW_PLAYERS = f"Para Tarareala vos hacen falta al menos {HUM_IT_MIN_PLAYERS} jugadores conectados"
+HUM_IT_UNAVAILABLE = "El reconocimiento por tarareo no está disponible"
+# Only a humming match validates the hum: a music match is the original recording
+# played into the mic, which would farm "Afinado" and relay the song itself.
+HUM_IT_ORIGINAL_MESSAGE = "Eso sonó a la grabación original: tarareala vos 🎤"
+# What a relayed hum is served as; anything else goes out as plain bytes
+HUM_CLIP_TYPES = ("audio/webm", "audio/ogg", "audio/mp4", "audio/x-m4a", "audio/aac", "audio/mpeg", "audio/wav")
+
+
+def _clip_type(content_type: str | None) -> str:
+    base = (content_type or "").split(";")[0].strip().lower()
+    return base if base in HUM_CLIP_TYPES else "application/octet-stream"
 
 
 def _decade_of(year: int | None) -> int | None:
@@ -923,6 +958,8 @@ class RoomState:
     LOBBY = "LOBBY"
     PLAYING = "PLAYING"
     THINKING = "THINKING"
+    HUMMING = "HUMMING"    # hum_it: the hummer is recording
+    GUESSING = "GUESSING"  # hum_it: the hum was validated, the rest guess
     ROUND_END = "ROUND_END"
     GAME_OVER = "GAME_OVER"  # sudden death ended: only back to the lobby from here
 
@@ -976,6 +1013,17 @@ class RoomState:
         self.first_track_id: int | None = first_track_id
         # Deezer ids already played in this room, so a song doesn't repeat (#100)
         self.played_ids: list[int] = []
+        # "Tarareala vos" (#79): this round's hummer (and their seat in join order, to
+        # rotate even if they leave), hum attempts left, when the phase ends, the
+        # guessers' picks left and pending lookups, and the relayed hum.
+        self.hummer_id: int | None = None
+        self.hummer_name: str | None = None
+        self.hummer_pos: int = 0
+        self.hum_attempts_left: int = 0
+        self.phase_deadline: float = 0.0
+        self.guess_tries: dict[int, int] = {}
+        self.guess_pending: set[int] = set()
+        self.hum_clip: dict | None = None
 
     # ── Player management ──
 
@@ -1041,6 +1089,7 @@ class RoomState:
         # If the stopper disconnected during THINKING, it counts as a wrong answer
         if self.state == self.THINKING and self.stopper_id == user_id:
             await self._wrong_answer(user_id, "disconnect", username=pc.username)
+        await self._hum_it_player_gone(user_id)
         if self.players:
             await self.broadcast_player_list()
 
@@ -1119,6 +1168,7 @@ class RoomState:
             rooms.pop(self.room_id, None)
             logger.info("room=%s removed (no players left)", self.room_id)
             return
+        await self._hum_it_player_gone(user_id)
         await self.broadcast_player_list()
         await self._end_if_last_standing()
 
@@ -1188,6 +1238,8 @@ class RoomState:
             msg["thinkSeconds"] = THINK_SECONDS
             msg["checking"] = self.think_paused_remaining is not None
             msg["humEnabled"] = _hum_enabled(self.variant)
+        elif self.state in (self.HUMMING, self.GUESSING):
+            msg.update(self._hum_turn_info(pc))
         elif self.state in (self.ROUND_END, self.GAME_OVER) and self.last_round_msg:
             msg["round"] = self.last_round_msg
         return msg
@@ -1205,6 +1257,7 @@ class RoomState:
     def _variant_info(self) -> dict:
         return {
             "variant": self.variant,
+            "humAvailable": recognition.is_configured(),
             "listenSeconds": _listen_seconds(self.variant),
             "roundSeconds": _round_seconds(self.variant),
         }
@@ -1213,12 +1266,18 @@ class RoomState:
         """Creator picks the game variant (#80). Only while in the lobby."""
         if self.state != self.LOBBY or variant not in ROOM_VARIANTS or variant == self.variant:
             return
+        if variant == VARIANT_HUM_IT and not recognition.is_configured():
+            await self._send_creator_error(HUM_IT_UNAVAILABLE)
+            return
         self.variant = variant
         logger.info("room=%s variant=%s", self.room_id, variant)
         await self.broadcast({"type": "variant", **self._variant_info()})
 
     async def start_game(self, genre_ids: list[int]):
         if self.state != self.LOBBY:
+            return
+        if self.variant == VARIANT_HUM_IT and self._connected_count() < HUM_IT_MIN_PLAYERS:
+            await self._send_creator_error(HUM_IT_FEW_PLAYERS)
             return
         self.selected_genres = genre_ids
         self.state = self.PLAYING
@@ -1227,6 +1286,8 @@ class RoomState:
         self.rounds_played = 0
         self.eliminated_order = []
         self.starting_players = len(self.players)
+        self.hummer_id = None
+        self.hummer_pos = 0
         logger.info(
             "room=%s game started: players=%d genres=%s variant=%s",
             self.room_id, len(self.players), genre_ids or "all", self.variant,
@@ -1283,12 +1344,22 @@ class RoomState:
             self.state = self.LOBBY
             await self._save_and_send_results(pending)
             return
+        hummer = self._next_hummer() if self.variant == VARIANT_HUM_IT else None
+        if self.variant == VARIANT_HUM_IT and hummer is None:
+            logger.info("room=%s hum_it: not enough players connected, back to the lobby", self.room_id)
+            await self.broadcast({"type": "error", "message": HUM_IT_FEW_PLAYERS})
+            await self.back_to_lobby()
+            return
 
         self.current_song = track
         self.current_genre = 0 if first is not None else genre_id
         self.current_is_challenge = first is not None
         self.stopper_id = None
         self.listened_seconds = 0.0
+        if hummer is not None:
+            self.resumed_at = None
+            await self._start_hum_turn(hummer)
+            return
         self.resumed_at = time.time()
 
         await self.broadcast({
@@ -1378,6 +1449,9 @@ class RoomState:
 
     async def player_answer(self, user_id: int, data: dict):
         """Typed answer: the Deezer track (or artist, or decade, per the variant) the stopper picked."""
+        if self.variant == VARIANT_HUM_IT:
+            await self._guess(user_id, data)
+            return
         if not self._can_answer(user_id):
             return
         answer = _parse_answer(self.variant, data)
@@ -1569,6 +1643,7 @@ class RoomState:
         self.think_paused_remaining = None
         self.last_round_msg = None
         self.eliminated_order = []
+        self.hum_clip = None
         for pc in self.players.values():
             pc.can_stop = True
             pc.has_stopped = False
@@ -1632,14 +1707,295 @@ class RoomState:
         self.answer_pending = False
         self.think_paused_remaining = None
         self.last_round_msg = None
+        self.guess_tries = {}
+        self.guess_pending = set()
+        self.hum_clip = None
 
     def _song_info(self) -> dict:
         return _public_song(self.current_song) if self.current_song else {}
 
     async def _broadcast_round_end(self, msg: dict):
+        if self.variant == VARIANT_HUM_IT and self.current_song:
+            # Only the hummer had it: the others need it for the reveal
+            msg["previewUrl"] = self.current_song["preview_url"]
         self.last_round_msg = msg
         self.rounds_played += 1
         await self.broadcast(msg)
+
+    # ── "Tarareala vos" (#79) ──
+
+    def _connected_count(self) -> int:
+        return sum(1 for p in self.players.values() if p.connected)
+
+    async def _send_creator_error(self, message: str):
+        creator = self.players.get(self.creator_id)
+        if not creator or not creator.connected:
+            return
+        try:
+            await creator.ws.send_json({"type": "error", "message": message})
+        except Exception:
+            pass
+
+    def _next_hummer(self) -> PlayerConnection | None:
+        """The next connected player in join order after the last hummer, or None if
+        fewer than HUM_IT_MIN_PLAYERS are connected (someone has to guess)."""
+        if self._connected_count() < HUM_IT_MIN_PLAYERS:
+            return None
+        ids = list(self.players)
+        if self.hummer_id is None:
+            start = 0
+        elif self.hummer_id in self.players:
+            start = ids.index(self.hummer_id) + 1
+        else:
+            # They left: whoever took their seat in the order goes next
+            start = self.hummer_pos
+        for k in range(len(ids)):
+            pc = self.players[ids[(start + k) % len(ids)]]
+            if pc.connected:
+                return pc
+        return None
+
+    def _phase_remaining(self) -> float:
+        if self.think_paused_remaining is not None:
+            return self.think_paused_remaining
+        return max(self.phase_deadline - time.time(), 0)
+
+    def _hum_turn_info(self, pc: PlayerConnection) -> dict:
+        """What `pc` sees of the hum turn. Only the hummer gets the song."""
+        info = {
+            "hummerId": self.hummer_id,
+            "hummerName": self.hummer_name,
+            "remaining": self._phase_remaining(),
+            "phaseSeconds": HUM_SECONDS if self.state == self.HUMMING else GUESS_SECONDS,
+            "attemptsLeft": self.hum_attempts_left,
+            "checking": self.state == self.HUMMING and self.answer_pending,
+            "relay": self.hum_clip is not None,
+            "clipId": self.hum_clip["id"] if self.hum_clip else None,
+            "triesLeft": self.guess_tries.get(pc.user_id, 0),
+        }
+        if pc.user_id == self.hummer_id and self.current_song:
+            info["song"] = _public_song(self.current_song)
+            info["previewUrl"] = self.current_song["preview_url"]
+        return info
+
+    async def _send_each(self, build):
+        """Send every connected player their own message, build(pc)."""
+        for pc in list(self.players.values()):
+            if not pc.connected:
+                continue
+            try:
+                await pc.ws.send_json(build(pc))
+            except Exception as e:
+                logger.info("room=%s user_id=%s send failed: %s", self.room_id, pc.user_id, e)
+
+    async def _start_hum_turn(self, hummer: PlayerConnection):
+        self.state = self.HUMMING
+        self.hummer_id = hummer.user_id
+        self.hummer_name = hummer.username
+        self.hummer_pos = list(self.players).index(hummer.user_id)
+        self.hum_attempts_left = HUM_ATTEMPTS
+        self.phase_deadline = time.time() + HUM_SECONDS
+        self.think_paused_remaining = None
+        for pc in self.players.values():
+            pc.can_stop = pc.user_id != hummer.user_id
+        logger.info("room=%s hum_it turn: hummer user_id=%s", self.room_id, hummer.user_id)
+        await self.broadcast_player_list()
+        await self._send_each(lambda pc: {"type": "hum_turn", **self._variant_info(), **self._hum_turn_info(pc)})
+        self._cancel_play_timer()
+        self._play_timer = asyncio.create_task(self._hum_timeout(HUM_SECONDS))
+
+    def _still_humming(self, user_id: int, song: dict) -> bool:
+        return self.state == self.HUMMING and self.hummer_id == user_id and self.current_song is song
+
+    async def hummer_hum(self, user_id: int, content: bytes, audio: UploadFile) -> dict:
+        """The hummer's recording, from the REST endpoint: {valid, attemptsLeft}.
+
+        The clock pauses while ACRCloud analyzes it. A recording it couldn't analyze
+        isn't an attempt (the HTTPException reaches the client and the clock resumes);
+        a recognition quota reached passes the turn.
+        """
+        if self.state != self.HUMMING or self.hummer_id != user_id or self.answer_pending or self.current_song is None:
+            raise HTTPException(status_code=409, detail="No es tu turno para tararear")
+        song = self.current_song
+        pc = self.players[user_id]
+        self.answer_pending = True
+        self.think_paused_remaining = self._phase_remaining()
+        self._cancel_play_timer()
+        await self.broadcast({"type": "hum_checking", "hummerId": user_id, "hummerName": pc.username})
+        try:
+            matches = await _identify_hum(content, audio, user_id)
+        except HTTPException as e:
+            if not self._still_humming(user_id, song):
+                raise HTTPException(status_code=409, detail="La ronda ya cambió")
+            self.answer_pending = False
+            if e.status_code == 429:
+                logger.info("room=%s hum_it user_id=%s recognition limit reached, turn passes", self.room_id, user_id)
+                await self._end_hum_turn("hum_limit", message=e.detail)
+                return {"valid": False, "attemptsLeft": 0}
+            await self._resume_hum(self.think_paused_remaining)
+            raise
+        if not self._still_humming(user_id, song):
+            raise HTTPException(status_code=409, detail="La ronda ya cambió")
+        self.answer_pending = False
+        self.think_paused_remaining = None
+        hummed = [m for m in matches if m.get("score", 0) <= achievements.HUMMING_MAX_SCORE]
+        if any(_same_song(song, m) for m in hummed):
+            await self._hum_validated(pc, content, audio)
+            return {"valid": True, "attemptsLeft": self.hum_attempts_left}
+        original = any(_same_song(song, m) for m in matches)
+        self.hum_attempts_left -= 1
+        logger.info("room=%s hum_it user_id=%s hum not validated (%d matches, original=%s, %d attempts left)",
+                    self.room_id, user_id, len(matches), original, self.hum_attempts_left)
+        if self.hum_attempts_left <= 0:
+            await self._end_hum_turn("hum_original" if original else "hum_failed",
+                                     message=HUM_IT_ORIGINAL_MESSAGE if original else None)
+            return {"valid": False, "attemptsLeft": 0}
+        heard = None if original else _guess_info(matches[0]) if matches else None
+        self.phase_deadline = time.time() + HUM_SECONDS
+        self._play_timer = asyncio.create_task(self._hum_timeout(HUM_SECONDS))
+        await self._send_each(lambda p: {
+            "type": "hum_retry", "hummerId": user_id, "hummerName": pc.username,
+            "attemptsLeft": self.hum_attempts_left, "remaining": HUM_SECONDS,
+            # What ACRCloud heard is only for the hummer (it was a wrong song anyway)
+            **({"heard": heard} if p.user_id == user_id else {}),
+            **({"original": True, "message": HUM_IT_ORIGINAL_MESSAGE} if original and p.user_id == user_id else {}),
+        })
+        return {"valid": False, "attemptsLeft": self.hum_attempts_left}
+
+    async def _resume_hum(self, remaining: float | None):
+        remaining = remaining if remaining is not None else HUM_SECONDS
+        self.think_paused_remaining = None
+        self.phase_deadline = time.time() + remaining
+        self._cancel_play_timer()
+        self._play_timer = asyncio.create_task(self._hum_timeout(remaining))
+        await self.broadcast({"type": "hum_resume", "remaining": remaining})
+
+    async def _hum_validated(self, hummer: PlayerConnection, content: bytes, audio: UploadFile):
+        self._check_achievements(hummer, _hit(self.mode, "hum", self.current_song.get("id"), None, None))
+        if self.mode == MODE_ONLINE:
+            self.hum_clip = {"id": secrets.token_urlsafe(8), "content": content, "type": _clip_type(audio.content_type)}
+        self.state = self.GUESSING
+        self.phase_deadline = time.time() + GUESS_SECONDS
+        self.guess_tries = {uid: GUESS_TRIES for uid in self.players if uid != hummer.user_id}
+        self.guess_pending = set()
+        logger.info("room=%s hum_it user_id=%s hum validated, relay=%s", self.room_id, hummer.user_id, self.hum_clip is not None)
+        await self._send_each(lambda pc: {"type": "hum_valid", **self._hum_turn_info(pc)})
+        self._cancel_think_timer()
+        self._think_timer = asyncio.create_task(self._guess_timeout(GUESS_SECONDS))
+
+    def _guessers_left(self) -> bool:
+        return any(self.guess_tries.get(uid, 0) > 0 for uid in self.players if uid != self.hummer_id)
+
+    async def _guess(self, user_id: int, data: dict):
+        """A guesser's typed answer. The first right one wins the round."""
+        if (
+            self.state != self.GUESSING or user_id == self.hummer_id or user_id not in self.players
+            or self.guess_tries.get(user_id, 0) <= 0 or user_id in self.guess_pending
+        ):
+            return
+        answer = _parse_answer(self.variant, data)
+        if answer is None:
+            return
+        song = self.current_song
+        self.guess_pending.add(user_id)
+        try:
+            verdict = await _check_answer(self.variant, song, answer)
+        finally:
+            if self.current_song is song:
+                self.guess_pending.discard(user_id)
+        if self.state != self.GUESSING or self.current_song is not song:
+            return
+        pc = self.players.get(user_id)
+        if pc is None:
+            return
+        if verdict is not None and verdict[0]:
+            await self._hum_it_won(pc)
+            return
+        if verdict is None:
+            try:
+                await pc.ws.send_json({"type": "error", "message": "No se pudo validar la respuesta. Probá de nuevo"})
+            except Exception:
+                pass
+        else:
+            self.guess_tries[user_id] -= 1
+            pc.can_stop = self.guess_tries[user_id] > 0
+            await self.broadcast({
+                "type": "guess_wrong", "userId": user_id, "username": pc.username,
+                "guess": verdict[1], "triesLeft": self.guess_tries[user_id],
+            })
+            await self.broadcast_player_list()
+        if not self._guessers_left():
+            await self._end_hum_turn("no_guesses")
+        elif self._phase_remaining() <= 0 and not self.guess_pending:
+            # The clock ran out during the lookup (and skipped the timeout for it)
+            await self._end_hum_turn("guess_timeout")
+
+    async def _hum_it_won(self, pc: PlayerConnection):
+        self._cancel_think_timer()
+        self._check_achievements(pc, _hit(self.mode, "typed", self.current_song.get("id"), None, None))
+        pc.score += HUM_IT_GUESSER_POINTS
+        hummer = self.players.get(self.hummer_id)
+        if hummer:
+            hummer.score += HUM_IT_HUMMER_POINTS
+        self.state = self.ROUND_END
+        logger.info("room=%s hum_it user_id=%s guessed the hum of user_id=%s", self.room_id, pc.user_id, self.hummer_id)
+        await self._broadcast_round_end({
+            "type": "round_won",
+            "song": self._song_info(),
+            "winnerId": pc.user_id,
+            "winnerName": pc.username,
+            "method": "typed",
+            "points": HUM_IT_GUESSER_POINTS,
+            "hummerId": self.hummer_id,
+            "hummerName": self.hummer_name,
+            "hummerPoints": HUM_IT_HUMMER_POINTS if hummer else 0,
+            "scores": self._scores_list(),
+        })
+
+    async def _end_hum_turn(self, reason: str, message: str | None = None):
+        """The round ends without points: the hum wasn't validated (`reason` hum_failed,
+        hum_original, hum_timeout, hum_limit, hummer_left) or nobody guessed it (guess_timeout, no_guesses)."""
+        self._cancel_play_timer()
+        self._cancel_think_timer()
+        self.think_paused_remaining = None
+        self.state = self.ROUND_END
+        logger.info("room=%s hum_it round lost: %s", self.room_id, reason)
+        extra = {"reason": reason, "userId": self.hummer_id, "username": self.hummer_name, "hummerId": self.hummer_id,
+                 "hummerName": self.hummer_name}
+        if message:
+            extra["message"] = message
+        await self._broadcast_round_end(self._round_lost_msg(**extra))
+
+    async def _hum_it_player_gone(self, user_id: int):
+        """A player disconnected or left: the hummer's turn passes while humming; once
+        guessing, the round ends if nobody is left to guess."""
+        if self.variant != VARIANT_HUM_IT:
+            return
+        if self.state == self.HUMMING and self.hummer_id == user_id:
+            await self._end_hum_turn("hummer_left")
+        elif self.state == self.GUESSING and not self._guessers_left():
+            await self._end_hum_turn("no_guesses")
+
+    async def _hum_timeout(self, delay: float):
+        try:
+            await asyncio.sleep(delay)
+        except asyncio.CancelledError:
+            return
+        self._play_timer = None
+        if self.state != self.HUMMING or self.answer_pending:
+            return
+        await self._end_hum_turn("hum_timeout")
+
+    async def _guess_timeout(self, delay: float):
+        try:
+            await asyncio.sleep(delay)
+        except asyncio.CancelledError:
+            return
+        self._think_timer = None
+        # A pick being looked up wins over the clock: _guess ends the round after it
+        if self.state != self.GUESSING or self.guess_pending:
+            return
+        await self._end_hum_turn("guess_timeout")
 
     # ── Sudden death (#80) ──
 
@@ -1815,6 +2171,10 @@ class RoomState:
         self.rounds_played = 0
         self.played_ids = []
         self.eliminated_order = []
+        self.hummer_id = None
+        self.guess_tries = {}
+        self.guess_pending = set()
+        self.hum_clip = None
 
 
 # Multi-room store
@@ -2038,11 +2398,31 @@ async def room_hum(room_id: str, audio: UploadFile = File(...), user: dict = Dep
     current_room = rooms.get(room_id)
     if not current_room:
         raise HTTPException(status_code=404, detail="Sala no encontrada")
+    if current_room.variant == VARIANT_HUM_IT:
+        # "Tarareala vos": only the hummer hums, the guessers type
+        if current_room.hummer_id != user["id"] or current_room.state != RoomState.HUMMING:
+            raise HTTPException(status_code=409, detail="No es tu turno para tararear")
+        content = await _read_hum(audio)
+        return await current_room.hummer_hum(user["id"], content, audio)
     if current_room.stopper_id != user["id"]:
         raise HTTPException(status_code=409, detail="No es tu turno para responder")
     content = await _read_hum(audio)
     correct = await current_room.player_hum(user["id"], content, audio)
     return {"correct": correct}
+
+
+@router.get("/rooms/{room_id}/hum-clip")
+def room_hum_clip(room_id: str, user: dict = Depends(get_current_user)):
+    """This round's validated hum in "Tarareala vos" online, for the players in the room.
+    It only exists until the next round."""
+    current_room = rooms.get(room_id)
+    clip = current_room.hum_clip if current_room and user["id"] in current_room.players else None
+    if not clip:
+        raise HTTPException(status_code=404, detail="El tarareo ya no está disponible")
+    return Response(
+        content=clip["content"], media_type=clip["type"],
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 # ── WebSocket endpoint (per room) ──
