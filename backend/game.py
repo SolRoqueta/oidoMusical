@@ -42,6 +42,9 @@ PREVIEW_SECONDS = 30  # Max listening time per round (Deezer previews are 30s)
 THINK_SECONDS = 30    # Time the stopper has to type or hum the answer
 RECONNECT_GRACE_SECONDS = 30  # How long a player who drops mid-game (or the creator, anytime) keeps their seat
 ROOM_CLOSED_MESSAGE = "El creador cerró la sala"
+# Seats for players who came through an invite link (#83); friends the creator invited are not capped.
+MAX_ROOM_PLAYERS = 10
+ROOM_FULL_MESSAGE = f"La sala está llena (máximo {MAX_ROOM_PLAYERS} jugadores)."
 
 # Game modes the creator picks in the lobby: in person the song only plays on
 # the creator's device, online it plays on everyone's.
@@ -641,6 +644,8 @@ class RoomState:
         self.creator_id = creator_id
         self.creator_username = creator_username
         self.invited_ids = invited_ids
+        # Users who got access through an invite link (#83), the ones MAX_ROOM_PLAYERS applies to.
+        self.link_ids: set[int] = set()
         self.created_at = time.time()
         self.state: str = self.LOBBY
         self.players: dict[int, PlayerConnection] = {}
@@ -704,6 +709,9 @@ class RoomState:
 
         if self.state != self.LOBBY:
             await _reject_ws(pc.ws, "La partida ya comenzó. Espera a que vuelvan al lobby.", fatal=True)
+            return None
+        if pc.user_id in self.link_ids and len(self.players) >= MAX_ROOM_PLAYERS:
+            await _reject_ws(pc.ws, ROOM_FULL_MESSAGE, fatal=True)
             return None
         self.players[pc.user_id] = pc
         logger.info("room=%s user_id=%s joined (%d players)", self.room_id, pc.user_id, len(self.players))
@@ -1476,14 +1484,13 @@ async def close_room(room_id: str, user: dict = Depends(get_current_user)):
 #
 # Anyone in a room can share a signed link (/room-invite/<token>, valid
 # ROOM_INVITE_EXPIRATION_HOURS hours and only while that room exists). Opening it
-# grants access to that room alone, as if the creator had invited the user.
+# grants access to that room alone, as if the creator had invited the user. The
+# seat cap is checked here as an early answer and again when the WebSocket takes the seat.
 
-MAX_ROOM_PLAYERS = 10
 ROOM_INVITE_INVALID = "El link de la sala no es válido. Pedile a quien te invitó que te comparta uno nuevo."
 ROOM_INVITE_EXPIRED = "El link de la sala venció. Pedile a quien te invitó que te comparta uno nuevo."
 ROOM_INVITE_CLOSED = "La sala ya se cerró. Pedile a quien te invitó que arme una nueva."
 ROOM_INVITE_STARTED = "La partida ya comenzó. Esperá a que vuelvan al lobby y abrí el link de nuevo."
-ROOM_INVITE_FULL = f"La sala está llena (máximo {MAX_ROOM_PLAYERS} jugadores)."
 
 
 def _has_room_access(room: RoomState, user_id: int) -> bool:
@@ -1516,11 +1523,12 @@ def _join_via_invite(room: RoomState, user_id: int):
         return  # Already seated (e.g. reconnecting mid-game)
     if room.state != RoomState.LOBBY:
         raise HTTPException(status_code=409, detail=ROOM_INVITE_STARTED)
-    if _has_room_access(room, user_id):
+    if _has_room_access(room, user_id) and user_id not in room.link_ids:
         return
     if len(room.players) >= MAX_ROOM_PLAYERS:
-        raise HTTPException(status_code=409, detail=ROOM_INVITE_FULL)
+        raise HTTPException(status_code=409, detail=ROOM_FULL_MESSAGE)
     room.invited_ids.add(user_id)
+    room.link_ids.add(user_id)
 
 
 @router.post("/rooms/{room_id}/invite-link")
