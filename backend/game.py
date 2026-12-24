@@ -109,6 +109,9 @@ HUM_IT_HUMMER_POINTS = 1
 HUM_IT_MIN_PLAYERS = 2
 HUM_IT_FEW_PLAYERS = f"Para Tarareala vos hacen falta al menos {HUM_IT_MIN_PLAYERS} jugadores conectados"
 HUM_IT_UNAVAILABLE = "El reconocimiento por tarareo no está disponible"
+# Only a humming match validates the hum: a music match is the original recording
+# played into the mic, which would farm "Afinado" and relay the song itself.
+HUM_IT_ORIGINAL_MESSAGE = "Eso sonó a la grabación original: tarareala vos 🎤"
 # What a relayed hum is served as; anything else goes out as plain bytes
 HUM_CLIP_TYPES = ("audio/webm", "audio/ogg", "audio/mp4", "audio/x-m4a", "audio/aac", "audio/mpeg", "audio/wav")
 
@@ -1835,16 +1838,19 @@ class RoomState:
             raise HTTPException(status_code=409, detail="La ronda ya cambió")
         self.answer_pending = False
         self.think_paused_remaining = None
-        if any(_same_song(song, m) for m in matches):
+        hummed = [m for m in matches if m.get("score", 0) <= achievements.HUMMING_MAX_SCORE]
+        if any(_same_song(song, m) for m in hummed):
             await self._hum_validated(pc, content, audio)
             return {"valid": True, "attemptsLeft": self.hum_attempts_left}
+        original = any(_same_song(song, m) for m in matches)
         self.hum_attempts_left -= 1
-        logger.info("room=%s hum_it user_id=%s hum not validated (%d matches, %d attempts left)",
-                    self.room_id, user_id, len(matches), self.hum_attempts_left)
+        logger.info("room=%s hum_it user_id=%s hum not validated (%d matches, original=%s, %d attempts left)",
+                    self.room_id, user_id, len(matches), original, self.hum_attempts_left)
         if self.hum_attempts_left <= 0:
-            await self._end_hum_turn("hum_failed")
+            await self._end_hum_turn("hum_original" if original else "hum_failed",
+                                     message=HUM_IT_ORIGINAL_MESSAGE if original else None)
             return {"valid": False, "attemptsLeft": 0}
-        heard = _guess_info(matches[0]) if matches else None
+        heard = None if original else _guess_info(matches[0]) if matches else None
         self.phase_deadline = time.time() + HUM_SECONDS
         self._play_timer = asyncio.create_task(self._hum_timeout(HUM_SECONDS))
         await self._send_each(lambda p: {
@@ -1852,6 +1858,7 @@ class RoomState:
             "attemptsLeft": self.hum_attempts_left, "remaining": HUM_SECONDS,
             # What ACRCloud heard is only for the hummer (it was a wrong song anyway)
             **({"heard": heard} if p.user_id == user_id else {}),
+            **({"original": True, "message": HUM_IT_ORIGINAL_MESSAGE} if original and p.user_id == user_id else {}),
         })
         return {"valid": False, "attemptsLeft": self.hum_attempts_left}
 
@@ -1947,7 +1954,7 @@ class RoomState:
 
     async def _end_hum_turn(self, reason: str, message: str | None = None):
         """The round ends without points: the hum wasn't validated (`reason` hum_failed,
-        hum_timeout, hum_limit, hummer_left) or nobody guessed it (guess_timeout, no_guesses)."""
+        hum_original, hum_timeout, hum_limit, hummer_left) or nobody guessed it (guess_timeout, no_guesses)."""
         self._cancel_play_timer()
         self._cancel_think_timer()
         self.think_paused_remaining = None

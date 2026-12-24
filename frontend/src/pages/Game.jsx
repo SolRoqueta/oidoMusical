@@ -79,6 +79,7 @@ function humMissText(reason, name, isMe) {
     case "hum_failed": return isMe ? "No reconocimos la canción en tu tarareo: pasa el turno" : `No reconocimos el tarareo de ${name}: pasa el turno`;
     case "hum_timeout": return isMe ? "Se te acabó el tiempo para tararear" : `A ${name} se le acabó el tiempo para tararear`;
     case "hum_limit": return `El reconocedor no pudo escuchar a ${name} ahora: pasa el turno`;
+    case "hum_original": return isMe ? "Sonó a la grabación original, no a un tarareo: pasa el turno" : `El tarareo de ${name} sonó a la grabación original: pasa el turno`;
     case "hummer_left": return isMe ? "Te desconectaste y pasó tu turno" : `${name} se desconectó y pasó su turno`;
     case "guess_timeout": return isMe ? "Nadie adivinó tu tarareo a tiempo" : `Nadie adivinó a tiempo el tarareo de ${name}`;
     case "no_guesses": return isMe ? "Nadie adivinó tu tarareo" : `Nadie adivinó el tarareo de ${name}`;
@@ -192,6 +193,8 @@ export default function Game() {
   const [humWin, setHumWin] = useState(null);              // round won: { hummerName, points, hummerPoints }
   const [humAudioPlaying, setHumAudioPlaying] = useState(false); // the hummer's preview or the relayed hum
   const [humClipReady, setHumClipReady] = useState(false);
+  const [humClipError, setHumClipError] = useState(false);
+  const [humRecording, setHumRecording] = useState(false); // I'm recording my hum: no preview meanwhile
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
@@ -210,6 +213,7 @@ export default function Game() {
   const roundMsRef = useRef(PREVIEW_MS);
   const listenMsRef = useRef(PREVIEW_MS);
   const humClipUrlRef = useRef(null); // object URL of the relayed hum
+  const humClipIdRef = useRef(null);  // the clip being loaded or shown; a late response for another is dropped
 
   // In person, the song only plays on the creator's device
   const canHearAudio = useCallback(() => {
@@ -240,7 +244,9 @@ export default function Game() {
   const dropHumClip = useCallback(() => {
     if (humClipUrlRef.current) URL.revokeObjectURL(humClipUrlRef.current);
     humClipUrlRef.current = null;
+    humClipIdRef.current = null;
     setHumClipReady(false);
+    setHumClipError(false);
   }, []);
 
   // The hummer's preview (capped at HUM_PREVIEW_MS) or the relayed hum, on this device
@@ -262,6 +268,8 @@ export default function Game() {
   }, []);
 
   const loadHumClip = useCallback(async (clipId) => {
+    humClipIdRef.current = clipId;
+    setHumClipError(false);
     try {
       const token = getToken();
       const res = await fetch(`${API_URL}/game/rooms/${roomId}/hum-clip?clip=${encodeURIComponent(clipId)}`, {
@@ -269,14 +277,20 @@ export default function Game() {
       });
       if (!res.ok) throw new Error();
       const blob = await res.blob();
+      if (humClipIdRef.current !== clipId) return;
       if (humClipUrlRef.current) URL.revokeObjectURL(humClipUrlRef.current);
       humClipUrlRef.current = URL.createObjectURL(blob);
       setHumClipReady(true);
       playHumAudio(humClipUrlRef.current);
     } catch {
-      setError("No se pudo cargar el tarareo");
+      if (humClipIdRef.current === clipId) setHumClipError(true);
     }
   }, [roomId, playHumAudio]);
+
+  const handleHumRecording = (recording) => {
+    setHumRecording(recording);
+    if (recording) stopAudio();
+  };
 
   // Plays the preview starting at `offset` seconds (used to resume after
   // "Seguir escuchando"). The round never lasts more than its length (30s),
@@ -473,6 +487,7 @@ export default function Game() {
       setRoundResult(null);
       setHumWin(null);
       setAnswerBusy(false);
+      setHumRecording(false);
       setStopperName(data.hummerName);
       if (data.previewUrl) previewUrlRef = data.previewUrl;
       const totalMs = (data.phaseSeconds || HUM_MS / 1000) * 1000;
@@ -492,6 +507,7 @@ export default function Game() {
       if (data.previewUrl) previewUrlRef = data.previewUrl;
       dropHumClip();
       setHumTurn(null);
+      setHumRecording(false);
       setHumWin(data.type === "round_won" && data.hummerName
         ? { hummerName: data.hummerName, points: data.points, hummerPoints: data.hummerPoints }
         : null);
@@ -511,7 +527,7 @@ export default function Game() {
         setWinnerName(null);
         setWinMethod(null);
         const mine = !!u && data.userId === u.id;
-        setRoundNotice(data.reason === "hum_limit" && mine && data.message
+        setRoundNotice((data.reason === "hum_limit" || data.reason === "hum_original") && mine && data.message
           ? data.message
           : data.reason ? wrongAnswerText(data.reason, data.username, mine, data.guess, data.eliminated) : null);
       }
@@ -670,8 +686,9 @@ export default function Game() {
             setCheckingName(null);
             setAnswerBusy(false);
             setHumTurn((prev) => (prev ? { ...prev, attemptsLeft: data.attemptsLeft } : prev));
+            const missed = data.original ? data.message : heard ? `Tu tarareo sonó a ${heard}, pero no era.` : "No reconocimos la canción en tu tarareo.";
             setRoundNotice(isMe
-              ? `${heard ? `Tu tarareo sonó a ${heard}, pero no era` : "No reconocimos la canción en tu tarareo"}. Te queda ${attemptsText(data.attemptsLeft)} más`
+              ? `${missed} Te queda ${attemptsText(data.attemptsLeft)} más`
               : `No reconocimos el tarareo de ${data.hummerName}. Le queda ${attemptsText(data.attemptsLeft)} más`);
             startThinkCountdown((data.remaining ?? HUM_MS / 1000) * 1000, HUM_MS);
             break;
@@ -1326,7 +1343,7 @@ export default function Game() {
                 type="button"
                 className="btn game-reveal-toggle"
                 onClick={() => toggleHumAudio(humTurn.previewUrl, HUM_PREVIEW_MS)}
-                disabled={answerBusy || !!checkingName}
+                disabled={answerBusy || !!checkingName || humRecording}
               >
                 {humAudioPlaying ? "⏸ Pausar" : "▶ Escuchar un pedacito"}
               </button>
@@ -1341,6 +1358,7 @@ export default function Game() {
               humOnly
               humEnabled
               onHum={handleHum}
+              onRecordingChange={handleHumRecording}
               busy={answerBusy || !!checkingName}
               busyText="Analizando tu tarareo..."
             />
@@ -1371,7 +1389,14 @@ export default function Game() {
         {phase === PHASES.GUESSING && humTurn && (
           <>
             <p className="game-prompt">¿Qué canción tarareó {humTurn.hummerName}?</p>
-            {humTurn.relay ? (
+            {humTurn.relay && humClipError ? (
+              <>
+                <p className="answer-error">No se pudo cargar el tarareo.</p>
+                <button type="button" className="btn game-reveal-toggle" onClick={() => loadHumClip(humTurn.clipId)}>
+                  Reintentar
+                </button>
+              </>
+            ) : humTurn.relay ? (
               <button
                 type="button"
                 className="btn game-reveal-toggle"

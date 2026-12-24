@@ -14,7 +14,10 @@ const HUM_MAX_MS = 15000;
 // with kind="artist" (the "¿Quién canta?" variant)
 // onHum(blob, filename): the recording, when the player finishes humming
 // humOnly: no search box, only the recorder ("Tarareala vos": the hummer)
-export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText, kind = "track", humOnly = false }) {
+// onRecordingChange(recording): when the recorder starts and stops
+export default function AnswerInput({
+  onPick, onHum, humEnabled, busy, busyText, kind = "track", humOnly = false, onRecordingChange,
+}) {
   const isArtist = kind === "artist";
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
@@ -145,6 +148,7 @@ export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText,
       streamRef.current = null;
       recorderRef.current = null;
       setRecording(false);
+      onRecordingChange?.(false);
       const type = rec.mimeType || chunksRef.current[0]?.type || "audio/webm";
       const blob = new Blob(chunksRef.current, { type });
       if (blob.size === 0) {
@@ -161,6 +165,7 @@ export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText,
     rec.start();
     startedAtRef.current = Date.now();
     setRecording(true);
+    onRecordingChange?.(true);
     autoStopRef.current = setTimeout(stopHum, HUM_MAX_MS);
   };
 
