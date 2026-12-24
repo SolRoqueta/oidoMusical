@@ -52,8 +52,8 @@ export function AuthProvider({ children }) {
     })
       .then(async (res) => {
         if (cancelled) return;
-        if (res.status === 401 || res.status === 403) {
-          // The session is really invalid: forget it and go to the login.
+        if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
+          // The session is really invalid (expired, or the user was deleted): forget it and go to the login.
           localStorage.removeItem("oidoMusical_token");
           setToken(null);
           setUser(null);

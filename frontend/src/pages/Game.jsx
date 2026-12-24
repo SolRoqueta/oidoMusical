@@ -355,7 +355,7 @@ export default function Game() {
     // StrictMode dev re-mount (socket still CONNECTING) never closes the room.
     let joined = false;
     let amCreator = false;
-    let roundNo = 0;      // round of the current game, null if unknown (joined mid-game)
+    let roundNo = 0;      // round of the current game, null if unknown (joined mid-game or reconnected)
     let lastScores = [];  // for the end-of-game announcement
     const toastTimers = toastTimersRef.current;
 
@@ -416,8 +416,11 @@ export default function Game() {
       setAnswerBusy(false);
       setCheckingName(null);
       if (data.previewUrl) previewUrlRef = data.previewUrl;
+      // The snapshot has no round number, and the game may have changed while
+      // I was away: forget the count and the scores until the next round ends.
       if (!data.state || data.state === "LOBBY") roundNo = 0;
-      else if (roundNo === 0) roundNo = null;
+      else roundNo = null;
+      lastScores = [];
 
       if (data.state === "PLAYING") {
         setPhase(PHASES.PLAYING);
@@ -871,6 +874,12 @@ export default function Game() {
   const handleLeave = () => {
     leftRef.current = true;
     fatalRef.current = true; // the server closes the socket: don't reconnect
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = null;
+    }
+    reconnectTriesRef.current = 0;
+    setReconnectAttempt(0);
     clearAllTimers();
     stopAudio();
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {

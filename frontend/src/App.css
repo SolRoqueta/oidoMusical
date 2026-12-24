@@ -4545,7 +4545,7 @@ h1 {
 }
 .admin-table td[colspan] {
   text-align: center;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   padding: 1rem;
 }
 /* ---- shell ---- */
