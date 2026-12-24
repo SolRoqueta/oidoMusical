@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from "react";
-import { Link } from "react-router-dom";
-import { getFeed } from "../utils/posts";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { getFeed, getPost } from "../utils/posts";
 import PostCard from "./PostCard";
 
 export default function FriendsFeed({ refreshKey }) {
@@ -9,6 +9,27 @@ export default function FriendsFeed({ refreshKey }) {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const focusId = Number(searchParams.get("post")) || null;
+  const focusComments = searchParams.get("comments") === "1";
+  // The post a notification links to (#82): { post } or { error }.
+  const [focus, setFocus] = useState(null);
+  const focusRef = useRef(null);
+
+  useEffect(() => {
+    if (!focusId) return;
+    let cancelled = false;
+    getPost(focusId)
+      .then((post) => !cancelled && setFocus({ id: focusId, post }))
+      .catch((err) => !cancelled && setFocus({ id: focusId, error: err.message }));
+    return () => {
+      cancelled = true;
+    };
+  }, [focusId]);
+
+  useEffect(() => {
+    if (focus) focusRef.current?.scrollIntoView({ block: "start" });
+  }, [focus]);
 
   useEffect(() => {
     let cancelled = false;
@@ -45,6 +66,25 @@ export default function FriendsFeed({ refreshKey }) {
   return (
     <section className="home-feed">
       <h2>Tus amigos</h2>
+      {focusId && focus?.id === focusId && (
+        <div className="feed-focus" ref={focusRef}>
+          <div className="feed-focus-head">
+            <span>{focus.post ? "La publicación de tu notificación" : focus.error}</span>
+            <button className="notif-more" onClick={() => setSearchParams({})}>Cerrar</button>
+          </div>
+          {focus.post && (
+            <PostCard
+              key={`${focus.post.id}-${focusComments}`}
+              post={focus.post}
+              commentsOpen={focusComments}
+              onDeleted={(id) => {
+                setSearchParams({});
+                handleDeleted(id);
+              }}
+            />
+          )}
+        </div>
+      )}
       {loading && <p className="status loading">Cargando publicaciones...</p>}
       {!loading && error && <p className="status error">{error}</p>}
       {!loading && !error && posts.length === 0 && (

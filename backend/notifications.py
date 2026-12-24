@@ -1,0 +1,230 @@
+"""In-app notifications (the navbar bell, #82).
+
+Other modules call notify() with their own cursor, inside the transaction that
+does the action, so a notification is stored only when the action is. The
+payload keeps ids only (actorId, postId, ...): names are read when listing, and
+items whose post, comment or room is gone are flagged "gone" instead of linking
+to something that no longer exists.
+
+Types and payloads:
+- friend_request   {actorId, friendshipId}
+- friend_accepted  {actorId}
+- post_reaction    {postId, actorIds, reaction}  coalesced: one unread per post
+- post_comment     {postId, commentId, actorId}
+- song_challenge   {roomId, postId, actorId}     the author of the challenged post
+- room_invite      {roomId, actorId}
+- report_resolved  {targetType, outcome}         outcome: "removed" | "dismissed"
+"""
+
+import json
+import logging
+
+from fastapi import APIRouter, HTTPException, Depends, Query
+
+from auth import get_current_user
+from database import get_connection
+
+router = APIRouter(prefix="/notifications", tags=["notifications"])
+logger = logging.getLogger("oido.notifications")
+
+TYPES = (
+    "friend_request", "friend_accepted", "post_reaction", "post_comment",
+    "song_challenge", "room_invite", "report_resolved",
+)
+LIST_DEFAULT_LIMIT = 20
+LIST_MAX_LIMIT = 50
+# Reactors remembered by a coalesced post_reaction (enough for "X y N más").
+REACTION_ACTORS_MAX = 50
+
+
+def notify(cursor, user_id: int, type: str, payload: dict) -> None:
+    """Queue a notification for `user_id` on the caller's dictionary cursor; the caller commits."""
+    if type not in TYPES:
+        raise ValueError(f"unknown notification type {type!r}")
+    if payload.get("actorId") == user_id:
+        return
+    cursor.execute(
+        "INSERT INTO notifications (user_id, type, payload) VALUES (%s, %s, %s)",
+        (user_id, type, json.dumps(payload, ensure_ascii=False)),
+    )
+
+
+def notify_reaction(cursor, user_id: int, post_id: int, actor_id: int, reaction: str) -> None:
+    """post_reaction, merged into the post's unread one so a popular post makes one item."""
+    if actor_id == user_id:
+        return
+    cursor.execute(
+        "SELECT id, payload FROM notifications WHERE user_id = %s AND type = 'post_reaction'"
+        " AND read_at IS NULL AND JSON_EXTRACT(payload, '$.postId') = %s ORDER BY id DESC LIMIT 1",
+        (user_id, post_id),
+    )
+    row = cursor.fetchone()
+    actors = []
+    if row:
+        actors = [a for a in _payload(row["payload"]).get("actorIds") or [] if a != actor_id]
+        # Delete and re-insert so it moves to the top (the list is ordered by id).
+        cursor.execute("DELETE FROM notifications WHERE id = %s", (row["id"],))
+    actors = [actor_id, *actors][:REACTION_ACTORS_MAX]
+    notify(cursor, user_id, "post_reaction", {"postId": post_id, "actorIds": actors, "reaction": reaction})
+
+
+def _payload(value) -> dict:
+    if isinstance(value, (bytes, bytearray)):
+        value = value.decode("utf-8")
+    if isinstance(value, str):
+        value = json.loads(value)
+    return value if isinstance(value, dict) else {}
+
+
+def _existing_ids(cursor, table: str, ids: set[int]) -> set[int]:
+    if not ids:
+        return set()
+    placeholders = ",".join(["%s"] * len(ids))
+    cursor.execute(f"SELECT id FROM {table} WHERE id IN ({placeholders})", list(ids))
+    return {r["id"] for r in cursor.fetchall()}
+
+
+def _actor_id(payload: dict) -> int | None:
+    """Who the notification is about: actorId, or the latest reactor of a post_reaction."""
+    if "actorIds" in payload:
+        return next(iter(payload["actorIds"] or []), None)
+    return payload.get("actorId")
+
+
+def _serialize(rows: list[dict], cursor) -> list[dict]:
+    # Imported here: game imports this module to notify room invitations.
+    from game import rooms
+
+    items = [(row, _payload(row["payload"])) for row in rows]
+    actor_ids, post_ids, comment_ids = set(), set(), set()
+    for _, p in items:
+        if isinstance(_actor_id(p), int):
+            actor_ids.add(_actor_id(p))
+        if isinstance(p.get("postId"), int):
+            post_ids.add(p["postId"])
+        if isinstance(p.get("commentId"), int):
+            comment_ids.add(p["commentId"])
+
+    actors = {}
+    if actor_ids:
+        placeholders = ",".join(["%s"] * len(actor_ids))
+        cursor.execute(f"SELECT id, username, avatar FROM users WHERE id IN ({placeholders})", list(actor_ids))
+        actors = {r["id"]: {"id": r["id"], "username": r["username"], "avatar": r["avatar"] or "default"}
+                  for r in cursor.fetchall()}
+    posts = _existing_ids(cursor, "posts", post_ids)
+    comments = _existing_ids(cursor, "post_comments", comment_ids)
+
+    result = []
+    for row, p in items:
+        actor_id = _actor_id(p)
+        data = {}
+        gone = False
+        if row["type"] in ("post_reaction", "post_comment"):
+            data["postId"] = p.get("postId")
+            gone = p.get("postId") not in posts or (row["type"] == "post_comment" and p.get("commentId") not in comments)
+        if row["type"] == "post_reaction":
+            data["reaction"] = p.get("reaction")
+            data["others"] = max(len(p.get("actorIds") or []) - 1, 0)
+        if row["type"] in ("song_challenge", "room_invite"):
+            data["roomId"] = p.get("roomId")
+            gone = p.get("roomId") not in rooms
+        if row["type"] == "report_resolved":
+            data["targetType"] = p.get("targetType")
+            data["outcome"] = p.get("outcome")
+        actor = actors.get(actor_id)
+        if actor_id is not None and actor is None:
+            gone = True
+        result.append({
+            "id": row["id"],
+            "type": row["type"],
+            "actor": actor,
+            "data": data,
+            "gone": gone,
+            "read": row["read_at"] is not None,
+            "createdAt": row["created_at"].isoformat() if row["created_at"] else None,
+        })
+    return result
+
+
+def _unread_count(cursor, user_id: int) -> int:
+    cursor.execute("SELECT COUNT(*) AS n FROM notifications WHERE user_id = %s AND read_at IS NULL", (user_id,))
+    return cursor.fetchone()["n"]
+
+
+@router.get("")
+def list_notifications(
+    before: int | None = Query(None, ge=1),
+    limit: int = Query(LIST_DEFAULT_LIMIT, ge=1, le=LIST_MAX_LIMIT),
+    user: dict = Depends(get_current_user),
+):
+    """Newest first. Pass the previous page's nextBefore as ?before= for the next page."""
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        params: list = [user["id"]]
+        where = "user_id = %s"
+        if before is not None:
+            where += " AND id < %s"
+            params.append(before)
+        cursor.execute(
+            f"SELECT id, type, payload, read_at, created_at FROM notifications WHERE {where}"
+            " ORDER BY id DESC LIMIT %s",
+            params + [limit + 1],
+        )
+        rows = cursor.fetchall()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        return {
+            "notifications": _serialize(rows, cursor),
+            "nextBefore": rows[-1]["id"] if has_more else None,
+            "unread": _unread_count(cursor, user["id"]),
+        }
+    finally:
+        cursor.close()
+        conn.close()
+
+
+@router.get("/unread-count")
+def unread_count(user: dict = Depends(get_current_user)):
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        return {"count": _unread_count(cursor, user["id"])}
+    finally:
+        cursor.close()
+        conn.close()
+
+
+@router.post("/read-all")
+def mark_all_read(user: dict = Depends(get_current_user)):
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            "UPDATE notifications SET read_at = NOW() WHERE user_id = %s AND read_at IS NULL",
+            (user["id"],),
+        )
+        conn.commit()
+        return {"count": 0}
+    finally:
+        cursor.close()
+        conn.close()
+
+
+@router.post("/{notification_id}/read")
+def mark_read(notification_id: int, user: dict = Depends(get_current_user)):
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT id FROM notifications WHERE id = %s AND user_id = %s", (notification_id, user["id"]))
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Notificación no encontrada")
+        cursor.execute(
+            "UPDATE notifications SET read_at = NOW() WHERE id = %s AND read_at IS NULL",
+            (notification_id,),
+        )
+        conn.commit()
+        return {"count": _unread_count(cursor, user["id"])}
+    finally:
+        cursor.close()
+        conn.close()

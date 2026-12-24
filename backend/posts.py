@@ -23,6 +23,7 @@ from auth import get_current_user
 from database import get_connection
 from moderation import ensure_clean
 import game_results
+from notifications import notify_reaction
 
 router = APIRouter(prefix="/posts", tags=["posts"])
 logger = logging.getLogger("oido.posts")
@@ -379,7 +380,8 @@ def react_to_post(post_id: int, body: ReactionBody, user: dict = Depends(get_cur
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
-        if not can_view_post(cursor, user["id"], post_id):
+        post = can_view_post(cursor, user["id"], post_id)
+        if not post:
             raise HTTPException(status_code=404, detail="Publicación no encontrada")
         cursor.execute(
             "SELECT reaction FROM post_reactions WHERE post_id = %s AND user_id = %s",
@@ -394,9 +396,32 @@ def react_to_post(post_id: int, body: ReactionBody, user: dict = Depends(get_cur
                 " ON DUPLICATE KEY UPDATE reaction = VALUES(reaction)",
                 (post_id, user["id"], body.reaction),
             )
+            # Only a first reaction notifies: switching or toggling it shouldn't ping again.
+            if not current:
+                notify_reaction(cursor, post["user_id"], post_id, user["id"], body.reaction)
         conn.commit()
         post = attach_reactions(cursor, [{"id": post_id}], user["id"])[0]
         return post["reactions"]
+    finally:
+        cursor.close()
+        conn.close()
+
+
+# Declared after /feed so "feed" isn't taken for a post id.
+@router.get("/{post_id}")
+def get_post(post_id: int, user: dict = Depends(get_current_user)):
+    """One post, for links such as a notification's (404 if it's gone or can't be seen)."""
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        if not can_view_post(cursor, user["id"], post_id):
+            raise HTTPException(status_code=404, detail="Publicación no encontrada")
+        cursor.execute(
+            "SELECT p.*, u.username, u.avatar FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = %s",
+            (post_id,),
+        )
+        posts = attach_reactions(cursor, [serialize_post(cursor.fetchone(), user["id"])], user["id"])
+        return attach_comment_counts(cursor, posts)[0]
     finally:
         cursor.close()
         conn.close()
