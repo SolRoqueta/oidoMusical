@@ -8,6 +8,8 @@ POST_TYPES, never taken from the request:
   recorded when the game ended, so nobody can post a made-up score.
 - "daily" (#78): the user's own Desafío del día result (daily.py), without the song:
   it's added per viewer, once they played that day or the day is over.
+- "league" (#85): {weekStart, points}, published by league.py when the user wins their
+  weekly league. Not in POST_TYPES: users can't create it.
 
 Visibility: the author and their accepted friends. can_view_post() is the single
 place that rule lives, for the feed and for anything attached to a post.

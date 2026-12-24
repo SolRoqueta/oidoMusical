@@ -238,6 +238,7 @@ def init_db():
                 place INT DEFAULT NULL,
                 players INT NOT NULL DEFAULT 1,
                 best_streak INT DEFAULT NULL,
+                league_score INT DEFAULT NULL,
                 posted TINYINT(1) NOT NULL DEFAULT 0,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
@@ -245,6 +246,9 @@ def init_db():
                 INDEX idx_game_results_game (game_key)
             )
         """)
+        # Solo hits that count for the league (#85): rounds of a post's song (#58) don't,
+        # since the song is known in advance. NULL in rows saved before it existed.
+        _add_column(conn, cursor, "game_results", "league_score", "INT DEFAULT NULL")
         # The navbar bell (#82): see notifications.py for the types and their payloads.
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS notifications (
@@ -307,6 +311,25 @@ def init_db():
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
                 UNIQUE KEY unique_user_day (user_id, day),
                 INDEX idx_daily_results_day (day, finished)
+            )
+        """)
+        # Liga semanal (#85, see league.py): the weeks already closed (one row each, so
+        # only one request closes a week) and who won each one (the weekly badge).
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS league_weeks (
+                week_start DATE PRIMARY KEY,
+                closed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS league_wins (
+                user_id INT NOT NULL,
+                week_start DATE NOT NULL,
+                points INT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (user_id, week_start),
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                INDEX idx_league_wins_week (week_start)
             )
         """)
         # ACRCloud calls per user per Argentine hour (see recognition.py), for the usage
