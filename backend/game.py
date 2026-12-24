@@ -73,7 +73,7 @@ SOLO_RUN_TTL = 6 * 3600  # an abandoned run is forgotten after this long
 
 
 def _new_solo_run() -> dict:
-    return {"hits": 0, "rounds": 0, "streak": 0, "best_streak": 0, "pending": None, "updated_at": time.time()}
+    return {"hits": 0, "rounds": 0, "streak": 0, "best_streak": 0, "pending": None, "played": [], "updated_at": time.time()}
 
 
 def _count_solo_round(run: dict, hit: bool):
@@ -199,6 +199,33 @@ async def _fetch_chart_tracks(genre_id: int = 0) -> list[dict]:
         _chart_cache[genre_id] = {"data": tracks, "fetched_at": now}
 
     return tracks
+
+
+PLAYED_MAX = 200  # ids remembered per solo run or room, oldest forgotten first
+
+
+def _remember_played(played: list[int], track_id: int | None):
+    if track_id is None:
+        return
+    played.append(track_id)
+    del played[:-PLAYED_MAX]
+
+
+def _pick_unplayed(tracks: list[dict], played: list[int]) -> dict:
+    """A random track that hasn't sounded yet in this run or room (#100), remembered in `played`.
+
+    Once the whole chart has sounded it starts over, but never with the song just played.
+    """
+    seen = set(played)
+    candidates = [t for t in tracks if t.get("id") not in seen]
+    if not candidates:
+        last = played[-1] if played else None
+        pool_ids = {t.get("id") for t in tracks}
+        played[:] = [i for i in played if i not in pool_ids or i == last]
+        candidates = [t for t in tracks if t.get("id") != last] or tracks
+    track = random.choice(candidates)
+    _remember_played(played, track.get("id"))
+    return track
 
 
 # ── Answers: typed (Deezer search) or hummed (ACRCloud) ──
@@ -438,18 +465,20 @@ async def get_song(
             logger.exception("could not save the previous solo run of user_id=%s", user["id"])
             _solo_runs.pop(user["id"], None)
 
+    played = list(_solo_runs.get(user["id"], {}).get("played", []))
     if post_id is not None:
         deezer_id, _ = await asyncio.to_thread(_post_song, user["id"], post_id)
         track = await _fetch_track(deezer_id)
         if track is None:
             raise HTTPException(status_code=502, detail="No se pudo cargar la canción de la publicación")
+        _remember_played(played, track.get("id"))
     else:
         chosen = [g for g in genre_ids if g] or ([genre_id] if genre_id else [])
         genre = random.choice(chosen) if chosen else 0
         tracks = await _fetch_chart_tracks(genre)
         if not tracks:
             raise HTTPException(status_code=503, detail="No hay canciones disponibles")
-        track = random.choice(tracks)
+        track = _pick_unplayed(tracks, played)
 
     token = secrets.token_urlsafe(32)
     _sessions[token] = {
@@ -463,6 +492,7 @@ async def get_song(
         "created_at": time.time(),
     }
     run = _solo_runs.setdefault(user["id"], _new_solo_run())
+    run["played"] = played
     _settle_pending_round(run)
     run["pending"] = token
 
@@ -632,6 +662,8 @@ class RoomState:
         # Deezer id of a post's song to play as the first round (a challenge, #58).
         # Used once, by the first song of the first game.
         self.first_track_id: int | None = first_track_id
+        # Deezer ids already played in this room, so a song doesn't repeat (#100)
+        self.played_ids: list[int] = []
 
     # ── Player management ──
 
@@ -897,7 +929,11 @@ class RoomState:
             await self._save_and_send_results(pending)
             return
 
-        track = random.choice(tracks)
+        if first is not None:
+            track = first
+            _remember_played(self.played_ids, track.get("id"))
+        else:
+            track = _pick_unplayed(tracks, self.played_ids)
         self.current_song = track
         self.stopper_id = None
         self.listened_seconds = 0.0
@@ -1313,6 +1349,7 @@ class RoomState:
         self.selected_genres = []
         self.game_key = None
         self.rounds_played = 0
+        self.played_ids = []
 
 
 # Multi-room store
