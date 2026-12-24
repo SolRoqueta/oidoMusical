@@ -583,6 +583,8 @@ export default function Game() {
               fatalRef.current = true;
               clearAllTimers();
               stopAudio();
+              // The room closed while my socket was down: a reload can't bring it back
+              if (data.message === "Sala no encontrada") setRoomClosed(true);
               setPhase(PHASES.ERROR);
             }
             break;
