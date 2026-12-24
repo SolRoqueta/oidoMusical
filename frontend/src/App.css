@@ -2932,7 +2932,9 @@ h1 {
 }
 
 .game-room-status.playing,
-.game-room-status.thinking {
+.game-room-status.thinking,
+.game-room-status.humming,
+.game-room-status.guessing {
   background: #d4f5e0;
   color: var(--success);
 }
@@ -2948,7 +2950,9 @@ h1 {
 }
 
 [data-theme="dark"] .game-room-status.playing,
-[data-theme="dark"] .game-room-status.thinking {
+[data-theme="dark"] .game-room-status.thinking,
+[data-theme="dark"] .game-room-status.humming,
+[data-theme="dark"] .game-room-status.guessing {
   background: #1a3a28;
   color: #4ade80;
 }
@@ -4907,6 +4911,23 @@ h1 {
   }
 }
 /* === End Game variants === */
+
+/* === Tarareala vos (#79) === */
+.game-player-chip.hum-it-hummer {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.hum-it-song {
+  max-width: 460px;
+}
+
+.hum-it-mic {
+  font-size: 2.5rem;
+  line-height: 1;
+}
+/* === End Tarareala vos === */
 
 /* === Mobile adaptation ===
    Phones are the main context: recording on the spot, one hand, often a
