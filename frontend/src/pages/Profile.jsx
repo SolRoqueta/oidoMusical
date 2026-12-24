@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getFriends, createInvite } from "../utils/social";
 import { getProfileExtras, updateProfileExtras } from "../utils/profile";
+import { getDailyStreak, streakText } from "../utils/daily";
+import { copyToClipboard, canUseNativeShare } from "../utils/share";
 import ProfileExtras from "../components/ProfileExtras";
 import ProfileExtrasEditor from "../components/ProfileExtrasEditor";
 import MusicLoadingOverlay from "../components/MusicLoadingOverlay";
@@ -59,24 +61,6 @@ export function getAvatarEmoji(avatarId) {
 }
 
 const SHARE_FEEDBACK_MS = 3000;
-// Some browsers leave clipboard.writeText pending (e.g. waiting on a permission prompt).
-const CLIPBOARD_TIMEOUT_MS = 1500;
-
-function copyToClipboard(text) {
-  if (!navigator.clipboard?.writeText) return Promise.reject(new Error("no clipboard"));
-  return Promise.race([
-    navigator.clipboard.writeText(text),
-    new Promise((_, reject) => setTimeout(() => reject(new Error("clipboard timeout")), CLIPBOARD_TIMEOUT_MS)),
-  ]);
-}
-
-// Native share sheet only on touch devices (phones/tablets); desktops copy the link.
-function canUseNativeShare(data) {
-  if (typeof navigator.share !== "function") return false;
-  if (!window.matchMedia?.("(pointer: coarse)").matches) return false;
-  return typeof navigator.canShare !== "function" || navigator.canShare(data);
-}
-
 function ShareProfile({ username }) {
   const [inviteUrl, setInviteUrl] = useState(null);
   const [feedback, setFeedback] = useState(null);
@@ -185,6 +169,7 @@ export default function Profile() {
   const [success, setSuccess] = useState(null);
   const [saving, setSaving] = useState(false);
   const [friendsCount, setFriendsCount] = useState(0);
+  const [dailyStreak, setDailyStreak] = useState(0);
   const [extras, setExtras] = useState(EMPTY_EXTRAS);
   const [draftExtras, setDraftExtras] = useState(EMPTY_EXTRAS);
   const [extrasError, setExtrasError] = useState(null);
@@ -193,6 +178,7 @@ export default function Profile() {
 
   useEffect(() => {
     getFriends().then((f) => setFriendsCount(f.length));
+    getDailyStreak().then(setDailyStreak);
     getProfileExtras()
       .then((data) => {
         setExtras(data);
@@ -357,6 +343,12 @@ export default function Profile() {
                   {friendsCount} {friendsCount === 1 ? "amigo" : "amigos"}
                 </Link>
               </div>
+              {user.role !== "admin" && (
+                <div className="profile-field-view">
+                  <span className="profile-label">Racha del desafío</span>
+                  <Link to="/daily" className="profile-friends-link">{streakText(dailyStreak)}</Link>
+                </div>
+              )}
             </div>
 
             {extrasError ? (
