@@ -2,8 +2,9 @@
 
 The song of a day (Argentina time) is picked by the server from the Deezer chart
 the first time someone asks for that day, and stored in daily_songs, so a chart
-change later in the day can't change it. The pick is deterministic: a hash of
-the date indexes the chart (sorted by id, songs of recent days left out).
+change later in the day can't change it. The pick is random (not derived from
+the date, which anyone could reproduce from this public code and Deezer's public
+chart), out of the chart without the songs of recent days.
 
 The client never gets the title, artist or cover before finishing: it only gets
 an MP3 clip served by this module, cut to the seconds unlocked so far (STEPS)
@@ -19,13 +20,13 @@ it from a few seconds; nothing in the app's responses gives the song away.
 """
 
 import asyncio
-import hashlib
+import secrets
 import logging
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
-from fastapi import APIRouter, HTTPException, Depends, Response
+from fastapi import APIRouter, HTTPException, Depends, Query, Response
 from pydantic import BaseModel
 
 from auth import get_current_user
@@ -63,12 +64,11 @@ def challenge_number(day: date) -> int:
     return (day - LAUNCH_DAY).days + 1
 
 
-def pick_track(day: date, tracks: list[dict], recent_ids: set[int]) -> dict:
-    """The day's track out of `tracks`: same date and chart, same track."""
-    playable = sorted((t for t in tracks if t.get("id")), key=lambda t: t["id"])
+def pick_track(tracks: list[dict], recent_ids: set[int]) -> dict:
+    """A random track of `tracks`, avoiding `recent_ids` unless that leaves none."""
+    playable = [t for t in tracks if t.get("id")]
     pool = [t for t in playable if t["id"] not in recent_ids] or playable
-    digest = hashlib.sha256(f"oido-daily-{day.isoformat()}".encode()).digest()
-    return pool[int.from_bytes(digest[:8], "big") % len(pool)]
+    return secrets.choice(pool)
 
 
 def unlocked_seconds(attempts: int) -> int:
@@ -204,7 +204,8 @@ def _recent_track_ids(day: date) -> set[int]:
 
 
 def _store_song(day: date, track: dict) -> dict:
-    """Store the day's track unless another request already did; returns the stored one."""
+    """Store the day's track unless another request already did; returns the stored one,
+    so concurrent first requests of the day all end up with the same song."""
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
@@ -228,7 +229,7 @@ async def daily_song(day: date) -> dict:
     if not tracks:
         raise HTTPException(status_code=503, detail="No hay canciones disponibles para el desafío")
     recent = await asyncio.to_thread(_recent_track_ids, day)
-    song = await asyncio.to_thread(_store_song, day, pick_track(day, tracks, recent))
+    song = await asyncio.to_thread(_store_song, day, pick_track(tracks, recent))
     logger.info("daily song for %s stored (track_id=%s)", day, song["track_id"])
     return song
 
@@ -440,9 +441,13 @@ async def get_today(user: dict = Depends(get_current_user)):
 
 
 @router.get("/audio")
-async def get_audio(user: dict = Depends(get_current_user)):
-    """The clip unlocked so far (the whole preview once the player finished). Starts the day's game."""
-    day = today_ar()
+async def get_audio(day: str = Query(...), user: dict = Depends(get_current_user)):
+    """The clip unlocked so far (the whole preview once the player finished). Starts the day's game.
+
+    `day` is the challenge the client is showing: after midnight it gets 409 instead
+    of the new day's clip (which would also start the new day's game).
+    """
+    day = _current_day(day)
     song = await daily_song(day)
     row = await asyncio.to_thread(_fetch_result, user["id"], day, True)
     data = await _preview_audio(day, song["track_id"])

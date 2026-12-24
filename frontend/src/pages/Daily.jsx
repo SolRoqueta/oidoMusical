@@ -154,7 +154,7 @@ export default function Daily() {
     if (clipRef.current.key !== clipKey) {
       setLoadingAudio(true);
       try {
-        const blob = await getDailyAudio();
+        const blob = await getDailyAudio(state.day);
         if (clipRef.current.url) URL.revokeObjectURL(clipRef.current.url);
         clipRef.current = { key: clipKey, url: URL.createObjectURL(blob) };
       } catch (err) {

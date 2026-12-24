@@ -31,11 +31,12 @@ export function getDailyToday() {
   return request("/daily/today", {}, "No se pudo cargar el desafío del día");
 }
 
-// The clip unlocked so far, as a Blob (the server cuts it to the unlocked seconds).
-export async function getDailyAudio() {
+// The clip unlocked so far of the challenge of `day`, as a Blob (the server cuts
+// it to the unlocked seconds; 409 if a new challenge started meanwhile).
+export async function getDailyAudio(day) {
   let res;
   try {
-    res = await fetch(`${API_URL}/daily/audio`, { headers: authHeaders() });
+    res = await fetch(`${API_URL}/daily/audio?day=${encodeURIComponent(day)}`, { headers: authHeaders() });
   } catch {
     throw new Error("No se pudo conectar con el servidor");
   }
