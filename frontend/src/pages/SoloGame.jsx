@@ -488,7 +488,7 @@ export default function SoloGame() {
               <circle cx="18" cy="16" r="3" />
             </svg>
             <h1>Modo Solitario</h1>
-            <p className="subtitle">Escucha y adivina la cancion</p>
+            <p className="subtitle">Escuchá y adiviná la canción</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
 
@@ -549,7 +549,7 @@ export default function SoloGame() {
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
-            <p className="game-prompt">Escuchando... presiona PARAR cuando sepas la cancion</p>
+            <p className="game-prompt">Escuchando... presioná PARAR cuando sepas la canción</p>
             <div className="game-replay">
               <div className="game-progress-bar">
                 <div className="game-progress-fill" style={{ width: `${progress}%` }}></div>

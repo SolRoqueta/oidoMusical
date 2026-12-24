@@ -107,8 +107,8 @@ function ShareProfile({ username }) {
     }
 
     const shareData = {
-      title: "OidoMusical",
-      text: `\ud83c\udfb5 Agregame como amigo en OidoMusical: soy ${username}`,
+      title: "Oído Musical",
+      text: `\ud83c\udfb5 Agregame como amigo en Oído Musical: soy ${username}`,
       url,
     };
     if (canUseNativeShare(shareData)) {

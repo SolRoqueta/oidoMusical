@@ -70,7 +70,7 @@ function App() {
               </button>
             </div>
           ) : (
-            <span className="navbar-title">OidoMusical</span>
+            <span className="navbar-title">Oído Musical</span>
           )}
           <div className="theme-switch" onClick={() => setDark((d) => !d)} title={dark ? "Modo claro" : "Modo oscuro"}>
             <div className={`theme-switch-track ${dark ? "dark" : ""}`}>

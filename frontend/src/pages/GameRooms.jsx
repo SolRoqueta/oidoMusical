@@ -107,8 +107,8 @@ export default function GameRooms() {
             <p className="game-rooms-create-title">Invitar amigos a la sala:</p>
             {friends.length === 0 ? (
               <p className="admin-history-empty">
-                No tienes amigos aun.{" "}
-                <Link to="/friends" className="auth-link">Agrega amigos</Link> para jugar.
+                No tenés amigos aún.{" "}
+                <Link to="/friends" className="auth-link">Agregá amigos</Link> para jugar.
               </p>
             ) : (
               <>
@@ -151,7 +151,7 @@ export default function GameRooms() {
           {loading ? (
             <p className="admin-history-empty">Cargando...</p>
           ) : rooms.length === 0 ? (
-            <p className="admin-history-empty">No hay salas disponibles. Crea una para jugar con amigos.</p>
+            <p className="admin-history-empty">No hay salas disponibles. Creá una para jugar con amigos.</p>
           ) : (
             <div className="game-rooms-list">
               {rooms.map((r) => (

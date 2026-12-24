@@ -84,7 +84,7 @@ export default function Invite() {
         <BackLink />
 
         <p className="invite-kicker">
-          {status === "self" ? "Tu link de invitación" : "Te invitaron a ser amigos en OidoMusical \ud83c\udfb5"}
+          {status === "self" ? "Tu link de invitación" : "Te invitaron a ser amigos en Oído Musical \ud83c\udfb5"}
         </p>
 
         <div className="public-profile-header">

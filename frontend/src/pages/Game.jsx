@@ -785,7 +785,7 @@ export default function Game() {
               <circle cx="6" cy="18" r="3" />
               <circle cx="18" cy="16" r="3" />
             </svg>
-            <h1>Adivina la Cancion</h1>
+            <h1>Adiviná la Canción</h1>
             <p className="subtitle">Sala de {players.find((p) => p.isCreator)?.username || "..."}</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
@@ -891,7 +891,7 @@ export default function Game() {
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
-            <p className="game-prompt">Escuchando... presiona PARAR cuando sepas la cancion</p>
+            <p className="game-prompt">Escuchando... presioná PARAR cuando sepas la canción</p>
             {mode === "in_person" && !isAdmin && (
               <p className="game-mode-hint">🔊 La música suena en el dispositivo de {creatorName}</p>
             )}

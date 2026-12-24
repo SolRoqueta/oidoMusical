@@ -1,6 +1,6 @@
 ---
-name: OidoMusical
-description: Tararea, adiviná y jugá con amigos. A soft, playful lavender world, by day and by night.
+name: Oído Musical
+description: Tarareá, adiviná y jugá con amigos. A soft, playful lavender world, by day and by night.
 colors:
   lavender: "#b48ee0"
   lavender-deep: "#9b6dd7"
@@ -148,13 +148,13 @@ components:
     padding: "0.5rem 1rem 0.5rem 0.5rem"
 ---
 
-# Design System: OidoMusical
+# Design System: Oído Musical
 
 ## Overview
 
 **Creative North Star: "Lavender Night Session"**
 
-OidoMusical feels like a late-night listening session with friends: soft lilac light, rounded edges, nothing sharp, nothing corporate. The same world exists twice. By day it is a pale dawn of lilac and pink mist. By night the room dims to deep violet-black, and the lavender becomes the only light source. Neither theme is secondary; every surface, state and color has to work in both.
+Oído Musical feels like a late-night listening session with friends: soft lilac light, rounded edges, nothing sharp, nothing corporate. The same world exists twice. By day it is a pale dawn of lilac and pink mist. By night the room dims to deep violet-black, and the lavender becomes the only light source. Neither theme is secondary; every surface, state and color has to work in both.
 
 The mood is **soft and playful**. Primary actions are fat pastel pills that swell a little when you reach for them (scale 1.02–1.05). Cards float on a faint lavender haze, and the record button pulses while it listens. Density is low and centered. Each screen is basically one card in a calm field, sized for a thumb on a phone held in one hand.
 

@@ -17,11 +17,11 @@ Secondary: administrators who manage users and roles and review each user's sear
 
 ## Product Purpose
 
-OidoMusical recognizes songs from humming or recordings (ACRCloud) and turns music into a game: choose a genre, listen to a preview and pick the right answer from four options, alone or against friends. Success means that someone who arrives to identify a song stays to play, and that someone who arrives to play also uses recognition.
+Oído Musical recognizes songs from humming or recordings (ACRCloud) and turns music into a game: choose a genre, listen to a preview and pick the right answer from four options, alone or against friends. Success means that someone who arrives to identify a song stays to play, and that someone who arrives to play also uses recognition.
 
 ## Positioning
 
-Humming recognition and a social, real-time music game in one product. Recognition apps don't make you play, and music quizzes don't listen to you: OidoMusical does both, with friends.
+Humming recognition and a social, real-time music game in one product. Recognition apps don't make you play, and music quizzes don't listen to you: Oído Musical does both, with friends.
 
 ## Operating Context
 
@@ -39,8 +39,8 @@ Humming recognition and a social, real-time music game in one product. Recogniti
 
 ## Brand Commitments
 
-- Name: **OidoMusical**.
-- Language: Spanish. The voice is **Rioplatense** (vos: "tarareá", "grabá", "elegís"). Note: some current copy uses tú (e.g. login: "Tararea una canción y descubre su nombre") and should move to vos.
+- Name: **Oído Musical**, with the accent and a space, everywhere users can see it (wordmark, tab title, share texts). Code identifiers and the repo stay `oidoMusical`.
+- Language: Spanish. The voice is **Rioplatense** (vos: "tarareá", "grabá", "elegís").
 - Profile avatars are emoji.
 
 ## Evidence on Hand

@@ -29,7 +29,7 @@ export default function Login() {
   };
 
   const handleGoogleError = () => {
-    setError("Error al iniciar sesión con Google. Intenta de nuevo.");
+    setError("Error al iniciar sesión con Google. Intentá de nuevo.");
   };
 
   return (
@@ -40,8 +40,8 @@ export default function Login() {
             <path d="M12 3v10.55A4 4 0 1014 17V7h4V3h-6z" />
           </svg>
         </div>
-        <h2 className="auth-title">OidoMusical</h2>
-        <p className="auth-subtitle">Tararea una canción y descubre su nombre</p>
+        <h2 className="auth-title">Oído Musical</h2>
+        <p className="auth-subtitle">Tarareá una canción y descubrí su nombre</p>
 
         {pendingInvite && (
           <p className="auth-invite-hint">Iniciá sesión para ver la invitación de tu amigo.</p>

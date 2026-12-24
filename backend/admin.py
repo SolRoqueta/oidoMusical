@@ -213,7 +213,7 @@ def get_moderation_log(include_ok: bool = False, admin: dict = Depends(require_a
 @router.delete("/users/{user_id}")
 def delete_user(user_id: int, admin: dict = Depends(require_admin)):
     if user_id == admin["id"]:
-        raise HTTPException(status_code=400, detail="No puedes eliminarte a ti mismo")
+        raise HTTPException(status_code=400, detail="No podés eliminarte a vos mismo")
 
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
