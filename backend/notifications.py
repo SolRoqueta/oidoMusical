@@ -55,11 +55,13 @@ def notify_reaction(cursor, user_id: int, post_id: int, actor_id: int, reaction:
         return
     # Lock the post row: two first reactions at once would otherwise both miss the
     # unread item and insert one each (a gap lock on notifications isn't enough on TiDB).
+    # The SELECT below locks too: a plain read would use the transaction's snapshot and
+    # miss the item another reaction committed while this one waited for the lock.
     cursor.execute("SELECT id FROM posts WHERE id = %s FOR UPDATE", (post_id,))
     cursor.fetchall()
     cursor.execute(
         "SELECT id, payload FROM notifications WHERE user_id = %s AND type = 'post_reaction'"
-        " AND read_at IS NULL AND JSON_EXTRACT(payload, '$.postId') = %s ORDER BY id DESC LIMIT 1",
+        " AND read_at IS NULL AND JSON_EXTRACT(payload, '$.postId') = %s ORDER BY id DESC LIMIT 1 FOR UPDATE",
         (user_id, post_id),
     )
     row = cursor.fetchone()
