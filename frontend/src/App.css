@@ -4691,3 +4691,45 @@ body {
     font-size: 3rem;
   }
 }
+/* === Room invite link (#83) === */
+.room-invite-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1.5rem;
+  text-align: center;
+}
+
+.room-invite-link .profile-share-manual {
+  width: 100%;
+  max-width: 420px;
+}
+
+.room-invite-cta {
+  justify-content: center;
+  text-decoration: none;
+}
+
+.invite-card .room-invite-cta {
+  margin-top: 0.5rem;
+}
+
+@media (pointer: coarse) {
+  .room-invite-link .btn-profile-share,
+  .invite-card .btn-profile-share,
+  .room-invite-cta {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 480px) {
+  .room-invite-link .btn-profile-share,
+  .invite-card .btn-profile-share {
+    max-width: 100%;
+    box-sizing: border-box;
+    padding-left: 1.25rem;
+    padding-right: 1.25rem;
+  }
+}
+/* === End Room invite link === */
