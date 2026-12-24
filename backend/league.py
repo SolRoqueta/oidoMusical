@@ -135,12 +135,14 @@ def week_points(cursor, start: date, user_ids: list[int] | None = None) -> dict[
 
     # One row per player per game: their best place and rounds, and the game's most
     # players and rounds (a player who left early has fewer rounds than the game).
+    # The game's totals include its rows of other weeks (a game across Sunday midnight).
     room_span = span.replace("created_at", "r.created_at")
     cursor.execute(
         "SELECT r.user_id, MIN(r.place) AS place, MAX(r.rounds) AS rounds, MAX(g.players) AS players,"
         " MAX(g.rounds) AS game_rounds FROM game_results r JOIN ("
         "SELECT game_key, MAX(players) AS players, MAX(rounds) AS rounds FROM game_results"
-        f" WHERE mode IN (%s, %s) AND game_key IS NOT NULL AND {span} GROUP BY game_key"
+        " WHERE game_key IN (SELECT game_key FROM game_results"
+        f" WHERE mode IN (%s, %s) AND game_key IS NOT NULL AND {span}) GROUP BY game_key"
         f") g ON g.game_key = r.game_key WHERE r.mode IN (%s, %s) AND {room_span}{room_filter_sql}"
         " GROUP BY r.user_id, r.game_key",
         [*game.ROOM_MODES, *span_args, *game.ROOM_MODES, *span_args, *filter_args],
