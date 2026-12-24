@@ -104,11 +104,20 @@ def _plain_query(title: str, artist: str) -> str:
 def _matching_track(tracks: list[dict], title: str, artist: str) -> dict | None:
     from game import _same_song
 
+    candidates = [
+        (track, {"title": track.get("title") or "", "artist": (track.get("artist") or {}).get("name") or ""})
+        for track in tracks
+    ]
     song = {"title": title, "artist": artist}
-    for track in tracks:
-        candidate = {"title": track.get("title") or "", "artist": (track.get("artist") or {}).get("name") or ""}
+    for track, candidate in candidates:
         if _same_song(song, candidate):
             return track
+    # Deezer spells "Ke$ha" as "Kesha", and _normalize turns "$" into a word break.
+    if "$" in title + artist:
+        song = {key: value.replace("$", "s") for key, value in song.items()}
+        for track, candidate in candidates:
+            if _same_song(song, {key: value.replace("$", "s") for key, value in candidate.items()}):
+                return track
     return None
 
 
