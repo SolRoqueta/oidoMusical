@@ -3873,3 +3873,237 @@ h1 {
   padding: 0.3rem 0.8rem;
   font-size: 0.8rem;
 }
+
+/* ── Desafío del día (#78) ── */
+.daily-page {
+  display: flex;
+  justify-content: center;
+  padding: 2rem;
+  min-height: calc(100vh - 60px);
+}
+
+.daily-card {
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 20px;
+  padding: 2rem;
+  box-shadow: 0 4px 24px var(--card-shadow);
+  text-align: center;
+}
+
+.daily-title {
+  margin: 0;
+  color: var(--text-heading);
+  font-size: 1.4rem;
+}
+
+.daily-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+}
+
+.daily-bar {
+  position: relative;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--bar-loading);
+  overflow: hidden;
+}
+
+.daily-bar-unlocked,
+.daily-bar-played {
+  position: absolute;
+  inset: 0 auto 0 0;
+}
+
+.daily-bar-unlocked {
+  background: var(--bar-bg);
+}
+
+.daily-bar-played {
+  background: var(--accent);
+}
+
+.daily-bar-notch {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--card-bg);
+}
+
+.daily-play {
+  align-self: center;
+}
+
+.daily-attempts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.daily-attempt {
+  min-height: 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.daily-attempt-x {
+  border-color: var(--error-solid);
+  color: var(--error);
+}
+
+.daily-attempt-o {
+  border-color: var(--success-solid);
+  color: var(--success);
+}
+
+.daily-feedback {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.daily-skip {
+  align-self: center;
+}
+
+.daily-result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  text-align: left;
+}
+
+.daily-result .game-result-headline {
+  text-align: center;
+}
+
+.daily-share {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.daily-share-text {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.daily-ranking h3 {
+  margin: 0 0 0.5rem;
+  color: var(--text-heading);
+  font-size: 1rem;
+}
+
+.daily-ranking-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.daily-ranking-row {
+  display: grid;
+  grid-template-columns: 2.2rem minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  text-align: left;
+}
+
+.daily-ranking-me {
+  background: var(--btn-save-bg);
+}
+
+.daily-ranking-place,
+.daily-ranking-score {
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.daily-ranking-user {
+  color: var(--text);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.daily-home-card {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 1rem 1.2rem;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 16px;
+  box-shadow: 0 4px 24px var(--card-shadow);
+  color: var(--text);
+  text-decoration: none;
+  text-align: left;
+}
+
+.daily-home-card:hover {
+  border-color: var(--accent-soft);
+}
+
+.daily-home-icon {
+  font-size: 1.8rem;
+}
+
+.daily-home-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.daily-home-title {
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.daily-home-status {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.daily-home-cta {
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .daily-page {
+    padding: 1rem;
+  }
+
+  .daily-card {
+    padding: 1.25rem;
+  }
+}
+/* ── End of Desafío del día ── */

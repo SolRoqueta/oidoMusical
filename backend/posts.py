@@ -6,6 +6,8 @@ POST_TYPES, never taken from the request:
   that ACRCloud recognized for that user (and its links can't point anywhere else).
 - "game" (#54): copied from the user's own game_results row, which the game server
   recorded when the game ended, so nobody can post a made-up score.
+- "daily" (#78): the user's own Desafío del día result (daily.py), without the song:
+  it's added per viewer, once they played that day or the day is over.
 
 Visibility: the author and their accepted friends. can_view_post() is the single
 place that rule lives, for the feed and for anything attached to a post.
@@ -188,10 +190,23 @@ async def _game_payload(cursor, user_id: int, result_id: int | None) -> dict:
     return game_results.result_info(cursor.fetchone())
 
 
+async def _daily_payload(cursor, user_id: int, result_id: int | None) -> dict:
+    from daily import daily_post_payload
+
+    return daily_post_payload(cursor, user_id, result_id)
+
+
+def _attach_daily_songs(cursor, posts: list[dict], viewer_id: int) -> list[dict]:
+    from daily import attach_daily_songs
+
+    return attach_daily_songs(cursor, posts, viewer_id)
+
+
 # type -> async builder(cursor, user_id, body) returning the payload to store.
 POST_TYPES = {
     "song": lambda cursor, user_id, body: _song_payload(cursor, user_id, body.song),
     "game": lambda cursor, user_id, body: _game_payload(cursor, user_id, body.resultId),
+    "daily": lambda cursor, user_id, body: _daily_payload(cursor, user_id, body.resultId),
 }
 
 
@@ -301,6 +316,7 @@ async def create_post(body: CreatePostBody, user: dict = Depends(get_current_use
             (cursor.lastrowid,),
         )
         post = attach_reactions(cursor, [serialize_post(cursor.fetchone(), user["id"])], user["id"])[0]
+        _attach_daily_songs(cursor, [post], user["id"])
         post["commentCount"] = 0
         return post
     finally:
@@ -365,6 +381,7 @@ def get_feed(
             next_cursor = f"{last['created_at'].isoformat()}_{last['id']}"
         posts = attach_reactions(cursor, [serialize_post(r, user["id"]) for r in rows], user["id"])
         attach_comment_counts(cursor, posts)
+        _attach_daily_songs(cursor, posts, user["id"])
         return {"posts": posts, "nextCursor": next_cursor}
     finally:
         cursor.close()

@@ -29,6 +29,7 @@ import recognition
 from profile_extras import router as profile_router
 from posts import router as posts_router
 from top_songs import router as top_songs_router
+from daily import router as daily_router
 from post_comments import router as post_comments_router
 from reports import router as reports_router, admin_router as admin_reports_router
 
@@ -84,6 +85,7 @@ app.include_router(social_router)
 app.include_router(profile_router)
 app.include_router(posts_router)
 app.include_router(top_songs_router)
+app.include_router(daily_router)
 app.include_router(post_comments_router)
 app.include_router(reports_router)
 app.include_router(admin_reports_router)
