@@ -114,9 +114,13 @@ async def recognize_audio(audio: UploadFile = File(...), user: dict = Depends(ge
     logger.debug("Audio received: %d bytes, content_type=%s, filename=%s", len(content), content_type, audio.filename)
 
     try:
-        songs = await recognition.identify(content, audio.filename or "audio", content_type)
+        songs = await recognition.identify(content, audio.filename or "audio", content_type, user["id"])
     except recognition.RecognitionNotConfigured:
         raise HTTPException(status_code=503, detail="El reconocimiento de canciones no está configurado en el servidor")
+    except recognition.AudioTooShort:
+        raise HTTPException(status_code=400, detail=recognition.TOO_SHORT_MESSAGE)
+    except recognition.RecognitionLimitReached as e:
+        raise HTTPException(status_code=429, detail=str(e))
     except recognition.RecognitionError as e:
         raise HTTPException(status_code=500, detail=f"Error al contactar ACRCloud: {str(e)}")
 

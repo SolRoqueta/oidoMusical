@@ -3794,6 +3794,47 @@ h1 {
   color: var(--text-secondary);
 }
 
+/* ── Admin: recognition usage ── */
+.admin-usage {
+  margin-top: 2.5rem;
+  text-align: left;
+}
+
+.admin-usage-total {
+  margin: 0 0 0.25rem;
+  font-size: 1.1rem;
+}
+
+.admin-usage-total strong {
+  font-size: 1.6rem;
+  color: var(--accent);
+}
+
+.admin-usage-limits {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.admin-usage-users {
+  margin: 0;
+  padding-left: 1.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+}
+
+.admin-usage-users li {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.admin-usage-count {
+  margin-left: auto;
+  font-weight: 700;
+}
+
 /* ── Admin: reports queue ── */
 .admin-reports {
   margin-top: 2.5rem;

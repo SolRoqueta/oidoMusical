@@ -245,6 +245,18 @@ def init_db():
                 INDEX idx_game_results_game (game_key)
             )
         """)
+        # ACRCloud calls per user per Argentine hour (see recognition.py), for the usage
+        # limits and the admin panel. `day` leads the key so a whole day sums from it.
+        # No FK: a deleted user's calls still count toward the app's daily limit.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS recognition_usage (
+                day DATE NOT NULL,
+                user_id INT NOT NULL,
+                hour TINYINT NOT NULL,
+                count INT NOT NULL DEFAULT 0,
+                PRIMARY KEY (day, user_id, hour)
+            )
+        """)
         conn.commit()
         cursor.close()
     finally:
