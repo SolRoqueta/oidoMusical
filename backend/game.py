@@ -1708,6 +1708,8 @@ class RoomState:
         except asyncio.CancelledError:
             return
 
+        # Detach this task first so ending a tournament match doesn't cancel it mid-save
+        self._play_timer = None
         if self.state != self.PLAYING:
             return
 
