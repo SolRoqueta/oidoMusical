@@ -170,6 +170,7 @@ export default function NotificationBell() {
     <div className="notif" ref={wrapRef}>
       <button
         ref={buttonRef}
+        type="button"
         className="btn-notif"
         onClick={toggle}
         aria-label={label}
@@ -190,7 +191,7 @@ export default function NotificationBell() {
               Marcar todas como leídas
             </button>
           </div>
-          {error && <p className="status error">{error}</p>}
+          {error && <p className="status error" role="alert">{error}</p>}
           {items === null && loading && <p className="notif-empty">Cargando...</p>}
           {items?.length === 0 && (
             <p className="notif-empty"><span aria-hidden="true">🎶 </span>No tenés notificaciones todavía.</p>

@@ -11,12 +11,13 @@ function authHeaders() {
     : { "Content-Type": "application/json" };
 }
 
-export async function getHistory() {
+export async function getHistory({ throwOnError = false } = {}) {
   try {
     const res = await fetch(`${API_URL}/history`, { headers: authHeaders() });
-    if (!res.ok) return [];
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
-  } catch {
+  } catch (err) {
+    if (throwOnError) throw err;
     return [];
   }
 }

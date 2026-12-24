@@ -8,28 +8,62 @@ export default function UserDetail() {
   const { userId } = useParams();
   const { token } = useAuth();
   const [user, setUser] = useState(null);
+  // "loading" | "ready" | "notFound" | "error"
+  const [status, setStatus] = useState("loading");
   const [searchLog, setSearchLog] = useState([]);
   const [savedHistory, setSavedHistory] = useState([]);
+  const [logError, setLogError] = useState(false);
+  const [savedError, setSavedError] = useState(false);
   const [historyTab, setHistoryTab] = useState("log");
+  const [reloadKey, setReloadKey] = useState(0);
 
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 
   useEffect(() => {
-    async function fetchData() {
-      const [usersRes, logRes, savedRes] = await Promise.all([
-        fetch(`${API_URL}/admin/users`, { headers }),
-        fetch(`${API_URL}/admin/users/${userId}/search-log`, { headers }),
-        fetch(`${API_URL}/admin/users/${userId}/saved`, { headers }),
-      ]);
-      if (usersRes.ok) {
-        const users = await usersRes.json();
-        setUser(users.find((u) => u.id === Number(userId)) || null);
+    const controller = new AbortController();
+    const opts = { headers, signal: controller.signal };
+
+    // Each list can fail on its own; return null so the UI shows an error
+    // instead of an empty "Sin registros".
+    const fetchList = async (path) => {
+      try {
+        const res = await fetch(`${API_URL}${path}`, opts);
+        if (!res.ok) return null;
+        return await res.json();
+      } catch (e) {
+        if (e.name === "AbortError") throw e;
+        return null;
       }
-      setSearchLog(logRes.ok ? await logRes.json() : []);
-      setSavedHistory(savedRes.ok ? await savedRes.json() : []);
+    };
+
+    async function fetchData() {
+      setStatus("loading");
+      try {
+        const [usersRes, log, saved] = await Promise.all([
+          fetch(`${API_URL}/admin/users`, opts),
+          fetchList(`/admin/users/${userId}/search-log`),
+          fetchList(`/admin/users/${userId}/saved`),
+        ]);
+        if (!usersRes.ok) throw new Error("users");
+        const users = await usersRes.json();
+        if (controller.signal.aborted) return;
+        const found = users.find((u) => u.id === Number(userId)) || null;
+        setUser(found);
+        setSearchLog(log || []);
+        setSavedHistory(saved || []);
+        setLogError(log === null);
+        setSavedError(saved === null);
+        setStatus(found ? "ready" : "notFound");
+      } catch (e) {
+        if (e.name === "AbortError" || controller.signal.aborted) return;
+        setStatus("error");
+      }
     }
     fetchData();
-  }, [userId, token]);
+    return () => controller.abort();
+  }, [userId, token, reloadKey]);
+
+  const retry = () => setReloadKey((k) => k + 1);
 
   const formatDate = (timestamp) => {
     const date = new Date(timestamp);
@@ -39,11 +73,31 @@ export default function UserDetail() {
   };
 
   const currentList = historyTab === "log" ? searchLog : savedHistory;
+  const currentError = historyTab === "log" ? logError : savedError;
+  const countLabel = (list, failed) => (failed ? "–" : list.length);
 
-  if (!user) {
+  if (status === "loading") {
     return (
       <div className="auth-page">
-        <p className="status loading">Cargando...</p>
+        <p className="status loading" role="status">Cargando...</p>
+      </div>
+    );
+  }
+
+  if (status === "notFound") {
+    return (
+      <div className="auth-page">
+        <p className="status" role="status">Usuario no encontrado</p>
+        <Link to="/admin" className="user-detail-back">Volver al panel</Link>
+      </div>
+    );
+  }
+
+  if (status === "error") {
+    return (
+      <div className="auth-page">
+        <p className="auth-error" role="alert">No se pudo cargar el usuario. Revisá tu conexión.</p>
+        <button type="button" className="admin-btn admin-btn-edit admin-report-btn" onClick={retry}>Reintentar</button>
       </div>
     );
   }
@@ -52,7 +106,7 @@ export default function UserDetail() {
     <div className="user-detail-page">
       <div className="user-detail-left">
         <Link to="/admin" className="user-detail-back">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
             <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
           </svg>
           Volver
@@ -60,7 +114,7 @@ export default function UserDetail() {
 
         <div className="user-detail-card">
           <div className="user-detail-avatar">
-            <svg viewBox="0 0 24 24" width="48" height="48" fill="currentColor">
+            <svg viewBox="0 0 24 24" width="48" height="48" fill="currentColor" aria-hidden="true">
               <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
             </svg>
           </div>
@@ -83,32 +137,45 @@ export default function UserDetail() {
           </div>
           <div className="user-detail-field">
             <span className="user-detail-label">Búsquedas</span>
-            <span className="user-detail-value">{searchLog.length}</span>
+            <span className="user-detail-value">{countLabel(searchLog, logError)}</span>
           </div>
           <div className="user-detail-field">
             <span className="user-detail-label">Guardadas</span>
-            <span className="user-detail-value">{savedHistory.length}</span>
+            <span className="user-detail-value">{countLabel(savedHistory, savedError)}</span>
           </div>
         </div>
       </div>
 
       <div className="user-detail-right">
-        <div className="admin-history-tabs">
+        <div className="admin-history-tabs" role="group" aria-label="Historial del usuario">
           <button
+            type="button"
             className={`admin-tab ${historyTab === "log" ? "active" : ""}`}
+            aria-pressed={historyTab === "log"}
             onClick={() => setHistoryTab("log")}
           >
-            Todas las búsquedas ({searchLog.length})
+            Todas las búsquedas ({countLabel(searchLog, logError)})
           </button>
           <button
+            type="button"
             className={`admin-tab ${historyTab === "saved" ? "active" : ""}`}
+            aria-pressed={historyTab === "saved"}
             onClick={() => setHistoryTab("saved")}
           >
-            Guardadas ({savedHistory.length})
+            Guardadas ({countLabel(savedHistory, savedError)})
           </button>
         </div>
 
-        {currentList.length === 0 ? (
+        {currentError ? (
+          <div className="admin-history-empty">
+            <p className="auth-error" role="alert">
+              {historyTab === "log"
+                ? "No se pudo cargar el historial de búsquedas."
+                : "No se pudieron cargar las búsquedas guardadas."}
+            </p>
+            <button type="button" className="admin-btn admin-btn-edit admin-report-btn" onClick={retry}>Reintentar</button>
+          </div>
+        ) : currentList.length === 0 ? (
           <p className="admin-history-empty">Sin registros</p>
         ) : (
           <ul className="admin-history-list user-detail-history-list">

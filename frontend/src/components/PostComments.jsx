@@ -87,8 +87,13 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
                     </Link>
                     <time className="post-date" dateTime={c.createdAt}>{formatPostDate(c.createdAt)}</time>
                     {c.canDelete && (
-                      <button className="post-delete" onClick={() => handleDelete(c.id)} title="Borrar comentario">
-                        ✕
+                      <button
+                        className="post-delete"
+                        onClick={() => handleDelete(c.id)}
+                        title="Borrar comentario"
+                        aria-label="Borrar comentario"
+                      >
+                        <span aria-hidden="true">✕</span>
                       </button>
                     )}
                   </div>

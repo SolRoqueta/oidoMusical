@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useId } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getFriends, createInvite } from "../utils/social";
@@ -13,19 +13,19 @@ const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 // Keep in sync with VALID_AVATARS in backend/auth.py. Music-only: no animals.
 const AVATARS = [
-  { id: "default", emoji: "🎶" },
-  { id: "music", emoji: "🎵" },
-  { id: "headphones", emoji: "🎧" },
-  { id: "guitar", emoji: "🎸" },
-  { id: "piano", emoji: "🎹" },
-  { id: "drum", emoji: "🥁" },
-  { id: "microphone", emoji: "🎤" },
-  { id: "saxophone", emoji: "🎷" },
-  { id: "trumpet", emoji: "🎺" },
-  { id: "violin", emoji: "🎻" },
-  { id: "score", emoji: "🎼" },
-  { id: "radio", emoji: "📻" },
-  { id: "accordion", emoji: "🪗" },
+  { id: "default", emoji: "🎶", label: "Notas musicales" },
+  { id: "music", emoji: "🎵", label: "Nota musical" },
+  { id: "headphones", emoji: "🎧", label: "Auriculares" },
+  { id: "guitar", emoji: "🎸", label: "Guitarra" },
+  { id: "piano", emoji: "🎹", label: "Piano" },
+  { id: "drum", emoji: "🥁", label: "Batería" },
+  { id: "microphone", emoji: "🎤", label: "Micrófono" },
+  { id: "saxophone", emoji: "🎷", label: "Saxofón" },
+  { id: "trumpet", emoji: "🎺", label: "Trompeta" },
+  { id: "violin", emoji: "🎻", label: "Violín" },
+  { id: "score", emoji: "🎼", label: "Partitura" },
+  { id: "radio", emoji: "📻", label: "Radio" },
+  { id: "accordion", emoji: "🪗", label: "Acordeón" },
 ];
 
 const DEFAULT_AVATAR_EMOJI = AVATARS[0].emoji;
@@ -39,6 +39,22 @@ const EMPTY_EXTRAS = {
 };
 
 const ids = (items) => items.map((i) => i.id);
+
+// Editor field a save error points to, when we can tell (for aria-invalid).
+const EXTRAS_ERROR_FIELDS = {
+  bio: "bio",
+  spotify_url: "spotifyUrl",
+  youtube_music_url: "youtubeMusicUrl",
+};
+
+function extrasErrorField(extrasBody, message) {
+  const keys = Object.keys(extrasBody);
+  if (keys.length === 1) return EXTRAS_ERROR_FIELDS[keys[0]] || null;
+  if (/spotify/i.test(message) && "spotify_url" in extrasBody) return "spotifyUrl";
+  if (/youtube/i.test(message) && "youtube_music_url" in extrasBody) return "youtubeMusicUrl";
+  if (/\bbio\b/i.test(message) && "bio" in extrasBody) return "bio";
+  return null;
+}
 
 // Only the fields that changed: the backend keeps the ones we don't send.
 function extrasChanges(draft, saved) {
@@ -142,8 +158,8 @@ function ShareProfile({ username }) {
       <p className="profile-share-hint">
         Mandale el link a tus amigos para que te agreguen. Vence en 7 días.
       </p>
-      {feedback && <p className="profile-success" role="status">{feedback}</p>}
-      {error && <p className="auth-error">{error}</p>}
+      <p className="profile-success" role="status">{feedback}</p>
+      <p className="auth-error" role="alert">{error}</p>
       {showManual && inviteUrl && (
         <div className="profile-share-manual">
           <label className="profile-label" htmlFor="profile-share-link">Copiá este link:</label>
@@ -166,18 +182,46 @@ export default function Profile() {
   const [username, setUsername] = useState(user?.username || "");
   const [selectedAvatar, setSelectedAvatar] = useState(user?.avatar || "default");
   const [error, setError] = useState(null);
+  const [errorField, setErrorField] = useState(null);
   const [success, setSuccess] = useState(null);
   const [saving, setSaving] = useState(false);
   const [friendsCount, setFriendsCount] = useState(0);
   const [dailyStreak, setDailyStreak] = useState(0);
+  const [friendsError, setFriendsError] = useState(false);
   const [extras, setExtras] = useState(EMPTY_EXTRAS);
   const [draftExtras, setDraftExtras] = useState(EMPTY_EXTRAS);
   const [extrasError, setExtrasError] = useState(null);
   // Until extras load, the draft is EMPTY_EXTRAS: diffing it would clear every saved field.
   const [extrasLoaded, setExtrasLoaded] = useState(false);
 
+  const usernameId = useId();
+  const emailId = useId();
+  const errorId = useId();
+  const avatarRefs = useRef([]);
+  const editButtonRef = useRef(null);
+  const wasEditing = useRef(false);
+
+  // Entering edit mode focuses the first control (the selected avatar); leaving it
+  // (Cancelar / Guardar) returns focus to "Editar perfil".
   useEffect(() => {
-    getFriends().then((f) => setFriendsCount(f.length));
+    if (editing) {
+      const index = Math.max(0, AVATARS.findIndex((a) => a.id === selectedAvatar));
+      avatarRefs.current[index]?.focus();
+    } else if (wasEditing.current) {
+      editButtonRef.current?.focus();
+    }
+    wasEditing.current = editing;
+    // Only on editing changes: picking another avatar must not move focus here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
+
+  useEffect(() => {
+    getFriends({ throwOnError: true })
+      .then((f) => {
+        setFriendsCount(f.length);
+        setFriendsError(false);
+      })
+      .catch(() => setFriendsError(true));
     getDailyStreak().then(setDailyStreak);
     getProfileExtras()
       .then((data) => {
@@ -191,6 +235,7 @@ export default function Profile() {
     setEditing(true);
     setDraftExtras(extras);
     setError(null);
+    setErrorField(null);
     setSuccess(null);
   };
 
@@ -200,12 +245,23 @@ export default function Profile() {
     setSelectedAvatar(user.avatar || "default");
     setDraftExtras(extras);
     setError(null);
+    setErrorField(null);
     setSuccess(null);
+  };
+
+  const handleAvatarKeyDown = (e, index) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const next = (index + step + AVATARS.length) % AVATARS.length;
+    setSelectedAvatar(AVATARS[next].id);
+    avatarRefs.current[next]?.focus();
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
+    setErrorField(null);
     setSuccess(null);
     setSaving(true);
 
@@ -221,6 +277,8 @@ export default function Profile() {
       return;
     }
 
+    // Which request is in flight, to point a failure at its field.
+    let stage = "extras";
     try {
       // Extras first: they are the ones most likely to be rejected (links, Deezer).
       if (Object.keys(extrasBody).length > 0) {
@@ -233,18 +291,23 @@ export default function Profile() {
         setEditing(false);
         return;
       }
+      stage = "profile";
       const res = await fetch(`${API_URL}/auth/profile`, {
         method: "PUT",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail);
+      if (!res.ok) {
+        if (res.status === 409) setErrorField("username");
+        throw new Error(data.detail);
+      }
       localStorage.setItem("oidoMusical_token", data.token);
       refreshUser(data.token, data.user);
       setSuccess("Perfil actualizado correctamente");
       setEditing(false);
     } catch (err) {
+      if (stage === "extras") setErrorField(extrasErrorField(extrasBody, err.message || ""));
       setError(err.message);
     } finally {
       setSaving(false);
@@ -265,6 +328,8 @@ export default function Profile() {
         </Link>
 
         <h2 className="auth-title">Mi Perfil</h2>
+        {/* Always mounted: the view below remounts on save, so its own text can't announce. */}
+        <p className="sr-only" role="status">{success}</p>
 
         <div className="profile-avatar-current">
           <span className="profile-avatar-big">{getAvatarEmoji(editing ? selectedAvatar : (user.avatar || "default"))}</span>
@@ -272,34 +337,47 @@ export default function Profile() {
 
         {editing ? (
           <>
-            <div className="profile-avatar-grid">
-              {AVATARS.map((a) => (
-                <button
-                  key={a.id}
-                  className={`profile-avatar-option ${selectedAvatar === a.id ? "selected" : ""}`}
-                  onClick={() => setSelectedAvatar(a.id)}
-                  type="button"
-                  title={a.id}
-                >
-                  {a.emoji}
-                </button>
-              ))}
+            <div className="profile-avatar-grid" role="radiogroup" aria-label="Elegí tu avatar">
+              {AVATARS.map((a, index) => {
+                const checked = selectedAvatar === a.id;
+                return (
+                  <button
+                    key={a.id}
+                    ref={(el) => (avatarRefs.current[index] = el)}
+                    className={`profile-avatar-option ${checked ? "selected" : ""}`}
+                    onClick={() => setSelectedAvatar(a.id)}
+                    onKeyDown={(e) => handleAvatarKeyDown(e, index)}
+                    type="button"
+                    role="radio"
+                    aria-checked={checked}
+                    aria-label={a.label}
+                    tabIndex={checked ? 0 : -1}
+                    title={a.label}
+                  >
+                    <span aria-hidden="true">{a.emoji}</span>
+                  </button>
+                );
+              })}
             </div>
 
             <form onSubmit={handleSubmit} className="auth-form">
               <div className="profile-field">
-                <label className="profile-label">Nombre de usuario</label>
+                <label className="profile-label" htmlFor={usernameId}>Nombre de usuario</label>
                 <input
+                  id={usernameId}
                   type="text"
                   className="auth-input"
+                  aria-invalid={errorField === "username" || undefined}
+                  aria-describedby={errorField === "username" ? errorId : undefined}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   required
                 />
               </div>
               <div className="profile-field">
-                <label className="profile-label">Email (de Google)</label>
+                <label className="profile-label" htmlFor={emailId}>Email (de Google)</label>
                 <input
+                  id={emailId}
                   type="email"
                   className="auth-input"
                   value={user.email}
@@ -307,10 +385,16 @@ export default function Profile() {
                 />
               </div>
 
-              {extrasLoaded && <ProfileExtrasEditor value={draftExtras} onChange={setDraftExtras} />}
+              {extrasLoaded && (
+                <ProfileExtrasEditor
+                  value={draftExtras}
+                  onChange={setDraftExtras}
+                  invalidField={errorField}
+                  errorId={errorId}
+                />
+              )}
 
-              {error && <p className="auth-error">{error}</p>}
-              {success && <p className="profile-success">{success}</p>}
+              <p id={errorId} className="auth-error" role="alert">{error}</p>
 
               <div className="profile-buttons">
                 <button type="submit" className="btn btn-auth" disabled={saving}>
@@ -340,7 +424,9 @@ export default function Profile() {
               <div className="profile-field-view">
                 <span className="profile-label">Amigos</span>
                 <Link to="/friends" className="profile-friends-link">
-                  {friendsCount} {friendsCount === 1 ? "amigo" : "amigos"}
+                  {friendsError
+                    ? "Ver amigos"
+                    : `${friendsCount} ${friendsCount === 1 ? "amigo" : "amigos"}`}
                 </Link>
               </div>
               {user.role !== "admin" && (
@@ -352,7 +438,7 @@ export default function Profile() {
             </div>
 
             {extrasError ? (
-              <p className="auth-error">{extrasError}</p>
+              <p className="auth-error" role="alert">{extrasError}</p>
             ) : (
               <ProfileExtras
                 extras={extras}
@@ -360,9 +446,15 @@ export default function Profile() {
               />
             )}
 
-            {success && <p className="profile-success">{success}</p>}
+            {/* Announced by the always-mounted status region at the top of the card. */}
+            {success && <p className="profile-success" aria-hidden="true">{success}</p>}
 
-            <button className="btn btn-auth" onClick={handleEdit} disabled={!extrasLoaded && !extrasError}>
+            <button
+              ref={editButtonRef}
+              className="btn btn-auth"
+              onClick={handleEdit}
+              disabled={!extrasLoaded && !extrasError}
+            >
               Editar perfil
             </button>
 

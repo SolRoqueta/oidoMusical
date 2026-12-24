@@ -23,36 +23,52 @@ export default function ReportButton({ onReport, what = "publicación" }) {
     }
   };
 
-  if (done) return <span className="report-done">{done}</span>;
+  // Always the first child, so the live region stays mounted across the three views.
+  const status = (
+    <span role="status" className={done ? "report-done" : "sr-only"}>{done || ""}</span>
+  );
+
+  if (done) return <>{status}</>;
 
   if (!open) {
     return (
-      <button className="report-toggle" onClick={() => setOpen(true)} title={`Reportar ${what}`}>
-        Reportar
-      </button>
+      <>
+        {status}
+        <button
+          className="report-toggle"
+          onClick={() => setOpen(true)}
+          title={`Reportar ${what}`}
+          aria-label={`Reportar ${what}`}
+        >
+          Reportar
+        </button>
+      </>
     );
   }
 
   return (
-    <span className="report-form">
-      <select
-        className="report-select"
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
-        disabled={sending}
-        aria-label="Motivo del reporte"
-      >
-        {REPORT_REASONS.map((r) => (
-          <option key={r.value} value={r.value}>{r.label}</option>
-        ))}
-      </select>
-      <button className="report-toggle report-send" onClick={handleSend} disabled={sending}>
-        {sending ? "Enviando..." : "Enviar"}
-      </button>
-      <button className="report-toggle" onClick={() => setOpen(false)} disabled={sending}>
-        Cancelar
-      </button>
-      {error && <span className="status error report-error">{error}</span>}
-    </span>
+    <>
+      {status}
+      <span className="report-form">
+        <select
+          className="report-select"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          disabled={sending}
+          aria-label="Motivo del reporte"
+        >
+          {REPORT_REASONS.map((r) => (
+            <option key={r.value} value={r.value}>{r.label}</option>
+          ))}
+        </select>
+        <button className="report-toggle report-send" onClick={handleSend} disabled={sending}>
+          {sending ? "Enviando..." : "Enviar"}
+        </button>
+        <button className="report-toggle" onClick={() => setOpen(false)} disabled={sending}>
+          Cancelar
+        </button>
+        <span role="alert" className={error ? "status error report-error" : "sr-only"}>{error || ""}</span>
+      </span>
+    </>
   );
 }

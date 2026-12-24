@@ -4531,6 +4531,164 @@ h1 {
 }
 /* === End Notifications === */
 
+/* =====================================================================
+   Hardening (a11y + error states): styles for the new markup
+   ===================================================================== */
+/* ---- admin ---- */
+.admin-table td a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.admin-table td a:hover {
+  color: var(--accent);
+}
+.admin-table td[colspan] {
+  text-align: center;
+  color: var(--text-muted);
+  padding: 1rem;
+}
+/* ---- shell ---- */
+.theme-switch {
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 14px;
+  font: inherit;
+  color: inherit;
+  line-height: 0;
+}
+.auth-retry {
+  margin-top: 1rem;
+  background: var(--accent-solid);
+  color: #fff;
+}
+.music-loading-card:focus {
+  outline: none;
+}
+/* ---- profile / friends ---- */
+.auth-error:empty,
+.profile-success:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+}
+.friends-search-input {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.friends-load-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.5rem 0;
+  text-align: center;
+}
+.btn-friend-retry {
+  padding: 0.5rem 1.25rem;
+  border-radius: 20px;
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+.btn-friend-retry:hover {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  color: #fff;
+}
+.public-profile-request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+}
+/* ---- solo ---- */
+.answer-suggestion.answer-suggestion-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+/* ---- headings promoted from h2/p to h1/h2: keep their old look ---- */
+h1.auth-title,
+h1.public-profile-username {
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  line-height: 1.5;
+  font-weight: bold;
+}
+h2.game-error-heading {
+  font-weight: inherit;
+  margin: 1em 0;
+}
+
+/* ---- multiplayer ---- */
+.game-card > .game-live:empty,
+.game-rooms-card > .game-rooms-alert:empty {
+  position: absolute;
+}
+.game-reconnect-banner {
+  margin: 0 0 0.5rem;
+  padding: 0.5rem 1rem;
+  border-radius: 10px;
+  border: 1px solid var(--warning);
+  background: var(--card-bg);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.game-timer-seconds {
+  display: block;
+  margin-top: 0.25rem;
+  text-align: right;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.game-error-toast {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  cursor: default;
+}
+.game-error-toast-close {
+  background: transparent;
+  border: none;
+  color: inherit;
+  padding: 0.25rem 0.4rem;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 8px;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.game-error-toast-close:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+ul.game-players-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+ul.game-players-list.game-players-inline {
+  margin: 0.75rem 0;
+}
+.game-rooms-load-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+/* === End Hardening === */
+
 /* === Mobile adaptation ===
    Phones are the main context: recording on the spot, one hand, often a
    noisy place. These rules come last so they override the desktop values. */

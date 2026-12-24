@@ -9,6 +9,7 @@ export default function FriendsFeed({ refreshKey }) {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
+  const [retryKey, setRetryKey] = useState(0);
   const [searchParams, setSearchParams] = useSearchParams();
   const focusId = Number(searchParams.get("post")) || null;
   const focusComments = searchParams.get("comments") === "1";
@@ -47,10 +48,11 @@ export default function FriendsFeed({ refreshKey }) {
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [refreshKey, retryKey]);
 
   const loadMore = async () => {
     setLoadingMore(true);
+    setError(null);
     try {
       const data = await getFeed(nextCursor);
       setPosts((prev) => [...prev, ...data.posts.filter((p) => !prev.some((q) => q.id === p.id))]);
@@ -71,7 +73,7 @@ export default function FriendsFeed({ refreshKey }) {
         <div className="feed-focus" ref={focusRef}>
           <div className="feed-focus-head">
             <span>{focus.post ? "La publicación de tu notificación" : focus.error}</span>
-            <button className="notif-more" onClick={() => setSearchParams({})}>Cerrar</button>
+            <button type="button" className="notif-more" onClick={() => setSearchParams({})} aria-label="Cerrar la publicación de la notificación">Cerrar</button>
           </div>
           {focus.post && (
             <PostCard
@@ -86,8 +88,21 @@ export default function FriendsFeed({ refreshKey }) {
           )}
         </div>
       )}
-      {loading && <p className="status loading">Cargando publicaciones...</p>}
-      {!loading && error && <p className="status error">{error}</p>}
+      <p role="status" className={loading ? "status loading" : "sr-only"}>
+        {loading ? "Cargando publicaciones..." : ""}
+      </p>
+      <div role="alert">
+        {!loading && error && (
+          <>
+            <p className="status error">{error}</p>
+            {posts.length === 0 && (
+              <button type="button" className="btn-save" onClick={() => setRetryKey((k) => k + 1)}>
+                Reintentar
+              </button>
+            )}
+          </>
+        )}
+      </div>
       {!loading && !error && posts.length === 0 && (
         <div className="feed-empty">
           <span className="feed-empty-icon" aria-hidden="true">🎧</span>
