@@ -1790,8 +1790,6 @@ h1 {
 .game-admin-badge {
   font-size: 0.65rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   color: var(--warning);
   background: rgba(236, 201, 75, 0.15);
   padding: 0.1rem 0.4rem;
@@ -3794,6 +3792,47 @@ h1 {
   color: var(--text-secondary);
 }
 
+/* ── Admin: recognition usage ── */
+.admin-usage {
+  margin-top: 2.5rem;
+  text-align: left;
+}
+
+.admin-usage-total {
+  margin: 0 0 0.25rem;
+  font-size: 1.1rem;
+}
+
+.admin-usage-total strong {
+  font-size: 1.6rem;
+  color: var(--accent);
+}
+
+.admin-usage-limits {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.admin-usage-users {
+  margin: 0;
+  padding-left: 1.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+}
+
+.admin-usage-users li {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.admin-usage-count {
+  margin-left: auto;
+  font-weight: 700;
+}
+
 /* ── Admin: reports queue ── */
 .admin-reports {
   margin-top: 2.5rem;
@@ -4098,3 +4137,105 @@ h1 {
   }
 }
 /* === End Notifications === */
+
+/* === Confirm dialog + #89 UX fixes === */
+.results > .status {
+  text-align: center;
+}
+
+.confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(20, 14, 32, 0.55);
+}
+
+.confirm-dialog {
+  width: 100%;
+  max-width: 400px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 16px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  padding: 1.5rem;
+  color: var(--text);
+  text-align: left;
+}
+
+.confirm-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.15rem;
+  color: var(--text-heading);
+}
+
+.confirm-message {
+  margin: 0 0 1.25rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.confirm-btn {
+  min-height: 44px;
+  padding: 0.5rem 1.1rem;
+  border-radius: 10px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.confirm-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.confirm-btn:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.confirm-cancel {
+  background: transparent;
+  border-color: var(--btn-clear-border);
+  color: var(--text);
+}
+
+.confirm-cancel:hover:not(:disabled) {
+  background: var(--btn-bg);
+}
+
+.confirm-primary {
+  background: var(--accent-solid);
+  color: #fff;
+}
+
+.confirm-danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+.confirm-danger:hover:not(:disabled) {
+  background: var(--danger-hover);
+}
+
+@media (max-width: 400px) {
+  .confirm-actions {
+    flex-direction: column-reverse;
+  }
+
+  .confirm-btn {
+    width: 100%;
+  }
+}
+/* === End confirm dialog + #89 UX fixes === */

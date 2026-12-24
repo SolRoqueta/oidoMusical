@@ -2,7 +2,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { addToHistory } from "../utils/history";
 import WaveformPlayer from "./WaveformPlayer";
 import PublishSongPrompt from "./PublishSongPrompt";
-import { pickMimeType, extensionFor, micErrorText } from "../utils/recording";
+import { pickMimeType, extensionFor, micErrorText, MIN_RECORDING_MS, TOO_SHORT_TEXT } from "../utils/recording";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -20,6 +20,7 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
   const chunks = useRef([]);
   const streamRef = useRef(null);
   const startingRef = useRef(false);
+  const startedAtRef = useRef(0);
   const unmounted = useRef(false);
 
   useEffect(() => {
@@ -80,10 +81,15 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
 
       mediaRecorder.current.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
+        if (Date.now() - startedAtRef.current < MIN_RECORDING_MS) {
+          setError(TOO_SHORT_TEXT);
+          return;
+        }
         sendAudio();
       };
 
       mediaRecorder.current.start();
+      startedAtRef.current = Date.now();
       setRecording(true);
     } catch {
       stream?.getTracks().forEach((t) => t.stop());
@@ -243,7 +249,7 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
               </ul>
             </>
           ) : (
-            <p className="status">No se encontraron coincidencias. Intenta de nuevo.</p>
+            <p className="status">No se encontraron coincidencias. Intentá de nuevo.</p>
           )}
         </div>
       )}
