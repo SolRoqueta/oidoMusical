@@ -246,14 +246,16 @@ def init_db():
             )
         """)
         # Each right answer in a game (#84), for the achievements (see achievements.py):
-        # how it was answered (typed / hum), the genre the player picked for that round
-        # (NULL for "all genres" and post songs) and the seconds since the song started.
+        # how it was answered (typed / hum), the Deezer track, the genre the player picked
+        # for that round (NULL for "all genres" and post songs) and the seconds since the
+        # song started (NULL for songs whose answer was known: a post's song, a challenge).
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS game_hits (
                 id INT AUTO_INCREMENT PRIMARY KEY,
                 user_id INT NOT NULL,
                 mode VARCHAR(10) NOT NULL,
                 method VARCHAR(5) NOT NULL,
+                track_id BIGINT DEFAULT NULL,
                 genre_id INT DEFAULT NULL,
                 genre VARCHAR(50) DEFAULT NULL,
                 seconds FLOAT DEFAULT NULL,

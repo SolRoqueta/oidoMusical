@@ -177,11 +177,14 @@ def _genre_name(genre_id: int | None) -> str | None:
     return None
 
 
-def _hit(mode: str, method: str, genre_id: int | None, seconds: float) -> dict:
-    """A right answer for achievements.check()."""
+def _hit(mode: str, method: str, track_id: int | None, genre_id: int | None, seconds: float | None) -> dict:
+    """A right answer for achievements.check(). A song whose answer the player can know
+    beforehand (a post's song, a challenge) passes no genre and no seconds, so it only
+    counts for the streak and the hums."""
     return {
-        "mode": mode, "method": method, "genre_id": genre_id or None,
-        "genre": _genre_name(genre_id) if genre_id else None, "seconds": round(seconds, 1),
+        "mode": mode, "method": method, "track_id": track_id, "genre_id": genre_id or None,
+        "genre": _genre_name(genre_id) if genre_id else None,
+        "seconds": round(seconds, 1) if seconds is not None else None,
     }
 
 
@@ -522,6 +525,7 @@ async def get_song(
         "preview_url": track["preview_url"],
         "user_id": user["id"],
         "genre_id": genre,
+        "from_post": post_id is not None,
         "created_at": time.time(),
     }
     _settle_pending_round(run)
@@ -569,10 +573,12 @@ def _session_song(session: dict) -> dict:
 async def _solo_hit(user_id: int, session: dict, method: str, answered_at: float) -> list[dict]:
     """Record a right solo answer; returns the achievements it unlocked. The seconds
     go from the song being handed out to the answer arriving (loading time included)."""
-    seconds = answered_at - session["created_at"]
-    return await achievements.check_safely(
-        user_id, _hit(game_results.MODE_SOLO, method, session.get("genre_id"), seconds)
-    )
+    if session.get("from_post"):
+        hit = _hit(game_results.MODE_SOLO, method, session.get("id"), None, None)
+    else:
+        seconds = answered_at - session["created_at"]
+        hit = _hit(game_results.MODE_SOLO, method, session.get("id"), session.get("genre_id"), seconds)
+    return await achievements.check_safely(user_id, hit)
 
 
 class AnswerBody(BaseModel):
@@ -688,8 +694,10 @@ class RoomState:
         self.current_song: dict | None = None
         self.stopper_id: int | None = None
         self.selected_genres: list[int] = []
-        # Genre the current song was picked from (0: all genres or a challenge's song).
+        # Genre the current song was picked from (0: all genres or a challenge's song),
+        # and whether it's a challenge's song (its answer is known, see _hit).
         self.current_genre: int = 0
+        self.current_is_challenge: bool = False
         self.mode: str = MODE_ONLINE
         self._think_timer: asyncio.Task | None = None
         self._play_timer: asyncio.Task | None = None
@@ -991,6 +999,7 @@ class RoomState:
             track = _pick_unplayed(tracks, self.played_ids)
         self.current_song = track
         self.current_genre = 0 if first is not None else genre_id
+        self.current_is_challenge = first is not None
         self.stopper_id = None
         self.listened_seconds = 0.0
         self.resumed_at = time.time()
@@ -1158,7 +1167,10 @@ class RoomState:
         await self.broadcast({"type": "answer_resume", "thinkRemaining": remaining})
 
     async def _right_answer(self, pc: PlayerConnection, method: str, seconds: float):
-        self._check_achievements(pc, _hit(self.mode, method, self.current_genre, seconds))
+        known = self.current_is_challenge
+        self._check_achievements(pc, _hit(
+            self.mode, method, (self.current_song or {}).get("id"), self.current_genre, None if known else seconds,
+        ))
         self._cancel_think_timer()
         pc.score += 1
         pc.has_stopped = False
@@ -1428,6 +1440,7 @@ class RoomState:
         self.think_paused_remaining = None
         self.selected_genres = []
         self.current_genre = 0
+        self.current_is_challenge = False
         self.game_key = None
         self.rounds_played = 0
         self.played_ids = []

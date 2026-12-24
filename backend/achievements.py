@@ -5,12 +5,16 @@ also stores the notification-worthy moment. Codes and where their data comes fro
 - streak_7 / streak_30 / streak_100 🔥: consecutive days (Argentina time) with any
   game played: a solo run or room game (game_results), a right answer (game_hits)
   or the Desafío del día (daily_results). Not having played today doesn't break it.
-- fast_ear ⚡: FAST_HITS right answers within FAST_SECONDS of the song starting, as
-  measured by the server (game_hits.seconds): solo, from the song being handed out
-  to the answer arriving; in a room, the seconds listened plus the think time used.
-- genre_<id> 🎸: GENRE_HITS right answers in songs of one Deezer genre. Only rounds
-  of a genre the player picked have one (game_hits.genre_id): "all genres" and post
-  songs don't.
+- fast_ear ⚡: FAST_HITS different songs answered right within FAST_SECONDS of the
+  song starting, as measured by the server (game_hits.seconds): solo, from the song
+  being handed out to the answer arriving; in a room, the seconds listened plus the
+  think time used. Songs whose answer was known (a post's song, a challenge) have no
+  seconds.
+- genre_<id> 🎸: GENRE_HITS different songs of one Deezer genre answered right. Only
+  rounds of a genre the player picked have one (game_hits.genre_id): "all genres",
+  post songs and challenges don't.
+  Different songs (game_hits.track_id), so replaying a song whose answer is already
+  known doesn't add up.
 - tuned 🎤: TUNED_HUMS hums recognized: right hummed answers in games plus
   /recognize searches whose best match was a humming match (ACRCloud humming scores
   go from 0 to 1, music ones from 0 to 100 with a minimum of 70).
@@ -103,7 +107,7 @@ def load_stats(cursor, user_id: int) -> dict:
     """What the achievements are computed from. `cursor` must be a dictionary cursor."""
     cursor.execute(
         "SELECT"
-        " (SELECT COUNT(*) FROM game_hits WHERE user_id = %s AND seconds < %s) AS fast,"
+        " (SELECT COUNT(DISTINCT track_id) FROM game_hits WHERE user_id = %s AND seconds < %s) AS fast,"
         " (SELECT COUNT(*) FROM game_hits WHERE user_id = %s AND method = 'hum') AS game_hums,"
         " (SELECT COUNT(*) FROM search_log WHERE user_id = %s AND match_rank = 0 AND score <= %s) AS search_hums,"
         " (SELECT COUNT(*) FROM game_results r WHERE r.user_id = %s AND r.mode <> 'solo' AND r.place = 1"
@@ -113,7 +117,7 @@ def load_stats(cursor, user_id: int) -> dict:
     )
     counts = cursor.fetchone()
     cursor.execute(
-        "SELECT genre_id, MAX(genre) AS name, COUNT(*) AS n FROM game_hits"
+        "SELECT genre_id, MAX(genre) AS name, COUNT(DISTINCT track_id) AS n FROM game_hits"
         " WHERE user_id = %s AND genre_id IS NOT NULL GROUP BY genre_id",
         (user_id,),
     )
@@ -176,15 +180,17 @@ def unlock_due(cursor, user_id: int, stats: dict) -> list[dict]:
 
 
 def check(user_id: int, hit: dict | None = None) -> list[dict]:
-    """Record `hit` (a right answer: {mode, method, genre_id?, genre?, seconds?}) if
+    """Record `hit` (a right answer: {mode, method, track_id, genre_id?, genre?, seconds?}) if
     given, then unlock what's due. Blocking: see check_safely."""
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
         if hit:
             cursor.execute(
-                "INSERT INTO game_hits (user_id, mode, method, genre_id, genre, seconds) VALUES (%s, %s, %s, %s, %s, %s)",
-                (user_id, hit["mode"], hit["method"], hit.get("genre_id"), hit.get("genre"), hit.get("seconds")),
+                "INSERT INTO game_hits (user_id, mode, method, track_id, genre_id, genre, seconds)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (user_id, hit["mode"], hit["method"], hit.get("track_id"), hit.get("genre_id"), hit.get("genre"),
+                 hit.get("seconds")),
             )
             conn.commit()
         unlocked = unlock_due(cursor, user_id, load_stats(cursor, user_id))

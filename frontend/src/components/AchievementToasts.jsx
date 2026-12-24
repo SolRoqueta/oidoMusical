@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { onAchievements, publishAchievement } from "../utils/achievements";
+import { onAchievements, onAchievementPublished, publishAchievement } from "../utils/achievements";
 
 const TOAST_MS = 9000;
 
@@ -7,12 +7,15 @@ function AchievementToast({ achievement, onClose }) {
   const [state, setState] = useState("idle"); // "idle" | "publishing" | "published"
   const [error, setError] = useState(null);
 
+  useEffect(() => onAchievementPublished((id) => {
+    if (id === achievement.id) setState("published");
+  }), [achievement.id]);
+
   const handlePublish = async () => {
     setState("publishing");
     setError(null);
     try {
       await publishAchievement(achievement.id, "");
-      setState("published");
     } catch (err) {
       setError(err.message);
       setState("idle");

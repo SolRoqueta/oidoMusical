@@ -1,6 +1,7 @@
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 const EVENT = "oido:achievements";
+const PUBLISHED_EVENT = "oido:achievement-published";
 
 function authHeaders() {
   const token = localStorage.getItem("oidoMusical_token");
@@ -35,12 +36,21 @@ export async function getAchievements(userId) {
   return data;
 }
 
-export function publishAchievement(achievementId, comment) {
-  return request(
+// Tells every open view (toast, profile) that it was published, so none offers it again.
+export async function publishAchievement(achievementId, comment) {
+  const post = await request(
     "/posts",
     { method: "POST", body: JSON.stringify({ type: "badge", resultId: achievementId, comment }) },
     "No se pudo publicar"
   );
+  window.dispatchEvent(new CustomEvent(PUBLISHED_EVENT, { detail: achievementId }));
+  return post;
+}
+
+export function onAchievementPublished(handler) {
+  const listener = (e) => handler(e.detail);
+  window.addEventListener(PUBLISHED_EVENT, listener);
+  return () => window.removeEventListener(PUBLISHED_EVENT, listener);
 }
 
 // Shows the toast for achievements a response says were just unlocked (AchievementToasts).

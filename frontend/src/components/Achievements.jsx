@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { getAchievements, publishAchievement, playStreakText } from "../utils/achievements";
+import { getAchievements, publishAchievement, onAchievementPublished, playStreakText } from "../utils/achievements";
 
 // Play streak and achievements of a profile, shared by "Mi perfil" (`own`: can
 // publish the unlocked ones) and the public profile. Locked ones show their progress.
@@ -18,15 +18,18 @@ export default function Achievements({ userId, own = false }) {
     };
   }, [userId]);
 
+  useEffect(() => onAchievementPublished((id) => {
+    setData((prev) => prev && {
+      ...prev,
+      achievements: prev.achievements.map((a) => (a.id === id ? { ...a, posted: true } : a)),
+    });
+  }), []);
+
   const handlePublish = async (item) => {
     setPublishing(item.id);
     setError(null);
     try {
       await publishAchievement(item.id, "");
-      setData((prev) => ({
-        ...prev,
-        achievements: prev.achievements.map((a) => (a.id === item.id ? { ...a, posted: true } : a)),
-      }));
     } catch (err) {
       setError(err.message);
     } finally {
