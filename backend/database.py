@@ -59,21 +59,30 @@ def _add_column(conn, cursor, table: str, column: str, definition: str) -> bool:
         raise
 
 
-def _widen_varchar(conn, cursor, table: str, column: str, length: int, definition: str) -> bool:
-    """ALTER TABLE ... MODIFY COLUMN when the VARCHAR is shorter than `length`. Returns True if it changed.
+def _widen_varchar(conn, cursor, table: str, column: str, length: int, constraints: str) -> bool:
+    """ALTER TABLE ... MODIFY COLUMN to VARCHAR(length) when the column is shorter. Returns True if it changed.
 
     Checking information_schema first keeps the migration a no-op on every later start.
-    Widening a VARCHAR keeps its indexes, in MySQL and in TiDB.
+    Widening a VARCHAR keeps its indexes, in MySQL and in TiDB. The current character set
+    and collation are restated: MODIFY would otherwise reset them to the table default,
+    and TiDB rejects that collation change.
     """
     try:
         cursor.execute(
-            "SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS"
+            "SELECT CHARACTER_MAXIMUM_LENGTH, CHARACTER_SET_NAME, COLLATION_NAME FROM information_schema.COLUMNS"
             " WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = %s",
             (table, column),
         )
         row = cursor.fetchone()
         if not row or row[0] is None or row[0] >= length:
             return False
+        _, charset, collation = row
+        definition = f"VARCHAR({length})"
+        if charset:
+            definition += f" CHARACTER SET {charset}"
+        if collation:
+            definition += f" COLLATE {collation}"
+        definition += f" {constraints}"
         cursor.execute(f"ALTER TABLE {table} MODIFY COLUMN {column} {definition}")
         conn.commit()
         logger.info("Migration: widened %s.%s to %s", table, column, definition)
@@ -106,7 +115,7 @@ def init_db():
         ]:
             _add_column(conn, cursor, "users", col, definition)
         # Emails can be up to 254 characters (RFC 5321); the column used to be VARCHAR(100) (#32).
-        _widen_varchar(conn, cursor, "users", "email", 255, "VARCHAR(255) NOT NULL")
+        _widen_varchar(conn, cursor, "users", "email", 255, "NOT NULL")
         # Animal avatars were retired (#64): move those users to the default avatar.
         cursor.execute(
             "UPDATE users SET avatar = 'default' WHERE avatar IN "
