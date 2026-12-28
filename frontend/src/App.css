@@ -5322,11 +5322,19 @@ h1 {
 }
 /* ---- headings promoted from h2/p to h1/h2: keep their old look ---- */
 h1.auth-title,
-h1.public-profile-username {
+h1.public-profile-username,
+h1.admin-title,
+h1.user-detail-name,
+h1.daily-title {
   background: none;
   -webkit-text-fill-color: currentColor;
   line-height: 1.5;
   font-weight: bold;
+}
+h1.admin-title {
+  margin: 0;
+  font-size: 1.5em;
+  color: var(--text-heading);
 }
 h2.game-error-heading {
   font-weight: inherit;
@@ -5391,6 +5399,34 @@ ul.game-players-list.game-players-inline {
   flex-direction: column;
   align-items: center;
   gap: 0.5rem;
+}
+/* ---- harden: new features ---- */
+.game-autoplay-blocked {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+.game-autoplay-text {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+.btn-friend-status:focus-visible,
+h1.public-profile-username:focus-visible,
+.music-loading-card:focus-visible,
+[tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.music-loading-card:focus:not(:focus-visible),
+[tabindex="-1"]:focus:not(:focus-visible) {
+  outline: none;
+}
+.game-room-status.game_over {
+  background: var(--bar-bg);
+  color: var(--text-secondary);
 }
 /* === End Hardening === */
 

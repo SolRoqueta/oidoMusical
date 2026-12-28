@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { getAvatarEmoji } from "./Profile";
 import { joinRoomInvite, requestFromRoomInvite } from "../utils/gameRooms";
@@ -13,6 +13,7 @@ export default function RoomInvite() {
   const [actionError, setActionError] = useState(null);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const sentRef = useRef(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -29,6 +30,10 @@ export default function RoomInvite() {
       cancelled = true;
     };
   }, [token, navigate]);
+
+  useEffect(() => {
+    if (sent) sentRef.current?.focus();
+  }, [sent]);
 
   const handleSendRequest = async () => {
     setActionError(null);
@@ -48,7 +53,7 @@ export default function RoomInvite() {
       <div className="friends-page">
         <div className="friends-card invite-card">
           <div className="invite-icon" aria-hidden="true">{"\ud83c\udfb6"}</div>
-          <p className="auth-error">{loadError}</p>
+          <p className="auth-error" role="alert">{loadError}</p>
           <Link to="/game" className="btn-friend-add-lg room-invite-cta">Ir a mis salas</Link>
         </div>
       </div>
@@ -59,7 +64,7 @@ export default function RoomInvite() {
     return (
       <div className="friends-page">
         <div className="friends-card">
-          <p className="admin-history-empty">Entrando a la sala...</p>
+          <p className="admin-history-empty" role="status">Entrando a la sala...</p>
         </div>
       </div>
     );
@@ -69,14 +74,19 @@ export default function RoomInvite() {
   return (
     <div className="friends-page">
       <div className="friends-card invite-card">
-        <p className="invite-kicker">Te invitaron a una sala para adivinar canciones {"\ud83c\udfb5"}</p>
+        <p className="invite-kicker">Te invitaron a una sala para adivinar canciones <span aria-hidden="true">{"\ud83c\udfb5"}</span></p>
 
         <div className="public-profile-header">
-          <span className="public-profile-avatar">{getAvatarEmoji(inviter.avatar)}</span>
-          <h2 className="public-profile-username">{inviter.username}</h2>
+          <span className="public-profile-avatar" aria-hidden="true">{getAvatarEmoji(inviter.avatar)}</span>
+          <h1 className="public-profile-username">{inviter.username}</h1>
         </div>
 
-        {actionError && <p className="auth-error">{actionError}</p>}
+        <p className="sr-only" role="status">
+          {sending ? "Enviando solicitud..." : sent ? "Solicitud enviada" : ""}
+        </p>
+        <div role="alert">
+          {actionError && <p className="auth-error">{actionError}</p>}
+        </div>
 
         <div className="public-profile-action invite-action">
           <Link to={`/game/${roomId}`} replace className="btn-friend-add-lg room-invite-cta">
@@ -85,7 +95,7 @@ export default function RoomInvite() {
 
           {sent ? (
             <>
-              <span className="btn-friend-status pending">Solicitud enviada</span>
+              <span ref={sentRef} tabIndex={-1} className="btn-friend-status pending">Solicitud enviada</span>
               <p className="invite-message">
                 {inviter.username} la va a ver en Amigos y, cuando la acepte, van a ser amigos.
               </p>

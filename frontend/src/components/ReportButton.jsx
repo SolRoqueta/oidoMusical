@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import { REPORT_REASONS } from "../utils/posts";
 
 // "Reportar" link that opens a reason picker; `onReport(reason)` sends it.
@@ -8,6 +8,20 @@ export default function ReportButton({ onReport, what = "publicación" }) {
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState(null);
   const [error, setError] = useState(null);
+  const formId = useId();
+  const toggleRef = useRef(null);
+  const doneRef = useRef(null);
+
+  // The toggle and the form are gone once the report is sent: focus the confirmation.
+  useEffect(() => {
+    if (done) doneRef.current?.focus();
+  }, [done]);
+
+  const close = () => {
+    setOpen(false);
+    setError(null);
+    toggleRef.current?.focus();
+  };
 
   const handleSend = async () => {
     setSending(true);
@@ -23,52 +37,49 @@ export default function ReportButton({ onReport, what = "publicación" }) {
     }
   };
 
-  // Always the first child, so the live region stays mounted across the three views.
-  const status = (
-    <span role="status" className={done ? "report-done" : "sr-only"}>{done || ""}</span>
-  );
-
-  if (done) return <>{status}</>;
-
-  if (!open) {
+  if (done) {
     return (
-      <>
-        {status}
-        <button
-          className="report-toggle"
-          onClick={() => setOpen(true)}
-          title={`Reportar ${what}`}
-          aria-label={`Reportar ${what}`}
-        >
-          Reportar
-        </button>
-      </>
+      <span ref={doneRef} tabIndex={-1} className="report-done">{done}</span>
     );
   }
 
   return (
     <>
-      {status}
-      <span className="report-form">
-        <select
-          className="report-select"
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          disabled={sending}
-          aria-label="Motivo del reporte"
-        >
-          {REPORT_REASONS.map((r) => (
-            <option key={r.value} value={r.value}>{r.label}</option>
-          ))}
-        </select>
-        <button className="report-toggle report-send" onClick={handleSend} disabled={sending}>
-          {sending ? "Enviando..." : "Enviar"}
-        </button>
-        <button className="report-toggle" onClick={() => setOpen(false)} disabled={sending}>
-          Cancelar
-        </button>
-        <span role="alert" className={error ? "status error report-error" : "sr-only"}>{error || ""}</span>
-      </span>
+      <button
+        ref={toggleRef}
+        type="button"
+        className="report-toggle"
+        onClick={() => (open ? close() : setOpen(true))}
+        title={`Reportar ${what}`}
+        aria-label={`Reportar ${what}`}
+        aria-expanded={open}
+        aria-controls={open ? formId : undefined}
+        disabled={sending}
+      >
+        Reportar
+      </button>
+      {open && (
+        <span className="report-form" id={formId}>
+          <select
+            className="report-select"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            disabled={sending}
+            aria-label="Motivo del reporte"
+          >
+            {REPORT_REASONS.map((r) => (
+              <option key={r.value} value={r.value}>{r.label}</option>
+            ))}
+          </select>
+          <button type="button" className="report-toggle report-send" onClick={handleSend} disabled={sending}>
+            {sending ? "Enviando..." : "Enviar"}
+          </button>
+          <button type="button" className="report-toggle" onClick={close} disabled={sending}>
+            Cancelar
+          </button>
+        </span>
+      )}
+      <span role="alert" className={error ? "status error report-error" : "sr-only"}>{error || ""}</span>
     </>
   );
 }

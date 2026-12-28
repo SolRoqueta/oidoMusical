@@ -44,28 +44,49 @@ function Attempts({ marks, max }) {
   );
 }
 
-function Ranking({ ranking }) {
-  if (ranking === null) return null;
+function Ranking({ ranking, error, onRetry }) {
+  const headingRef = useRef(null);
+
   return (
-    <section className="daily-ranking">
-      <h3>Ranking de hoy entre amigos</h3>
-      {ranking.length === 0 ? (
-        <p className="daily-hint">Todavía ninguno de tus amigos terminó el desafío de hoy.</p>
-      ) : (
-        <ol className="daily-ranking-list">
-          {ranking.map((r, i) => (
-            <li key={r.user.id} className={`daily-ranking-row ${r.isMe ? "daily-ranking-me" : ""}`}>
-              <span className="daily-ranking-place">{r.solved ? `${i + 1}.º` : "—"}</span>
-              <Link to={r.isMe ? "/profile" : `/user/${r.user.id}`} className="daily-ranking-user">
-                <span aria-hidden="true">{getAvatarEmoji(r.user.avatar)}</span> {r.user.username}
-              </Link>
-              <span className="daily-ranking-squares">{dailySquares(r.marks)}</span>
-              <span className="daily-ranking-score">{dailyScoreText(r)}</span>
-            </li>
-          ))}
-        </ol>
+    <>
+      <p role="alert" className="sr-only">{error || ""}</p>
+      {(ranking !== null || error) && (
+        <section className="daily-ranking">
+          <h3 ref={headingRef} tabIndex={-1}>Ranking de hoy entre amigos</h3>
+          {error ? (
+            <>
+              <p className="status error" aria-hidden="true">{error}</p>
+              <button
+                type="button"
+                className="btn-save"
+                onClick={() => {
+                  onRetry().then((ok) => {
+                    if (ok) headingRef.current?.focus();
+                  });
+                }}
+              >
+                Reintentar
+              </button>
+            </>
+          ) : ranking.length === 0 ? (
+            <p className="daily-hint">Todavía ninguno de tus amigos terminó el desafío de hoy.</p>
+          ) : (
+            <ol className="daily-ranking-list">
+              {ranking.map((r, i) => (
+                <li key={r.user.id} className={`daily-ranking-row ${r.isMe ? "daily-ranking-me" : ""}`}>
+                  <span className="daily-ranking-place">{r.solved ? `${i + 1}.º` : "—"}</span>
+                  <Link to={r.isMe ? "/profile" : `/user/${r.user.id}`} className="daily-ranking-user">
+                    <span aria-hidden="true">{getAvatarEmoji(r.user.avatar)}</span> {r.user.username}
+                  </Link>
+                  <span className="daily-ranking-squares">{dailySquares(r.marks)}</span>
+                  <span className="daily-ranking-score">{dailyScoreText(r)}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
       )}
-    </section>
+    </>
   );
 }
 
@@ -102,9 +123,16 @@ function ShareResult({ text }) {
     <div className="daily-share">
       <p className="daily-share-text">{text}</p>
       <button type="button" className="btn-save" onClick={handleShare}>Compartir resultado</button>
-      {feedback && <p className="profile-success" role="status">{feedback}</p>}
+      <p className={feedback ? "profile-success" : "sr-only"} role="status">{feedback || ""}</p>
       {showManual && (
-        <textarea className="publish-comment" value={full} readOnly rows={2} onFocus={(e) => e.target.select()} />
+        <textarea
+          className="publish-comment"
+          aria-label="Resultado para copiar"
+          value={full}
+          readOnly
+          rows={2}
+          onFocus={(e) => e.target.select()}
+        />
       )}
     </div>
   );
@@ -119,10 +147,16 @@ export default function Daily() {
   const [loadingAudio, setLoadingAudio] = useState(false);
   const [progress, setProgress] = useState(0);
   const [ranking, setRanking] = useState(null);
+  const [rankingError, setRankingError] = useState(null);
+  const [retrying, setRetrying] = useState(false);
   const [publishState, setPublishState] = useState(null); // "published" | "dismissed"
 
   const audioRef = useRef(null);
   const clipRef = useRef({ key: null, url: null });
+  const titleRef = useRef(null);
+  const publishDoneRef = useRef(null);
+  const resultRef = useRef(null);
+  const retriedRef = useRef(false);
 
   const stopAudio = useCallback(() => {
     audioRef.current?.pause();
@@ -131,17 +165,50 @@ export default function Daily() {
   }, []);
 
   const loadRanking = useCallback(() => {
-    getDailyRanking().then(setRanking).catch(() => setRanking([]));
+    return getDailyRanking()
+      .then((r) => {
+        setRanking(r);
+        setRankingError(null);
+        return true;
+      })
+      .catch((err) => {
+        setRankingError(err.message);
+        return false;
+      });
   }, []);
 
+  const loadToday = useCallback(() => {
+    return getDailyToday().then(setState).catch((err) => setError(err.message));
+  }, []);
+
+  const handleRetry = () => {
+    if (retrying) return;
+    retriedRef.current = true;
+    setRetrying(true);
+    setError(null);
+    loadToday().finally(() => setRetrying(false));
+  };
+
   useEffect(() => {
-    getDailyToday().then(setState).catch((err) => setError(err.message));
+    if (state && retriedRef.current) {
+      retriedRef.current = false;
+      titleRef.current?.focus();
+    }
+  }, [state]);
+
+  useEffect(() => {
+    if (publishState === "published") publishDoneRef.current?.focus();
+    else if (publishState === "dismissed") resultRef.current?.focus();
+  }, [publishState]);
+
+  useEffect(() => {
+    loadToday();
     loadRanking();
     return () => {
       audioRef.current?.pause();
       if (clipRef.current.url) URL.revokeObjectURL(clipRef.current.url);
     };
-  }, [loadRanking]);
+  }, [loadToday, loadRanking]);
 
   const clipKey = state ? `${state.day}-${state.finished ? "full" : state.attempts}` : null;
   const unlocked = state ? state.unlockedSeconds ?? state.steps[state.steps.length - 1] : 0;
@@ -225,7 +292,11 @@ export default function Daily() {
     return (
       <div className="daily-page">
         <div className="daily-card">
-          {error ? <p className="status error">{error}</p> : <p className="status loading">Cargando el desafío...</p>}
+          <p className={error ? "status error" : "sr-only"} role="alert">{error || ""}</p>
+          {!error && <p className="status loading">Cargando el desafío...</p>}
+          {(error || retrying) && (
+            <button type="button" className="btn-save" onClick={handleRetry}>Reintentar</button>
+          )}
         </div>
       </div>
     );
@@ -233,6 +304,7 @@ export default function Daily() {
 
   const nextStep = state.steps[Math.min(state.attempts + 1, state.steps.length - 1)];
   const lastAttempt = state.attempts >= state.steps.length - 1;
+  const resultHeadline = state.solved ? `¡La sacaste en ${state.secondsUsed}s!` : "Esta vez no la sacaste";
 
   return (
     <div className="daily-page">
@@ -243,7 +315,9 @@ export default function Daily() {
           </svg>
           Volver
         </Link>
-        <h2 className="daily-title">🎵 Desafío del día #{state.number}</h2>
+        <h1 className="daily-title" ref={titleRef} tabIndex={-1}>
+          <span aria-hidden="true">🎵</span> Desafío del día #{state.number}
+        </h1>
         <p className="daily-hint">
           Una canción para todos. Arrancás con 1 segundo; cada error o salteo te da más: 1s, 2s, 4s, 8s y 16s.
         </p>
@@ -266,8 +340,11 @@ export default function Daily() {
 
         <Attempts marks={state.marks} max={state.steps.length} />
 
-        {feedback && <p className="daily-feedback">{feedback}</p>}
-        {error && <p className="status error">{error}</p>}
+        <p className={feedback ? "daily-feedback" : "sr-only"} aria-hidden={feedback ? "true" : undefined}>{feedback || ""}</p>
+        <p role="status" className="sr-only">
+          {[feedback, state.finished && resultHeadline].filter(Boolean).join(" ")}
+        </p>
+        <p className={error ? "status error" : "sr-only"} role="alert">{error || ""}</p>
 
         {!state.finished && (
           <>
@@ -286,8 +363,8 @@ export default function Daily() {
 
         {state.finished && (
           <div className="daily-result">
-            <p className="game-result-headline">
-              {state.solved ? `¡La sacaste en ${state.secondsUsed}s!` : "Esta vez no la sacaste"}
+            <p className="game-result-headline" ref={resultRef} tabIndex={-1}>
+              {resultHeadline}
             </p>
             {state.song && (
               <div className="post-song">
@@ -311,12 +388,14 @@ export default function Daily() {
                 onDone={(published) => setPublishState(published ? "published" : "dismissed")}
               />
             )}
-            {publishState === "published" && <p className="publish-done">Publicado para tus amigos</p>}
+            {publishState === "published" && (
+              <p className="publish-done" ref={publishDoneRef} tabIndex={-1}>Publicado para tus amigos</p>
+            )}
             <p className="daily-hint">Mañana hay una canción nueva.</p>
           </div>
         )}
 
-        <Ranking ranking={ranking} />
+        <Ranking ranking={ranking} error={rankingError} onRetry={loadRanking} />
       </div>
     </div>
   );

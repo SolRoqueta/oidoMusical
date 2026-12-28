@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
@@ -9,8 +9,13 @@ const limitText = (limit) => (limit ? limit : "sin límite");
 export default function AdminRecognitionUsage({ token }) {
   const [usage, setUsage] = useState(null);
   const [error, setError] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [statusMsg, setStatusMsg] = useState("");
+  const headingRef = useRef(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (announce = false) => {
+    setRefreshing(true);
+    if (announce) setStatusMsg("Actualizando…");
     try {
       const res = await fetch(`${API_URL}/admin/recognition-usage`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -19,8 +24,12 @@ export default function AdminRecognitionUsage({ token }) {
       if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Error al cargar el uso del reconocedor");
       setUsage(data);
       setError(null);
+      if (announce) setStatusMsg("Actualizado");
     } catch (e) {
-      setError(e.message);
+      setError(e.message === "Failed to fetch" ? "No se pudo cargar el uso del reconocedor. Revisá tu conexión." : e.message);
+      setStatusMsg("");
+    } finally {
+      setRefreshing(false);
     }
   }, [token]);
 
@@ -28,14 +37,27 @@ export default function AdminRecognitionUsage({ token }) {
     load();
   }, [load]);
 
+  const retry = () => {
+    headingRef.current?.focus();
+    load(true);
+  };
+
   return (
     <section className="admin-usage">
       <div className="admin-header">
-        <h2>Reconocimientos de hoy</h2>
-        <button className="admin-btn admin-btn-edit" onClick={load} title="Actualizar">↻</button>
+        <h2 ref={headingRef} tabIndex={-1}>Reconocimientos de hoy</h2>
+        <button type="button" className="admin-btn admin-btn-edit" onClick={() => load(true)} aria-busy={refreshing} title="Actualizar" aria-label="Actualizar reconocimientos de hoy">
+          <span aria-hidden="true">↻</span>
+        </button>
       </div>
-      {error && <p className="auth-error" role="alert">{error}</p>}
-      {usage === null && !error && <p className="status loading">Cargando uso...</p>}
+      <p className="sr-only" role="status">{statusMsg}</p>
+      <div role="alert">{error && <p className="auth-error">{error}</p>}</div>
+      {error && (
+        <button type="button" className="admin-btn admin-btn-edit admin-report-btn" onClick={retry} disabled={refreshing}>
+          Reintentar
+        </button>
+      )}
+      {usage === null && !error && <p className="status loading">Cargando uso…</p>}
       {usage && (
         <>
           <p className="admin-usage-total">

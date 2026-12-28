@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { describeGameResult, publishGameResult } from "../utils/posts";
 import PublishPrompt from "./PublishPrompt";
 
@@ -8,10 +8,17 @@ import PublishPrompt from "./PublishPrompt";
 export default function GameResultPrompt({ result }) {
   const [state, setState] = useState("ask"); // "ask" | "published" | "dismissed"
   const { headline, detail } = describeGameResult(result, true);
+  const headlineRef = useRef(null);
+  const doneRef = useRef(null);
+
+  useEffect(() => {
+    if (state === "published") doneRef.current?.focus();
+    else if (state === "dismissed") headlineRef.current?.focus();
+  }, [state]);
 
   return (
     <div className="game-result-summary">
-      <p className="game-result-headline">{headline}</p>
+      <p className="game-result-headline" ref={headlineRef} tabIndex={-1}>{headline}</p>
       {detail && <p className="game-result-detail">{detail}</p>}
       {state === "ask" && (
         <PublishPrompt
@@ -21,7 +28,9 @@ export default function GameResultPrompt({ result }) {
           onDone={(published) => setState(published ? "published" : "dismissed")}
         />
       )}
-      {state === "published" && <p className="publish-done">Publicado para tus amigos</p>}
+      {state === "published" && (
+        <p className="publish-done" ref={doneRef} tabIndex={-1}>Publicado para tus amigos</p>
+      )}
     </div>
   );
 }

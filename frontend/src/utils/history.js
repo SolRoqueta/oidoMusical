@@ -24,13 +24,14 @@ export async function getHistory({ throwOnError = false } = {}) {
 
 export async function addToHistory(song) {
   try {
-    await fetch(`${API_URL}/history`, {
+    const res = await fetch(`${API_URL}/history`, {
       method: "POST",
       headers: authHeaders(),
       body: JSON.stringify(song),
     });
+    return res.ok;
   } catch {
-    // silently fail
+    return false;
   }
 }
 

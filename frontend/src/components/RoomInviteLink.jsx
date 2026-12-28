@@ -84,8 +84,12 @@ export default function RoomInviteLink({ roomId, hostName }) {
       <p className="profile-share-hint">
         Cualquiera con el link puede sumarse a esta sala mientras esté abierta. Vence en 2 horas.
       </p>
-      {feedback && <p className="profile-success" role="status">{feedback}</p>}
-      {error && <p className="auth-error">{error}</p>}
+      <div role="status">
+        {feedback && <p className="profile-success">{feedback}</p>}
+      </div>
+      <div role="alert">
+        {error && <p className="auth-error">{error}</p>}
+      </div>
       {showManual && inviteUrl && (
         <div className="profile-share-manual">
           <label className="profile-label" htmlFor="room-invite-link">Copiá este link:</label>

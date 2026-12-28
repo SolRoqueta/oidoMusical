@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, Link } from "react-router-dom";
 import { getAvatarEmoji } from "./Profile";
 import ProfileExtras from "../components/ProfileExtras";
@@ -22,6 +22,10 @@ export default function Invite() {
   const [actionError, setActionError] = useState(null);
   const [sending, setSending] = useState(false);
   const [justSent, setJustSent] = useState(false);
+  const sentRef = useRef(null);
+  const headingRef = useRef(null);
+  const submittedRef = useRef(false);
+  const inviteStatus = invite?.status;
 
   useEffect(() => {
     let cancelled = false;
@@ -37,11 +41,18 @@ export default function Invite() {
     };
   }, [token]);
 
+  useEffect(() => {
+    if (!submittedRef.current || inviteStatus === "can_request") return;
+    submittedRef.current = false;
+    (sentRef.current ?? headingRef.current)?.focus();
+  }, [inviteStatus]);
+
   const handleSendRequest = async () => {
     setActionError(null);
     setSending(true);
     try {
       const data = await requestFromInvite(token);
+      submittedRef.current = true;
       setInvite((prev) => ({ ...prev, status: data.status }));
       setJustSent(data.created);
     } catch (err) {
@@ -88,8 +99,8 @@ export default function Invite() {
         </p>
 
         <div className="public-profile-header">
-          <span className="public-profile-avatar">{getAvatarEmoji(sharer.avatar)}</span>
-          <h1 className="public-profile-username">{sharer.username}</h1>
+          <span className="public-profile-avatar" aria-hidden="true">{getAvatarEmoji(sharer.avatar)}</span>
+          <h1 ref={headingRef} tabIndex={-1} className="public-profile-username">{sharer.username}</h1>
         </div>
 
         <ProfileExtras extras={sharer} />
@@ -135,7 +146,7 @@ export default function Invite() {
 
           {status === "pending_sent" && (
             <>
-              <span className="btn-friend-status pending">
+              <span ref={sentRef} tabIndex={-1} className="btn-friend-status pending">
                 {justSent ? "Solicitud enviada" : "Ya le enviaste una solicitud"}
               </span>
               <p className="invite-message">

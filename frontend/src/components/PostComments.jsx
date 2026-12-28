@@ -16,7 +16,16 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
   const [error, setError] = useState(null);
   const [commentToDelete, setCommentToDelete] = useState(null); // id being confirmed
   const [deleting, setDeleting] = useState(false);
+  const [status, setStatus] = useState("");
   const toggleRef = useRef(null); // the deleted comment's button is gone: focus lands here
+  const inputRef = useRef(null);
+  const refocusInput = useRef(false); // the input is disabled while sending, so it loses focus
+
+  useEffect(() => {
+    if (sending || !refocusInput.current) return;
+    refocusInput.current = false;
+    inputRef.current?.focus();
+  }, [sending]);
 
   const toggle = async () => {
     const next = !open;
@@ -48,11 +57,14 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
     if (!text.trim()) return;
     setSending(true);
     setError(null);
+    setStatus("");
+    refocusInput.current = true;
     try {
       const comment = await addComment(postId, text.trim());
       setComments((prev) => [...prev, comment]);
       setCount((c) => c + 1);
       setText("");
+      setStatus("Comentario publicado");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -64,10 +76,12 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
     const commentId = commentToDelete;
     setDeleting(true);
     setError(null);
+    setStatus("");
     try {
       await deleteComment(postId, commentId);
       setComments((prev) => prev.filter((c) => c.id !== commentId));
       setCount((c) => Math.max(0, c - 1));
+      setStatus("Comentario borrado");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -79,7 +93,7 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
   return (
     <div className="post-comments">
       <button ref={toggleRef} className="post-comments-toggle" onClick={toggle} aria-expanded={open}>
-        💬 {count > 0 ? `Comentarios (${count})` : "Comentar"}
+        <span aria-hidden="true">💬</span> {count > 0 ? `Comentarios (${count})` : "Comentar"}
       </button>
       {open && (
         <>
@@ -90,7 +104,7 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
                 <li key={c.id} className="post-comment-item">
                   <div className="post-comment-meta">
                     <Link to={`/user/${c.author.id}`} className="post-author">
-                      <span className="post-comment-avatar">{getAvatarEmoji(c.author.avatar)}</span>
+                      <span className="post-comment-avatar" aria-hidden="true">{getAvatarEmoji(c.author.avatar)}</span>
                       {c.author.username}
                     </Link>
                     <time className="post-date" dateTime={c.createdAt}>{formatPostDate(c.createdAt)}</time>
@@ -116,6 +130,7 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
           {comments !== null && (
             <form className="post-comment-form" onSubmit={handleSubmit}>
               <input
+                ref={inputRef}
                 className="post-comment-input"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
@@ -131,7 +146,8 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
           )}
         </>
       )}
-      {error && <p className="status error">{error}</p>}
+      <p className={error ? "status error" : "sr-only"} role="alert">{error}</p>
+      <p className="sr-only" role="status">{status}</p>
       <ConfirmDialog
         open={commentToDelete !== null}
         title="¿Borrar este comentario?"

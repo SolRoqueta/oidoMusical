@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 // Full-page overlay with a dancing stick figure, shown while a slow request runs.
@@ -6,6 +6,8 @@ import { createPortal } from "react-dom";
 // keyboard and screen reader users can't reach the page behind it.
 export default function MusicLoadingOverlay({ message = "Cargando...", detail }) {
   const cardRef = useRef(null);
+  const textId = useId();
+  const detailId = useId();
 
   useLayoutEffect(() => {
     const root = document.getElementById("root");
@@ -27,8 +29,16 @@ export default function MusicLoadingOverlay({ message = "Cargando...", detail })
   }, []);
 
   return createPortal(
-    <div className="music-loading-overlay" role="status" aria-live="polite">
-      <div className="music-loading-card" ref={cardRef} tabIndex={-1}>
+    <div className="music-loading-overlay">
+      <div
+        className="music-loading-card"
+        ref={cardRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={textId}
+        aria-describedby={detail ? detailId : undefined}
+      >
         <div className="music-loading-stage" aria-hidden="true">
           <span className="music-loading-note n1">🎵</span>
           <svg className="music-loading-dancer" viewBox="0 0 100 120" width="80" height="96">
@@ -44,8 +54,8 @@ export default function MusicLoadingOverlay({ message = "Cargando...", detail })
           <span className="music-loading-note n2">🎶</span>
           <span className="music-loading-note n3">🎵</span>
         </div>
-        <p className="music-loading-text">{message}</p>
-        {detail && <p className="music-loading-detail">{detail}</p>}
+        <p id={textId} className="music-loading-text" role="status">{message}</p>
+        <p id={detailId} className="music-loading-detail" hidden={!detail}>{detail}</p>
       </div>
     </div>,
     document.body,

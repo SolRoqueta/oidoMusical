@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { POST_COMMENT_MAX_LENGTH } from "../utils/posts";
 
 // Asks whether to post something to the friends feed, with an optional comment
@@ -10,6 +10,11 @@ export default function PublishPrompt({ question, placeholder, onPublish, onDone
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState(null);
   const commentId = useId();
+  const commentRef = useRef(null);
+
+  useEffect(() => {
+    if (composing) commentRef.current?.focus();
+  }, [composing]);
 
   const handlePublish = async () => {
     setPublishing(true);
@@ -41,6 +46,7 @@ export default function PublishPrompt({ question, placeholder, onPublish, onDone
       <label className="publish-question" htmlFor={commentId}>Comentario (opcional)</label>
       <textarea
         id={commentId}
+        ref={commentRef}
         className="publish-comment"
         value={comment}
         onChange={(e) => setComment(e.target.value)}
@@ -50,7 +56,7 @@ export default function PublishPrompt({ question, placeholder, onPublish, onDone
         disabled={publishing}
       />
       <span className="publish-counter">{comment.length}/{POST_COMMENT_MAX_LENGTH}</span>
-      {error && <p className="status error">{error}</p>}
+      <p className={error ? "status error" : "sr-only"} role="alert">{error || ""}</p>
       <div className="publish-actions">
         <button className="btn-save" onClick={handlePublish} disabled={publishing}>
           {publishing ? "Publicando..." : "Publicar"}

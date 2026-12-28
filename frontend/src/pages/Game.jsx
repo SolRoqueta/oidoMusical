@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { closeRoom } from "../utils/gameRooms";
 import VariantAnswer from "../components/VariantAnswer";
@@ -187,6 +187,7 @@ function getToken() {
 export default function Game() {
   const { user } = useAuth();
   const { roomId } = useParams();
+  const navigate = useNavigate();
   const [creatorId, setCreatorId] = useState(null);
   const isAdmin = user?.id === creatorId;
 
@@ -233,6 +234,8 @@ export default function Game() {
   const [roundSeconds, setRoundSeconds] = useState(PREVIEW_MS / 1000); // round length, for the bar's ARIA values
   const [thinkTotalMs, setThinkTotalMs] = useState(THINK_MS);        // the countdown's full length (answer or hum)
   const [confirmLeave, setConfirmLeave] = useState(null);  // "close" | "forfeit" being confirmed
+  const [pendingNav, setPendingNav] = useState(null);      // in-app link held until the leave is confirmed
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false); // the browser blocked the round's audio
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
@@ -257,6 +260,8 @@ export default function Game() {
   const listenMsRef = useRef(PREVIEW_MS);
   const humClipUrlRef = useRef(null); // object URL of the relayed hum
   const humClipIdRef = useRef(null);  // the clip being loaded or shown; a late response for another is dropped
+  const blockedAudioRef = useRef(null); // { audio, startedAt, offsetMs, listenMs } of the blocked round audio
+  const lateAudioRef = useRef(null);    // blocked audio played after its window: the round clock doesn't cut it
 
   // In person, the song only plays on the creator's device
   const canHearAudio = useCallback(() => {
@@ -280,6 +285,8 @@ export default function Game() {
 
   const stopAudio = useCallback(() => {
     stopGameAudio();
+    blockedAudioRef.current = null;
+    setAutoplayBlocked(false);
     audioRef.current = null;
     setHumAudioPlaying(false);
   }, []);
@@ -351,6 +358,9 @@ export default function Game() {
   const playPreview = useCallback((url, offset = 0) => {
     stopGameAudio();
     audioRef.current = null;
+    blockedAudioRef.current = null;
+    lateAudioRef.current = null;
+    setAutoplayBlocked(false);
     const roundMs = roundMsRef.current;
     const listenMs = listenMsRef.current;
     const offsetMs = Math.max(offset, 0) * 1000;
@@ -363,7 +373,7 @@ export default function Game() {
       progressIntervalRef.current = setInterval(() => {
         const listened = offsetMs + (Date.now() - startTime);
         setProgress(Math.min((listened / roundMs) * 100, 100));
-        if (audio && listened >= listenMs) audio.pause();
+        if (audio && listened >= listenMs && lateAudioRef.current !== audio) audio.pause();
 
         if (listened >= roundMs) {
           clearInterval(progressIntervalRef.current);
@@ -390,7 +400,12 @@ export default function Game() {
       // The round may have moved on (someone stopped) before the audio loaded
       if (_activeAudio !== audio) return;
       if (offsetMs > 0) audio.currentTime = offsetMs / 1000;
-      audio.play().catch(() => {});
+      const startedAt = Date.now();
+      audio.play().catch((err) => {
+        if (err?.name !== "NotAllowedError" || _activeAudio !== audio) return;
+        blockedAudioRef.current = { audio, startedAt, offsetMs, listenMs };
+        setAutoplayBlocked(true);
+      });
       runProgress(audio);
     }, { once: true });
 
@@ -438,6 +453,26 @@ export default function Game() {
     _activeAudio = audio;
     audio.play().catch(() => setRevealPlaying(false));
   }, [canHearAudio]);
+
+  // The round keeps its clock: resume the audio where the round is now. If the
+  // audible part is already over ("Solo la intro"), play the part that was missed:
+  // the timeupdate listener still stops it at listenMs.
+  const handleUnblockAudio = () => {
+    const blocked = blockedAudioRef.current;
+    blockedAudioRef.current = null;
+    setAutoplayBlocked(false);
+    phaseHeadingRef.current?.focus();
+    if (!blocked || _activeAudio !== blocked.audio) return;
+    const atMs = blocked.offsetMs + (Date.now() - blocked.startedAt);
+    const late = atMs >= blocked.listenMs;
+    if (late) lateAudioRef.current = blocked.audio;
+    blocked.audio.currentTime = (late ? blocked.offsetMs : atMs) / 1000;
+    blocked.audio.play().catch(() => {
+      if (_activeAudio !== blocked.audio) return;
+      blockedAudioRef.current = late ? blocked : { ...blocked, startedAt: Date.now(), offsetMs: atMs };
+      setAutoplayBlocked(true);
+    });
+  };
 
   const toggleReveal = () => {
     const audio = audioRef.current;
@@ -1240,9 +1275,41 @@ export default function Game() {
   const forfeitNow = !!match && !gameOver;
   const leaveKind = forfeitNow ? "forfeit" : isAdmin ? "close" : "leave";
   const humLeaveKind = isAdmin ? "close" : "leave";
-  const confirmStillApplies = !NO_LEAVE_PHASES.has(phase)
-    && (confirmLeave === "forfeit" ? forfeitNow : isAdmin && !forfeitNow);
-  if (confirmLeave && !confirmStillApplies) setConfirmLeave(null);
+  // What leaving the screen right now costs, if anything: same as the leave button,
+  // plus the creator's lobby with others waiting (leaving it closes the room).
+  const guardKind = NO_LEAVE_PHASES.has(phase)
+    ? (phase === PHASES.LOBBY && isAdmin && players.length > 1 ? "close" : null)
+    : (leaveKind === "leave" ? null : leaveKind);
+  if (confirmLeave && confirmLeave !== guardKind) {
+    setConfirmLeave(null);
+    setPendingNav(null);
+  }
+
+  useEffect(() => {
+    if (!guardKind) return;
+    const onBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    // In-app links (navbar, "Volver a salas"...) unmount the room screen, which leaves the room
+    const onClick = (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const link = e.target instanceof Element ? e.target.closest("a[href]") : null;
+      if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+      const url = new URL(link.href, window.location.href);
+      if (url.origin !== window.location.origin) return;
+      if (url.pathname === window.location.pathname) return;
+      e.preventDefault();
+      setPendingNav(url.pathname + url.search + url.hash);
+      setConfirmLeave(guardKind);
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    document.addEventListener("click", onClick, true);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      document.removeEventListener("click", onClick, true);
+    };
+  }, [guardKind]);
 
   // ── Render ──
 
@@ -1517,6 +1584,12 @@ export default function Game() {
               <p className="game-mode-hint">🔊 La música suena en el dispositivo de {creatorName}</p>
             )}
             {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
+            {autoplayBlocked && (
+              <div className="game-autoplay-blocked">
+                <p className="game-autoplay-text" aria-hidden="true">Tu navegador no dejó reproducir la canción.</p>
+                <button type="button" className="btn btn-record" onClick={handleUnblockAudio}>Tocá para escuchar</button>
+              </div>
+            )}
             <div className="game-replay">
               <div
                 className="game-progress-bar"
@@ -1876,6 +1949,13 @@ export default function Game() {
           ))}
         </div>
 
+        {/* Blocked round audio (always mounted live region) */}
+        <p className="sr-only" role="alert">
+          {autoplayBlocked && phase === PHASES.PLAYING
+            ? "Tu navegador no dejó reproducir la canción. Usá el botón Tocá para escuchar."
+            : ""}
+        </p>
+
         {/* Game events for screen readers (always mounted live region) */}
         <div className="sr-only" role="status">
           {announcement && <p key={announcement.id}>{announcement.text}</p>}
@@ -1883,17 +1963,29 @@ export default function Game() {
 
         <ConfirmDialog
           open={!!confirmLeave}
-          title={confirmLeave === "forfeit" ? "¿Abandonar el partido?" : "¿Cerrar la sala?"}
+          title={pendingNav
+            ? "¿Salir de la sala?"
+            : confirmLeave === "forfeit" ? "¿Abandonar el partido?" : "¿Cerrar la sala?"}
           message={confirmLeave === "forfeit"
             ? "Si te vas ahora, perdés este partido del torneo."
-            : "La partida se termina para todos los que estén adentro."}
-          confirmLabel={confirmLeave === "forfeit" ? "Abandonar" : "Cerrar sala"}
+            : pendingNav
+              ? "Si salís, la sala se cierra para todos."
+              : "La partida se termina para todos los que estén adentro."}
+          confirmLabel={pendingNav ? "Salir" : confirmLeave === "forfeit" ? "Abandonar" : "Cerrar sala"}
           destructive
           onConfirm={() => {
             setConfirmLeave(null);
+            if (pendingNav) {
+              setPendingNav(null);
+              navigate(pendingNav);
+              return;
+            }
             handleLeave();
           }}
-          onCancel={() => setConfirmLeave(null)}
+          onCancel={() => {
+            setConfirmLeave(null);
+            setPendingNav(null);
+          }}
           returnFocusRef={phaseHeadingRef}
         />
 
