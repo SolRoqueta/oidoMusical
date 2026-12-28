@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
-import { getAvatarEmoji } from "../pages/Profile";
+import { getAvatarEmoji } from "../utils/avatars";
 import { getComments, addComment, deleteComment, reportComment, formatPostDate, COMMENT_MAX_LENGTH } from "../utils/posts";
 import ReportButton from "./ReportButton";
 import ConfirmDialog from "./ConfirmDialog";

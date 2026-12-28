@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
-import { getAvatarEmoji } from "./Profile";
+import { getAvatarEmoji } from "../utils/avatars";
 import { getLeague, countdownText, formatWeekDay, pointsText } from "../utils/league";
 
 const TICK_MS = 30000;

@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect, useId } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { stopGameAudio } from "./Game";
+import { stopGameAudio } from "../utils/gameAudio";
 import VariantAnswer from "../components/VariantAnswer";
 import GameResultPrompt from "../components/GameResultPrompt";
 import TimerBar from "../components/TimerBar";
@@ -24,7 +24,7 @@ const PHASES = {
   FINISHED: "FINISHED", // the run ended: how it went + offer to publish it
 };
 
-// Reuse module-level audio ref from Game.jsx via stopGameAudio
+// Solo's own module-level audio; multiplayer audio is stopped via stopGameAudio.
 let _activeAudio = null;
 
 export default function SoloGame() {
@@ -717,7 +717,7 @@ export default function SoloGame() {
             )}
 
             {loadingGenres ? (
-              <div className="game-loading-spinner"></div>
+              <div className="game-loading-spinner" role="status"><span className="sr-only">Cargando categorías…</span></div>
             ) : (
               <>
                 <p className="game-genres-label" id={variantsLabelId}>Variante:</p>

@@ -9,27 +9,10 @@ import ProfileExtras from "../components/ProfileExtras";
 import Achievements from "../components/Achievements";
 import ProfileExtrasEditor from "../components/ProfileExtrasEditor";
 import MusicLoadingOverlay from "../components/MusicLoadingOverlay";
+import { AVATARS, getAvatarEmoji } from "../utils/avatars";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
-// Keep in sync with VALID_AVATARS in backend/auth.py. Music-only: no animals.
-const AVATARS = [
-  { id: "default", emoji: "🎶", label: "Notas musicales" },
-  { id: "music", emoji: "🎵", label: "Nota musical" },
-  { id: "headphones", emoji: "🎧", label: "Auriculares" },
-  { id: "guitar", emoji: "🎸", label: "Guitarra" },
-  { id: "piano", emoji: "🎹", label: "Piano" },
-  { id: "drum", emoji: "🥁", label: "Batería" },
-  { id: "microphone", emoji: "🎤", label: "Micrófono" },
-  { id: "saxophone", emoji: "🎷", label: "Saxofón" },
-  { id: "trumpet", emoji: "🎺", label: "Trompeta" },
-  { id: "violin", emoji: "🎻", label: "Violín" },
-  { id: "score", emoji: "🎼", label: "Partitura" },
-  { id: "radio", emoji: "📻", label: "Radio" },
-  { id: "accordion", emoji: "🪗", label: "Acordeón" },
-];
-
-const DEFAULT_AVATAR_EMOJI = AVATARS[0].emoji;
 const EMPTY_EXTRAS = {
   bio: "",
   favoriteGenres: [],
@@ -71,10 +54,6 @@ function extrasChanges(draft, saved) {
   if (draft.spotifyUrl.trim() !== saved.spotifyUrl) changes.spotify_url = draft.spotifyUrl;
   if (draft.youtubeMusicUrl.trim() !== saved.youtubeMusicUrl) changes.youtube_music_url = draft.youtubeMusicUrl;
   return changes;
-}
-
-export function getAvatarEmoji(avatarId) {
-  return AVATARS.find((a) => a.id === avatarId)?.emoji || DEFAULT_AVATAR_EMOJI;
 }
 
 const SHARE_FEEDBACK_MS = 3000;

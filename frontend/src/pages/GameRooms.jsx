@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { getAvatarEmoji } from "./Profile";
+import { getAvatarEmoji } from "../utils/avatars";
 import { getFriends } from "../utils/social";
 import { createRoom, getMyRooms, closeRoom } from "../utils/gameRooms";
 import TournamentsSection from "../components/TournamentsSection";
