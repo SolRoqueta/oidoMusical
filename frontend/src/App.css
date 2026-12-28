@@ -2831,7 +2831,7 @@ h1 {
 }
 
 [data-theme="dark"] .game-rooms-friend-item.selected {
-  background: rgba(180, 142, 224, 0.08);
+  background: rgba(180, 142, 224, 0.12);
 }
 
 .game-rooms-friend-item input[type="checkbox"] {
