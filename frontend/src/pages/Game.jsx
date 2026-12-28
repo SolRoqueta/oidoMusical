@@ -601,6 +601,8 @@ export default function Game() {
 
     // Why a round ended without a winner (null if it just ran out)
     function roundEndNotice(data, u) {
+      // A tournament match's own game_over carries the match outcome (e.g. forfeit) as its reason, not a miss
+      if (data.type === "game_over" && data.match) return null;
       const mine = !!u && data.userId === u.id;
       return (data.reason === "hum_limit" || data.reason === "hum_original") && mine && data.message
         ? data.message
