@@ -14,7 +14,9 @@ export default function VariantAnswer({ variant, onPick, onHum, humEnabled, busy
             </button>
           ))}
         </div>
-        {busy && <p className="answer-hint answer-busy">{busyText}</p>}
+        <div role="status" className={busy ? undefined : "sr-only"}>
+          {busy && <p className="answer-hint answer-busy">{busyText}</p>}
+        </div>
       </div>
     );
   }
