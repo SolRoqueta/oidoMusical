@@ -698,6 +698,8 @@ async def _identify_hum(content: bytes, audio: UploadFile, user_id: int) -> list
         )
     except recognition.RecognitionNotConfigured:
         raise HTTPException(status_code=503, detail="El reconocimiento por tarareo no está disponible")
+    except recognition.AudioSilent:
+        raise HTTPException(status_code=400, detail=recognition.SILENT_MESSAGE)
     except recognition.AudioTooShort:
         raise HTTPException(status_code=400, detail=recognition.TOO_SHORT_MESSAGE)
     except recognition.RecognitionLimitReached as e:

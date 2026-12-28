@@ -29,9 +29,13 @@ ACR_MIN_MUSIC_SCORE = float(os.getenv("ACR_MIN_MUSIC_SCORE", "70"))
 ACR_MIN_HUMMING_SCORE = float(os.getenv("ACR_MIN_HUMMING_SCORE", "0.5"))
 
 # ACRCloud status codes that mean "nothing recognizable in this recording":
-# 1001 no result, 2004 can't generate a fingerprint (silence / too short audio).
-# Any other non-zero code is an account or service error.
-NO_MATCH_CODES = {1001, 2004}
+# 1001 no result. Any other non-zero code is an account or service error.
+NO_MATCH_CODES = {1001}
+# 2004: it can't generate a fingerprint, i.e. the recording is silent (or nearly).
+# That isn't a wrong hum, so callers don't count it as an attempt (#137). It still
+# counts toward the limits: the request did reach ACRCloud, and giving it back would
+# let anyone send silence without limit. The client checks the level before sending.
+SILENT_CODES = {2004}
 # 3003: the plan's request quota is used up; 3015: too many requests per second.
 QUOTA_CODES = {3003, 3015}
 
@@ -49,6 +53,7 @@ DAY_TIMEZONE = timezone(timedelta(hours=-3))
 
 RESTING_MESSAGE = "El reconocedor está descansando, probá más tarde 🎧"
 TOO_SHORT_MESSAGE = "La grabación es muy corta o está en silencio. Tarareá unos segundos más cerca del micrófono 🎤"
+SILENT_MESSAGE = "No se escuchó nada, probá de nuevo más cerca del micrófono 🎤"
 
 
 class RecognitionNotConfigured(Exception):
@@ -65,6 +70,10 @@ class RecognitionLimitReached(Exception):
 
 class AudioTooShort(Exception):
     """The recording is too small to be worth sending to ACRCloud."""
+
+
+class AudioSilent(AudioTooShort):
+    """ACRCloud heard nothing in the recording (silence): not a wrong answer."""
 
 
 def is_configured() -> bool:
@@ -220,7 +229,8 @@ async def identify(content: bytes, filename: str, content_type: str, user_id: in
     Each song has title, artist, album, score, spotifyUrl and youtubeUrl.
     Returns an empty list when nothing (good enough) matches.
     Every call that reaches ACRCloud counts toward the user's and the app's limits.
-    Raises RecognitionNotConfigured, AudioTooShort, RecognitionLimitReached or RecognitionError.
+    Raises RecognitionNotConfigured, AudioTooShort (AudioSilent when ACRCloud heard
+    nothing), RecognitionLimitReached or RecognitionError.
     """
     if not is_configured():
         raise RecognitionNotConfigured()
@@ -268,6 +278,9 @@ async def identify(content: bytes, filename: str, content_type: str, user_id: in
     if code in NO_MATCH_CODES:
         logger.info("ACRCloud returned no match: code=%s msg=%s", code, status.get("msg"))
         return []
+    if code in SILENT_CODES:
+        logger.info("ACRCloud heard silence: code=%s msg=%s", code, status.get("msg"))
+        raise AudioSilent()
     if code in QUOTA_CODES:
         logger.error("ACRCloud quota exceeded: code=%s msg=%s", code, status.get("msg"))
         try:

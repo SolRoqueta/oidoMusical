@@ -127,6 +127,8 @@ async def recognize_audio(audio: UploadFile = File(...), user: dict = Depends(ge
         songs = await recognition.identify(content, audio.filename or "audio", content_type, user["id"])
     except recognition.RecognitionNotConfigured:
         raise HTTPException(status_code=503, detail="El reconocimiento de canciones no está configurado en el servidor")
+    except recognition.AudioSilent:
+        raise HTTPException(status_code=400, detail=recognition.SILENT_MESSAGE)
     except recognition.AudioTooShort:
         raise HTTPException(status_code=400, detail=recognition.TOO_SHORT_MESSAGE)
     except recognition.RecognitionLimitReached as e:
