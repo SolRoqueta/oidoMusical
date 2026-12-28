@@ -59,6 +59,30 @@ def _add_column(conn, cursor, table: str, column: str, definition: str) -> bool:
         raise
 
 
+def _widen_varchar(conn, cursor, table: str, column: str, length: int, definition: str) -> bool:
+    """ALTER TABLE ... MODIFY COLUMN when the VARCHAR is shorter than `length`. Returns True if it changed.
+
+    Checking information_schema first keeps the migration a no-op on every later start.
+    Widening a VARCHAR keeps its indexes, in MySQL and in TiDB.
+    """
+    try:
+        cursor.execute(
+            "SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS"
+            " WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = %s",
+            (table, column),
+        )
+        row = cursor.fetchone()
+        if not row or row[0] is None or row[0] >= length:
+            return False
+        cursor.execute(f"ALTER TABLE {table} MODIFY COLUMN {column} {definition}")
+        conn.commit()
+        logger.info("Migration: widened %s.%s to %s", table, column, definition)
+        return True
+    except mysql_errors.Error:
+        logger.exception("Migration failed: widen column %s.%s", table, column)
+        raise
+
+
 def init_db():
     conn = get_connection()
     cursor = conn.cursor()
@@ -67,7 +91,7 @@ def init_db():
             CREATE TABLE IF NOT EXISTS users (
                 id INT AUTO_INCREMENT PRIMARY KEY,
                 username VARCHAR(50) UNIQUE NOT NULL,
-                email VARCHAR(100) UNIQUE NOT NULL,
+                email VARCHAR(255) UNIQUE NOT NULL,
                 password_hash VARCHAR(255) DEFAULT NULL,
                 google_id VARCHAR(255) UNIQUE,
                 role VARCHAR(20) NOT NULL DEFAULT 'user',
@@ -81,6 +105,8 @@ def init_db():
             ("avatar", "VARCHAR(20) NOT NULL DEFAULT 'default'"),
         ]:
             _add_column(conn, cursor, "users", col, definition)
+        # Emails can be up to 254 characters (RFC 5321); the column used to be VARCHAR(100) (#32).
+        _widen_varchar(conn, cursor, "users", "email", 255, "VARCHAR(255) NOT NULL")
         # Animal avatars were retired (#64): move those users to the default avatar.
         cursor.execute(
             "UPDATE users SET avatar = 'default' WHERE avatar IN "

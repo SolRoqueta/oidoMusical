@@ -54,8 +54,8 @@ USERNAME_MAX_LENGTH = 50
 USERNAME_BASE_MAX_LENGTH = 46
 USERNAME_MAX_ATTEMPTS = 1000
 USERNAME_MIN_LENGTH = 3
-# users.email is VARCHAR(100) UNIQUE.
-EMAIL_MAX_LENGTH = 100
+# users.email is VARCHAR(255) UNIQUE; a valid email has at most 254 characters (RFC 5321).
+EMAIL_MAX_LENGTH = 254
 
 USER_COLUMNS = "id, username, email, role, avatar, google_id"
 
@@ -359,6 +359,11 @@ def google_auth(body: GoogleAuthBody):
 
     if not email:
         raise HTTPException(status_code=400, detail="No se pudo obtener el email de Google")
+    if len(email) > EMAIL_MAX_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tu email de Google supera los {EMAIL_MAX_LENGTH} caracteres y no se puede usar para entrar.",
+        )
 
     # Unverified emails can't be trusted to identify (or link to) an account.
     if idinfo.get("email_verified") not in (True, "true"):
