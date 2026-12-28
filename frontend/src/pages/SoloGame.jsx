@@ -688,7 +688,7 @@ export default function SoloGame() {
               <circle cx="18" cy="16" r="3" />
             </svg>
             <h1 ref={headingRef} tabIndex={-1}>Modo Solitario</h1>
-            <p className="subtitle">Escucha y adivina la cancion</p>
+            <p className="subtitle">Escuchá y adiviná la canción</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
 
@@ -770,7 +770,7 @@ export default function SoloGame() {
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
-            <h2 className="game-prompt" ref={headingRef} tabIndex={-1}>Escuchando... presiona PARAR cuando sepas la cancion</h2>
+            <h2 className="game-prompt" ref={headingRef} tabIndex={-1}>Escuchando... presioná PARAR cuando sepas la canción</h2>
             {roundVariant !== "normal" && (
               <p className="variant-hint">
                 <span aria-hidden="true">{variantById(roundVariant).emoji} </span>

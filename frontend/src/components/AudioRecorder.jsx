@@ -142,7 +142,7 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
       // /recognize already logged the match, so the top of the day may have changed.
       if (data.found) onRecognized?.();
     } catch {
-      setError("Error al enviar el audio. Verifica que el backend esté corriendo.");
+      setError("Error al enviar el audio. Verificá que el backend esté corriendo.");
     } finally {
       setLoading(false);
     }
@@ -163,7 +163,7 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
     statusText = "Esperando permiso del micrófono…";
     statusClass = "status loading";
   } else if (recording) {
-    statusText = "Escuchando... tararea la canción";
+    statusText = "Escuchando... tarareá la canción";
     statusClass = "status recording";
   } else if (loading) {
     statusText = "Analizando audio...";

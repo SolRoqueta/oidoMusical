@@ -29,7 +29,7 @@ export default function Login() {
   };
 
   const handleGoogleError = () => {
-    setError("Error al iniciar sesión con Google. Intenta de nuevo.");
+    setError("Error al iniciar sesión con Google. Intentá de nuevo.");
   };
 
   const statusMessage = submitting
@@ -46,8 +46,8 @@ export default function Login() {
             <path d="M12 3v10.55A4 4 0 1014 17V7h4V3h-6z" />
           </svg>
         </div>
-        <h1 className="auth-title">OidoMusical</h1>
-        <p className="auth-subtitle">Tararea una canción y descubre su nombre</p>
+        <h1 className="auth-title">Oído Musical</h1>
+        <p className="auth-subtitle">Tarareá una canción y descubrí su nombre</p>
 
         {pendingRedirect.startsWith("/invite/") && (
           <p className="auth-invite-hint">Iniciá sesión para ver la invitación de tu amigo.</p>
