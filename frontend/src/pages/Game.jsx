@@ -201,7 +201,7 @@ export default function Game() {
   const [answerBusy, setAnswerBusy] = useState(false);     // my answer is being checked by the server
   const [checkingName, setCheckingName] = useState(null);  // whose hum is being analyzed (clock paused)
   const [winMethod, setWinMethod] = useState(null);        // "typed" | "hum"
-  const [roundNotice, setRoundNotice] = useState(null);    // "X se equivoco", etc.
+  const [roundNotice, setRoundNotice] = useState(null);    // "X se equivocó", etc.
   const [revealPlaying, setRevealPlaying] = useState(false); // round-end song playing
   const [mode, setMode] = useState("online");             // "in_person" | "online", picked by the creator
   const [toasts, setToasts] = useState([]);                // [{ id, text, good }] player join/leave notices
@@ -1724,7 +1724,7 @@ export default function Game() {
                       </p>
                     </>
                   ) : (
-                    <h2 className="game-congrats" tabIndex={-1} ref={phaseHeadingRef}>{winnerName} adivinó{winMethod === "hum" ? " tarareando" : ""}!</h2>
+                    <h2 className="game-congrats" tabIndex={-1} ref={phaseHeadingRef}>¡{winnerName} adivinó{winMethod === "hum" ? " tarareando" : ""}!</h2>
                   )}
                 </>
               ) : (

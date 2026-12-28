@@ -177,7 +177,7 @@ export default function PublicProfile() {
               role="group"
               aria-label={`Solicitud de amistad de ${profile.username}`}
             >
-              <span className="btn-friend-status pending">Te envio una solicitud</span>
+              <span className="btn-friend-status pending">Te envió una solicitud</span>
               <button
                 type="button"
                 className="btn-friend-add-lg"
