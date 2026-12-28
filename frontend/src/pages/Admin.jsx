@@ -34,6 +34,9 @@ export default function Admin() {
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState({});
   const [saving, setSaving] = useState(false);
+  const editInputRef = useRef(null);
+  const editBtnRefs = useRef({});
+  const returnFocusIdRef = useRef(null);
   const [userToDelete, setUserToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [roleChange, setRoleChange] = useState(null); // { user, role } being confirmed
@@ -62,11 +65,18 @@ export default function Admin() {
     setTimeout(() => setStatusMsg(msg), 50);
   };
 
-  const focusHeading = () => headingRef.current?.focus();
-
   useEffect(() => {
     fetchUsers();
   }, [fetchUsers]);
+
+  useEffect(() => {
+    if (editingId !== null) {
+      editInputRef.current?.focus();
+    } else if (returnFocusIdRef.current !== null) {
+      editBtnRefs.current[returnFocusIdRef.current]?.focus();
+      returnFocusIdRef.current = null;
+    }
+  }, [editingId]);
 
   // Drops the row right away (even if the refresh below fails), so when the
   // dialog closes its opener is gone and the focus goes to the heading.
@@ -97,6 +107,7 @@ export default function Admin() {
   };
 
   const cancelEdit = () => {
+    returnFocusIdRef.current = editingId;
     setEditingId(null);
     setEditForm({});
   };
@@ -127,7 +138,6 @@ export default function Admin() {
       if (!res.ok) throw new Error(await readErrorMessage(res, "No se pudo actualizar el usuario"));
       cancelEdit();
       announce("Usuario actualizado");
-      focusHeading();
       fetchUsers();
     } catch (e) {
       setError(e.message);
@@ -152,7 +162,7 @@ export default function Admin() {
   return (
     <div className="admin-page">
       <div className="admin-header">
-        <h2 ref={headingRef} tabIndex={-1}>Gestión de Usuarios</h2>
+        <h1 ref={headingRef} tabIndex={-1} className="admin-title">Gestión de Usuarios</h1>
       </div>
 
       <p className="sr-only" role="status">{statusMsg}</p>
@@ -207,6 +217,7 @@ export default function Admin() {
                     <td>{u.id}</td>
                     <td>
                       <input
+                        ref={editInputRef}
                         className="admin-edit-input"
                         aria-label={`Nombre de usuario de ${u.username}`}
                         value={editForm.username}
@@ -268,7 +279,7 @@ export default function Admin() {
                     <td><span className={`admin-role ${u.role}`}>{u.role}</span></td>
                     <td>{formatDate(u.createdAt)}</td>
                     <td className="admin-actions" onClick={(e) => e.stopPropagation()}>
-                      <button className="admin-btn admin-btn-edit" onClick={() => startEdit(u)} title="Editar" aria-label={`Editar a ${u.username}`}>
+                      <button ref={(el) => { editBtnRefs.current[u.id] = el; }} className="admin-btn admin-btn-edit" onClick={() => startEdit(u)} title="Editar" aria-label={`Editar a ${u.username}`}>
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
                           <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
                         </svg>

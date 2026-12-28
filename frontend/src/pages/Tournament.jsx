@@ -216,7 +216,7 @@ export default function Tournament() {
           </svg>
           Volver a salas
         </Link>
-        <h2 className="daily-title">🏆 Torneo de {t.creator?.username ?? "..."}</h2>
+        <h1 className="daily-title"><span aria-hidden="true">🏆</span> Torneo de {t.creator?.username ?? "..."}</h1>
         <p ref={statusRef} tabIndex={-1} className="daily-hint">
           {t.size} jugadores · {STATUS_TEXT[t.status] ?? t.status}
           {t.status === "pending" && ` (${accepted}/${t.size} aceptaron)`}

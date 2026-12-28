@@ -162,9 +162,16 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
 
   const handleSave = useCallback(async (song, index) => {
     if (saved[index]) return;
+    setError(null);
     setSaved((prev) => ({ ...prev, [index]: true }));
     setPublishState((prev) => (prev[index] ? prev : { ...prev, [index]: "ask" }));
-    await addToHistory(song);
+    const ok = await addToHistory(song);
+    if (!ok) {
+      setSaved((prev) => ({ ...prev, [index]: false }));
+      setPublishState((prev) => (prev[index] === "ask" ? { ...prev, [index]: undefined } : prev));
+      setError("No se pudo guardar la canción en tu historial. Intentá de nuevo.");
+      return;
+    }
     onHistoryUpdate?.();
   }, [onHistoryUpdate, saved]);
 

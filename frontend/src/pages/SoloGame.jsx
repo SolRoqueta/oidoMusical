@@ -62,6 +62,7 @@ export default function SoloGame() {
   // or "paused" (paused from outside, e.g. OS media controls). The bar stops
   // meanwhile and a "Reproducir" button retries from the user's gesture.
   const [audioIssue, setAudioIssue] = useState(null);
+  const [introOver, setIntroOver] = useState(false);
   const [statusMsg, setStatusMsg] = useState(""); // polite live region (phase changes)
   const genresLabelId = useId();
   const variantsLabelId = useId();
@@ -220,6 +221,7 @@ export default function SoloGame() {
   // The round clock keeps running: the pause handler ignores this one.
   const endIntro = useCallback((audio) => {
     introOverRef.current = true;
+    setIntroOver(true);
     if (!audio.paused) audio.pause();
   }, []);
 
@@ -259,6 +261,7 @@ export default function SoloGame() {
     setAudioIssue(null);
     if (introOverRef.current || listenedMsRef.current >= listenMsRef.current) {
       introOverRef.current = true;
+      setIntroOver(true);
       beginSegment(audio);
       return;
     }
@@ -281,6 +284,7 @@ export default function SoloGame() {
     audioReadyRef.current = false;
     pausedRef.current = false;
     introOverRef.current = false;
+    setIntroOver(false);
 
     const audio = new Audio(previewSrc(url));
     audioRef.current = audio;
@@ -766,21 +770,23 @@ export default function SoloGame() {
               </>
             )}
 
-            {error && <p className="auth-error" role="alert">{error}</p>}
+            <p className={error ? "auth-error" : "sr-only"} role="alert">{error || ""}</p>
           </>
         )}
 
         {/* PLAYING */}
         {phase === PHASES.PLAYING && (
           <>
-            <div className="game-sound-wave">
+            <div className={`game-sound-wave${introOver ? " paused" : ""}`}>
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
-            <h2 className="game-prompt" ref={headingRef} tabIndex={-1}>Escuchando... presioná PARAR cuando sepas la canción</h2>
+            <h2 className="game-prompt" ref={headingRef} tabIndex={-1}>
+              {introOver ? "Se terminó la intro: presioná PARAR cuando sepas la canción" : "Escuchando... presioná PARAR cuando sepas la canción"}
+            </h2>
             {roundVariant !== "normal" && (
               <p className="variant-hint">
                 <span aria-hidden="true">{variantById(roundVariant).emoji} </span>
@@ -834,7 +840,7 @@ export default function SoloGame() {
               busy={!!answerBusy}
               busyText={answerBusy === "hum" ? "Analizando tu tarareo..." : "Validando tu respuesta..."}
             />
-            {error && <p className="auth-error" role="alert">{error}</p>}
+            <p className={error ? "auth-error" : "sr-only"} role="alert">{error || ""}</p>
             <div className="game-thinking-buttons">
               <button className="btn btn-record" onClick={handleKeepListening} disabled={!!answerBusy}>Seguir escuchando</button>
               <button className="btn game-btn-rindo" onClick={handleGiveUp} disabled={!!answerBusy}>Me rindo</button>
@@ -929,7 +935,7 @@ export default function SoloGame() {
               </button>
             </div>
 
-            {error && <p className="auth-error" role="alert">{error}</p>}
+            <p className={error ? "auth-error" : "sr-only"} role="alert">{error || ""}</p>
           </>
         )}
 

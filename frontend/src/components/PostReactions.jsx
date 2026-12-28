@@ -45,7 +45,7 @@ export default function PostReactions({ postId, initial }) {
           </button>
         );
       })}
-      {error && <span className="status error post-reaction-error">{error}</span>}
+      <span className={error ? "status error post-reaction-error" : "sr-only"} role="alert">{error}</span>
     </div>
   );
 }

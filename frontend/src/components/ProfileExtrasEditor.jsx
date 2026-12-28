@@ -1,4 +1,4 @@
-import { useState, useEffect, useId } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import { getGenres, searchTracks, searchArtists } from "../utils/profile";
 
 // Keep in sync with backend/profile_extras.py
@@ -13,17 +13,32 @@ function SearchPicker({ label, placeholder, selected, onChange, search, renderIt
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState(null);
+  const [status, setStatus] = useState("");
+  const inputRef = useRef(null);
+  const removeRefs = useRef({});
+  // Id of the item whose remove button gets focus after a re-render, or "input".
+  const pendingFocus = useRef(null);
 
   const full = selected.length >= MAX_FAVORITES;
+  const itemName = (item) => item.title || item.name || "";
+
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (target == null) return;
+    pendingFocus.current = null;
+    (target === "input" ? inputRef.current : removeRefs.current[target] || inputRef.current)?.focus();
+  });
 
   const runSearch = async () => {
     if (!query.trim()) return;
     setSearching(true);
     setError(null);
+    setStatus("");
     try {
       const found = await search(query);
       setResults(found);
       if (found.length === 0) setError("No encontramos resultados");
+      else setStatus(found.length === 1 ? "1 resultado" : `${found.length} resultados`);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -38,9 +53,18 @@ function SearchPicker({ label, placeholder, selected, onChange, search, renderIt
     setResults([]);
     setQuery("");
     setError(null);
+    setStatus(`Agregaste ${itemName(item)}`.trim());
+    pendingFocus.current = selected.length + 1 >= MAX_FAVORITES ? item.id : "input";
   };
 
-  const remove = (id) => onChange(selected.filter((s) => s.id !== id));
+  const remove = (item) => {
+    const index = selected.findIndex((s) => s.id === item.id);
+    const rest = selected.filter((s) => s.id !== item.id);
+    onChange(rest);
+    setStatus(`Quitaste ${itemName(item)}`.trim());
+    const next = rest[Math.min(index, rest.length - 1)];
+    pendingFocus.current = next ? next.id : "input";
+  };
 
   return (
     <div className="profile-field" aria-busy={searching}>
@@ -58,8 +82,9 @@ function SearchPicker({ label, placeholder, selected, onChange, search, renderIt
               <button
                 type="button"
                 className="profile-extras-remove"
-                onClick={() => remove(item.id)}
-                aria-label={`Quitar ${item.title || item.name || ""}`.trim()}
+                ref={(el) => (removeRefs.current[item.id] = el)}
+                onClick={() => remove(item)}
+                aria-label={`Quitar ${itemName(item)}`.trim()}
               >
                 <span aria-hidden="true">✕</span>
               </button>
@@ -71,6 +96,7 @@ function SearchPicker({ label, placeholder, selected, onChange, search, renderIt
         <div className="profile-extras-search">
           <input
             id={inputId}
+            ref={inputRef}
             type="text"
             className="auth-input"
             aria-describedby={`${countId} ${errorId}`}
@@ -92,6 +118,7 @@ function SearchPicker({ label, placeholder, selected, onChange, search, renderIt
         </div>
       )}
       <p id={errorId} className="auth-error" role="alert">{error}</p>
+      <p className="sr-only" role="status">{status}</p>
       {!full && results.length > 0 && (
         <ul className="profile-extras-list results">
           {results.map((item) => {

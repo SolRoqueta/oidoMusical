@@ -29,7 +29,12 @@ export default function Friends() {
   const [loadError, setLoadError] = useState(null);
   const [error, setError] = useState(null);
   const [friendToRemove, setFriendToRemove] = useState(null);
+  const [actionStatus, setActionStatus] = useState("");
   const friendsListRef = useRef(null);
+  const requestsListRef = useRef(null);
+  const rowLinkRefs = useRef({});
+  // Where focus goes once an action re-renders the list (its button may be gone).
+  const pendingFocus = useRef(null);
   // Rows with an action in flight (keyed by friendship id, or `send-<userId>`).
   const [pendingIds, setPendingIds] = useState(() => new Set());
   const baseId = useId();
@@ -69,6 +74,19 @@ export default function Friends() {
     loadAll();
   }, [loadAll]);
 
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (!target) return;
+    pendingFocus.current = null;
+    if (target.userId != null) {
+      rowLinkRefs.current[`user-${target.userId}`]?.focus();
+    } else if (target.requestIndex != null) {
+      const next = requests[Math.min(target.requestIndex, requests.length - 1)];
+      const el = next && rowLinkRefs.current[`req-${next.id}`];
+      (el || requestsListRef.current)?.focus();
+    }
+  });
+
   const filteredUsers = allUsers.filter((u) =>
     u.username.toLowerCase().includes(userFilter.toLowerCase())
   );
@@ -84,6 +102,7 @@ export default function Friends() {
 
   const runAction = async (key, action) => {
     setError(null);
+    setActionStatus("");
     setPendingIds((prev) => new Set(prev).add(key));
     try {
       await action();
@@ -98,22 +117,33 @@ export default function Friends() {
     }
   };
 
-  const handleSendRequest = (receiverId) =>
-    runAction(`send-${receiverId}`, async () => {
-      const result = await sendFriendRequest(receiverId);
+  const handleSendRequest = (receiver) =>
+    runAction(`send-${receiver.id}`, async () => {
+      const result = await sendFriendRequest(receiver.id);
       await refresh(...(result.autoAccepted ? ["friends", "requests", "users"] : ["users"]));
+      pendingFocus.current = { userId: receiver.id };
+      setActionStatus(
+        result.autoAccepted
+          ? `Ahora sos amigo de ${receiver.username}.`
+          : `Solicitud enviada a ${receiver.username}.`
+      );
     });
 
-  const handleAccept = (requestId) =>
+  // focus: { userId } in the users tab, { requestIndex } in the requests tab.
+  const handleAccept = (requestId, username, focus) =>
     runAction(requestId, async () => {
       await acceptRequest(requestId);
       await refresh("requests", "friends", "users");
+      pendingFocus.current = focus;
+      setActionStatus(`Ahora sos amigo de ${username}.`);
     });
 
-  const handleReject = (requestId) =>
+  const handleReject = (requestId, username, focus) =>
     runAction(requestId, async () => {
       await rejectRequest(requestId);
       await refresh("requests", "users");
+      pendingFocus.current = focus;
+      setActionStatus(`Rechazaste la solicitud de ${username}.`);
     });
 
   // Confirmed through the ConfirmDialog (friendToRemove is the friend it asks about).
@@ -123,6 +153,7 @@ export default function Friends() {
     await runAction(friend.friendshipId, async () => {
       await removeFriend(friend.friendshipId);
       await refresh("friends", "users");
+      setActionStatus(`Eliminaste a ${friend.username} de tus amigos.`);
     });
     setFriendToRemove(null);
   };
@@ -168,7 +199,7 @@ export default function Friends() {
           Volver
         </Link>
 
-        <h2 className="auth-title">Amigos</h2>
+        <h1 className="auth-title">Amigos</h1>
 
         <div className="admin-history-tabs" role="tablist" aria-label="Amigos">
           <button {...tabProps("users")}>
@@ -189,12 +220,15 @@ export default function Friends() {
         </div>
 
         <p className="auth-error" role="alert">{error}</p>
-        <p className="sr-only" role="status">{resultsStatus}</p>
+        <p className="sr-only" role="alert">{loadError}</p>
+        <p className="sr-only" role="status">
+          {loading ? "Cargando..." : actionStatus || resultsStatus}
+        </p>
 
         {loading ? (
-          <p className="admin-history-empty" role="status">Cargando...</p>
+          <p className="admin-history-empty">Cargando...</p>
         ) : loadError ? (
-          <div className="friends-load-error" role="alert">
+          <div className="friends-load-error">
             <p className="auth-error">{loadError}</p>
             <button type="button" className="btn-friend-retry" onClick={loadAll}>
               Reintentar
@@ -212,7 +246,10 @@ export default function Friends() {
                   className="friends-search-input"
                   placeholder="Filtrar por nombre de usuario..."
                   value={userFilter}
-                  onChange={(e) => setUserFilter(e.target.value)}
+                  onChange={(e) => {
+                    setUserFilter(e.target.value);
+                    setActionStatus("");
+                  }}
                 />
                 <div className="friends-list">
                   {filteredUsers.length === 0 ? (
@@ -220,8 +257,12 @@ export default function Friends() {
                   ) : (
                     filteredUsers.map((u) => (
                       <div key={u.id} className="friends-list-item">
-                        <Link to={`/user/${u.id}`} className="friends-list-info">
-                          <span className="friends-list-avatar">
+                        <Link
+                          to={`/user/${u.id}`}
+                          className="friends-list-info"
+                          ref={(el) => (rowLinkRefs.current[`user-${u.id}`] = el)}
+                        >
+                          <span className="friends-list-avatar" aria-hidden="true">
                             {getAvatarEmoji(u.avatar)}
                           </span>
                           <span className="friends-list-name">{u.username}</span>
@@ -234,7 +275,7 @@ export default function Friends() {
                           <button
                             type="button"
                             className="btn-friend-accept"
-                            onClick={() => handleAccept(u.friendshipId)}
+                            onClick={() => handleAccept(u.friendshipId, u.username, { userId: u.id })}
                             disabled={pendingIds.has(u.friendshipId)}
                             title="Aceptar solicitud"
                             aria-label={`Aceptar solicitud de ${u.username}`}
@@ -245,7 +286,7 @@ export default function Friends() {
                           <button
                             type="button"
                             className="btn-friend-add"
-                            onClick={() => handleSendRequest(u.id)}
+                            onClick={() => handleSendRequest(u)}
                             disabled={pendingIds.has(`send-${u.id}`)}
                             aria-label={`Agregar a ${u.username}`}
                           >
@@ -271,7 +312,7 @@ export default function Friends() {
                   friends.map((friend) => (
                     <div key={friend.id} className="friends-list-item">
                       <Link to={`/user/${friend.id}`} className="friends-list-info">
-                        <span className="friends-list-avatar">
+                        <span className="friends-list-avatar" aria-hidden="true">
                           {getAvatarEmoji(friend.avatar)}
                         </span>
                         <span className="friends-list-name">{friend.username}</span>
@@ -296,14 +337,18 @@ export default function Friends() {
 
             {/* Requests Tab */}
             {tab === "requests" && (
-              <div className="friends-list">
+              <div className="friends-list" ref={requestsListRef} tabIndex={-1} role="group" aria-label="Solicitudes pendientes">
                 {requests.length === 0 ? (
                   <p className="admin-history-empty">No tenés solicitudes pendientes.</p>
                 ) : (
-                  requests.map((req) => (
+                  requests.map((req, index) => (
                     <div key={req.id} className="friends-list-item">
-                      <Link to={`/user/${req.senderId}`} className="friends-list-info">
-                        <span className="friends-list-avatar">
+                      <Link
+                        to={`/user/${req.senderId}`}
+                        className="friends-list-info"
+                        ref={(el) => (rowLinkRefs.current[`req-${req.id}`] = el)}
+                      >
+                        <span className="friends-list-avatar" aria-hidden="true">
                           {getAvatarEmoji(req.avatar)}
                         </span>
                         <span className="friends-list-name">{req.username}</span>
@@ -312,7 +357,7 @@ export default function Friends() {
                         <button
                           type="button"
                           className="btn-friend-accept"
-                          onClick={() => handleAccept(req.id)}
+                          onClick={() => handleAccept(req.id, req.username, { requestIndex: index })}
                           disabled={pendingIds.has(req.id)}
                           title="Aceptar"
                           aria-label={`Aceptar solicitud de ${req.username}`}
@@ -324,7 +369,7 @@ export default function Friends() {
                         <button
                           type="button"
                           className="btn-friend-reject"
-                          onClick={() => handleReject(req.id)}
+                          onClick={() => handleReject(req.id, req.username, { requestIndex: index })}
                           disabled={pendingIds.has(req.id)}
                           title="Rechazar"
                           aria-label={`Rechazar solicitud de ${req.username}`}

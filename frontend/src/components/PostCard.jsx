@@ -49,10 +49,10 @@ function SongChallenge({ post, onError }) {
 
   return (
     <div className="post-play">
-      <Link to={`/game/solo?post=${post.id}`} className="btn-save post-play-btn">🎵 Jugar esta canción</Link>
+      <Link to={`/game/solo?post=${post.id}`} className="btn-save post-play-btn"><span aria-hidden="true">🎵</span> Jugar esta canción</Link>
       {!post.isOwn && (
         <button className="btn-save post-play-btn" onClick={handleChallenge} disabled={creating}>
-          {creating ? "Creando sala..." : `🎤 Retar a ${post.author.username}`}
+          {creating ? "Creando sala..." : <><span aria-hidden="true">🎤</span> Retar a {post.author.username}</>}
         </button>
       )}
     </div>
@@ -165,7 +165,7 @@ export default function PostCard({ post, onDeleted, commentsOpen = false, return
     <article className="post-card">
       <header className="post-header">
         <Link to={`/user/${post.author.id}`} className="post-author">
-          <span className="post-avatar">{getAvatarEmoji(post.author.avatar)}</span>
+          <span className="post-avatar" aria-hidden="true">{getAvatarEmoji(post.author.avatar)}</span>
           <span className="post-username">{post.author.username}</span>
         </Link>
         <span className="post-action">
@@ -206,7 +206,7 @@ export default function PostCard({ post, onDeleted, commentsOpen = false, return
         initialCount={post.commentCount}
         defaultOpen={commentsOpen}
       />
-      {error && <p className="status error">{error}</p>}
+      <p className={error ? "status error" : "sr-only"} role="alert">{error}</p>
       <ConfirmDialog
         open={confirmingDelete}
         title="¿Borrar esta publicación?"

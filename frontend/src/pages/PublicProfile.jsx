@@ -22,7 +22,14 @@ export default function PublicProfile() {
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const [actionStatus, setActionStatus] = useState("");
   const actionRef = useRef(null);
+  const [retrying, setRetrying] = useState(false);
+  // Set after an action re-renders the friend buttons: "button" | "container" | false.
+  const focusActionRef = useRef(false);
+  const headingRef = useRef(null);
+  // Set by Reintentar: the error view is replaced by the profile, focus its heading.
+  const focusHeadingRef = useRef(false);
   // Bumped on every load and on userId change/unmount: a stale response is dropped.
   const requestRef = useRef(0);
 
@@ -55,12 +62,37 @@ export default function PublicProfile() {
     };
   }, [loadProfile]);
 
-  const runAction = async (action) => {
+  useEffect(() => {
+    if (!focusActionRef.current || actionLoading) return;
+    const target = focusActionRef.current;
+    focusActionRef.current = false;
+    const container = actionRef.current;
+    ((target === "button" && container?.querySelector("button")) || container)?.focus();
+  });
+
+  useEffect(() => {
+    if (!profile || !focusHeadingRef.current) return;
+    focusHeadingRef.current = false;
+    headingRef.current?.focus();
+  }, [profile]);
+
+  const retry = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    focusHeadingRef.current = true;
+    await loadProfile({ initial: true });
+    setRetrying(false);
+  };
+
+  const runAction = async (action, successMessage, { moveFocus = "button" } = {}) => {
     setError(null);
+    setActionStatus("");
     setActionLoading(true);
     try {
       await action();
       await loadProfile();
+      focusActionRef.current = moveFocus;
+      setActionStatus(successMessage);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -68,38 +100,55 @@ export default function PublicProfile() {
     }
   };
 
-  const handleSendRequest = () => runAction(() => sendFriendRequest(profile.id));
+  const handleSendRequest = () =>
+    runAction(() => sendFriendRequest(profile.id), `Solicitud enviada a ${profile.username}.`);
   const handleRemoveFriend = async () => {
-    await runAction(() => removeFriend(profile.friendshipId));
+    await runAction(
+      () => removeFriend(profile.friendshipId),
+      `Eliminaste a ${profile.username} de tus amigos.`,
+      { moveFocus: false }
+    );
     setConfirmingRemove(false);
   };
   // For pending_received, friendshipId is the id of the request they sent us.
-  const handleAcceptRequest = () => runAction(() => acceptRequest(profile.friendshipId));
-  const handleRejectRequest = () => runAction(() => rejectRequest(profile.friendshipId));
+  const handleAcceptRequest = () =>
+    runAction(() => acceptRequest(profile.friendshipId), `Ahora sos amigo de ${profile.username}.`, {
+      moveFocus: "container",
+    });
+  const handleRejectRequest = () =>
+    runAction(
+      () => rejectRequest(profile.friendshipId),
+      `Rechazaste la solicitud de ${profile.username}.`
+    );
 
   if (!user) return null;
 
-  if (loading) {
+  if (loading || (error && !profile)) {
     return (
       <div className="friends-page">
         <div className="friends-card">
-          <p className="admin-history-empty" role="status">Cargando perfil...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error && !profile) {
-    return (
-      <div className="friends-page">
-        <div className="friends-card">
-          <Link to="/friends" className="user-detail-back">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-              <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
-            </svg>
-            Volver
-          </Link>
-          <p className="auth-error" role="alert">{error}</p>
+          {(!loading || retrying) && (
+            <Link to="/friends" className="user-detail-back">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
+              </svg>
+              Volver
+            </Link>
+          )}
+          <p className={loading ? "admin-history-empty" : "sr-only"} role="status">
+            {loading ? "Cargando perfil..." : ""}
+          </p>
+          <p className="auth-error" role="alert">{loading ? "" : error}</p>
+          {(!loading || retrying) && (
+            <button
+              type="button"
+              className="btn-friend-retry"
+              onClick={retry}
+              aria-disabled={retrying || undefined}
+            >
+              Reintentar
+            </button>
+          )}
         </div>
       </div>
     );
@@ -128,10 +177,10 @@ export default function PublicProfile() {
         </Link>
 
         <div className="public-profile-header">
-          <span className="public-profile-avatar">
+          <span className="public-profile-avatar" aria-hidden="true">
             {getAvatarEmoji(profile.avatar)}
           </span>
-          <h2 className="public-profile-username">{profile.username}</h2>
+          <h1 ref={headingRef} tabIndex={-1} className="public-profile-username">{profile.username}</h1>
         </div>
 
         <div className="public-profile-stats">
@@ -156,6 +205,7 @@ export default function PublicProfile() {
         </div>
 
         <p className="auth-error" role="alert">{error}</p>
+        <p className="sr-only" role="status">{actionStatus}</p>
 
         {profile.role !== "admin" && <div className="public-profile-action" ref={actionRef} tabIndex={-1}>
           {profile.friendshipStatus === "accepted" ? (
@@ -225,7 +275,7 @@ export default function PublicProfile() {
                   to={f.id === user.id ? "/profile" : `/user/${f.id}`}
                   className="public-profile-friend-chip"
                 >
-                  <span>{getAvatarEmoji(f.avatar)}</span>
+                  <span aria-hidden="true">{getAvatarEmoji(f.avatar)}</span>
                   <span>{f.username}</span>
                 </Link>
               ))}

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
 import { getAvatarEmoji } from "./Profile";
 import { getLeague, countdownText, formatWeekDay, pointsText } from "../utils/league";
@@ -50,20 +50,61 @@ export default function League() {
   const [league, setLeague] = useState(null);
   const [error, setError] = useState(null);
 
+  const [retrying, setRetrying] = useState(false);
+  const headingRef = useRef(null);
+  // Set by Reintentar: the error view is replaced by the table, focus its heading.
+  const focusHeadingRef = useRef(false);
+
   const load = useCallback(() => {
-    getLeague().then((data) => {
+    return getLeague().then((data) => {
       setLeague(data);
       setError(null);
     }).catch((err) => setError(err.message));
   }, []);
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!league || !focusHeadingRef.current) return;
+    focusHeadingRef.current = false;
+    headingRef.current?.focus();
+  }, [league]);
+
+  const retry = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    setError(null);
+    focusHeadingRef.current = true;
+    await load();
+    setRetrying(false);
+  };
 
   if (!league) {
     return (
       <div className="daily-page">
         <div className="daily-card">
-          {error ? <p className="status error">{error}</p> : <p className="status loading">Cargando la liga...</p>}
+          <Link to="/" className="user-detail-back">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+              <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
+            </svg>
+            Volver
+          </Link>
+          <p className={error ? "sr-only" : "status loading"} role="status">
+            {error ? "" : "Cargando la liga..."}
+          </p>
+          <p className={error ? "status error" : "sr-only"} role="alert">{error}</p>
+          {(error || retrying) && (
+            <button
+              type="button"
+              className="btn-friend-retry"
+              onClick={retry}
+              aria-disabled={retrying || undefined}
+            >
+              Reintentar
+            </button>
+          )}
         </div>
       </div>
     );
@@ -78,12 +119,12 @@ export default function League() {
           </svg>
           Volver
         </Link>
-        <h2 className="daily-title">🎶 Liga semanal</h2>
+        <h1 ref={headingRef} tabIndex={-1} className="daily-title"><span aria-hidden="true">🎶</span> Liga semanal</h1>
         <p className="daily-hint">
           Del {formatWeekDay(league.weekStart)} al {formatWeekDay(league.weekEnd)}, entre vos y tus amigos.
         </p>
         <Countdown key={league.closesAt} closesAt={league.closesAt} onClosed={load} />
-        {error && <p className="status error">{error}</p>}
+        <p className={error ? "status error" : "sr-only"} role="alert">{error}</p>
 
         <section className="daily-ranking">
           <h3>Tabla de la semana</h3>
