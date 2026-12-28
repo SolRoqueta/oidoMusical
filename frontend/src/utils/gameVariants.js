@@ -79,3 +79,12 @@ export function answerPayload(variant, pick) {
   if (variant === "artist") return { artistId: pick.id };
   return { trackId: pick.id };
 }
+
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+
+// What an <audio> loads for a round's previewUrl. Before the reveal, "Solo la
+// intro" gets a path of the API (/game/intro-clip?k=...) that serves only its
+// first seconds (#136); the rest are Deezer URLs.
+export function previewSrc(url) {
+  return url && url.startsWith("/") ? `${API_URL}${url}` : url;
+}

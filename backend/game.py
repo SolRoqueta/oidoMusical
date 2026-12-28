@@ -9,7 +9,7 @@ import logging
 
 import httpx
 import jwt
-from fastapi import APIRouter, HTTPException, Depends, Query, WebSocket, WebSocketDisconnect, UploadFile, File, Form, Response
+from fastapi import APIRouter, HTTPException, Depends, Query, Request, WebSocket, WebSocketDisconnect, UploadFile, File, Form, Response
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
@@ -706,6 +706,88 @@ async def _identify_hum(content: bytes, audio: UploadFile, user_id: int) -> list
         raise HTTPException(status_code=502, detail="No se pudo analizar el tarareo. Probá de nuevo o escribí el nombre")
 
 
+# ── "Solo la intro" clips (#136) ──
+# In "intro" the client must not get the Deezer preview before the song is revealed:
+# it's the whole 30 s, and its URL can be opened by hand. It gets instead the path of
+# /game/intro-clip with an opaque key, which serves only the first INTRO_CLIP_SECONDS
+# (cut at an MP3 frame, without the ID3 tag). The key is random and kept here, not a
+# signed token: a JWT's claims are readable, and a track id would give the song away.
+# The reveal messages (solo answer/hum/reveal, rooms' round end) carry the full previewUrl.
+INTRO_CLIP_SECONDS = INTRO_SECONDS + 0.5  # margin, so the client's own cut at 3 s comes first
+INTRO_CLIP_TTL = 600  # longer than any round
+INTRO_CLIP_MAX_KEYS = 2000
+MP3_MAX_BYTES_PER_SECOND = 40000  # 320 kbps, the highest MP3 bitrate
+_intro_clips: dict[str, dict] = {}
+
+
+def _intro_clip_path(preview_url: str) -> str:
+    """A new /game/intro-clip path (relative to the API) for this preview."""
+    now = time.time()
+    for key in [k for k, c in _intro_clips.items() if c["expires_at"] <= now]:
+        del _intro_clips[key]
+    while len(_intro_clips) >= INTRO_CLIP_MAX_KEYS:
+        del _intro_clips[next(iter(_intro_clips))]
+    key = secrets.token_urlsafe(24)
+    _intro_clips[key] = {"preview_url": preview_url, "expires_at": now + INTRO_CLIP_TTL, "data": None, "lock": asyncio.Lock()}
+    return f"/game/intro-clip?k={key}"
+
+
+def _listen_url(variant: str, preview_url: str) -> str:
+    """What the client plays before the song is revealed: in "intro" only its first seconds."""
+    return _intro_clip_path(preview_url) if variant == VARIANT_INTRO else preview_url
+
+
+async def _download_intro(preview_url: str) -> bytes:
+    """The first INTRO_CLIP_SECONDS of a preview. Stops downloading once it has enough bytes."""
+    import daily  # here: daily imports this module
+
+    buf = bytearray()
+    need = None
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            async with client.stream("GET", preview_url) as resp:
+                resp.raise_for_status()
+                async for chunk in resp.aiter_bytes():
+                    buf += chunk
+                    if need is None and len(buf) >= 10:
+                        need = daily.id3_size(bytes(buf[:10])) + int(INTRO_CLIP_SECONDS * MP3_MAX_BYTES_PER_SECOND) + 8192
+                    if (need is not None and len(buf) >= need) or len(buf) > daily.PREVIEW_MAX_BYTES:
+                        break
+    except Exception as e:
+        logger.warning("intro clip download failed: %s", e)
+        raise HTTPException(status_code=502, detail="No se pudo cargar el audio de la ronda")
+    return daily.mp3_clip(daily.strip_id3(bytes(buf)), INTRO_CLIP_SECONDS)
+
+
+def _audio_response(data: bytes, range_header: str | None) -> Response:
+    """`data` as audio/mpeg, honoring a single byte range (Safari only plays media that supports them)."""
+    headers = {"Cache-Control": "no-store", "Accept-Ranges": "bytes"}
+    size = len(data)
+    m = re.fullmatch(r"bytes=(\d*)-(\d*)", (range_header or "").strip())
+    if not m or not (m[1] or m[2]):
+        return Response(content=data, media_type="audio/mpeg", headers=headers)
+    if m[1]:
+        start, end = int(m[1]), min(int(m[2]), size - 1) if m[2] else size - 1
+    else:
+        start, end = max(size - int(m[2]), 0), size - 1
+    if start > end:
+        return Response(status_code=416, headers={**headers, "Content-Range": f"bytes */{size}"})
+    headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    return Response(content=data[start:end + 1], status_code=206, media_type="audio/mpeg", headers=headers)
+
+
+@router.get("/intro-clip")
+async def intro_clip(request: Request, k: str = Query(..., max_length=64)):
+    """The audible part of an "intro" round. No login: <audio> can't send it; the key is the secret."""
+    clip = _intro_clips.get(k)
+    if not clip or clip["expires_at"] <= time.time():
+        raise HTTPException(status_code=404, detail="El audio de esta ronda ya no está disponible")
+    async with clip["lock"]:
+        if clip["data"] is None:
+            clip["data"] = await _download_intro(clip["preview_url"])
+    return _audio_response(clip["data"], request.headers.get("range"))
+
+
 # ── Existing REST endpoints (kept for single-player backwards compat) ──
 
 @router.get("/genres")
@@ -791,7 +873,7 @@ async def get_song(
 
     return {
         "sessionToken": token,
-        "previewUrl": track["preview_url"],
+        "previewUrl": _listen_url(variant, track["preview_url"]),
         "humEnabled": _hum_enabled(variant),
         "variant": variant,
         "listenSeconds": _listen_seconds(variant),
@@ -887,7 +969,10 @@ async def answer_song(body: AnswerBody, user: dict = Depends(get_current_user)):
     _resolve_solo_round(user["id"], body.sessionToken, correct)
     logger.info("solo answer user_id=%s variant=%s correct=%s", user["id"], variant, correct)
     unlocked = await _solo_hit(user["id"], session, "typed", answered_at, known) if correct else []
-    return {"correct": correct, "song": _public_song(session), "guess": guess, "achievements": unlocked}
+    return {
+        "correct": correct, "song": _public_song(session), "previewUrl": session["preview_url"],
+        "guess": guess, "achievements": unlocked,
+    }
 
 
 @router.post("/hum")
@@ -912,6 +997,7 @@ async def hum_song(
     return {
         "correct": correct,
         "song": _public_song(session),
+        "previewUrl": session["preview_url"],
         "heard": _guess_info(matches[0]) if matches and not correct else None,
         "achievements": unlocked,
     }
@@ -925,7 +1011,7 @@ async def reveal_song(
     session = _user_session(sessionToken, user)
     _end_session(sessionToken)
     _resolve_solo_round(user["id"], sessionToken, False)
-    return {"song": _public_song(session)}
+    return {"song": _public_song(session), "previewUrl": session["preview_url"]}
 
 
 @router.post("/solo/finish")
@@ -1244,7 +1330,9 @@ class RoomState:
             "match": self._match_info(),
         }
         now = time.time()
-        if self.state in (self.PLAYING, self.THINKING, self.ROUND_END, self.GAME_OVER) and self.current_song:
+        if self.state in (self.PLAYING, self.THINKING) and self.current_song:
+            msg["previewUrl"] = _listen_url(self.variant, self.current_song["preview_url"])
+        elif self.state in (self.ROUND_END, self.GAME_OVER) and self.current_song:
             msg["previewUrl"] = self.current_song["preview_url"]
         if self.state == self.PLAYING and self.current_song:
             listened = self.listened_seconds
@@ -1388,7 +1476,7 @@ class RoomState:
 
         await self.broadcast({
             "type": "game_start",
-            "previewUrl": track["preview_url"],
+            "previewUrl": _listen_url(self.variant, track["preview_url"]),
             **self._variant_info(),
         })
 
@@ -1743,8 +1831,8 @@ class RoomState:
         return _public_song(self.current_song) if self.current_song else {}
 
     async def _broadcast_round_end(self, msg: dict):
-        if self.variant == VARIANT_HUM_IT and self.current_song:
-            # Only the hummer had it: the others need it for the reveal
+        if self.variant in (VARIANT_HUM_IT, VARIANT_INTRO) and self.current_song:
+            # Only the hummer had it, or everyone only had its intro: the full one for the reveal
             msg["previewUrl"] = self.current_song["preview_url"]
         self.last_round_msg = msg
         self.rounds_played += 1
@@ -1812,6 +1900,8 @@ class RoomState:
             if self.state != self.ROUND_END:
                 self.rounds_played += 1
             round_msg = {"type": "game_over", "song": self._song_info(), "scores": self._scores_list(), "match": True, **over}
+            if self.current_song:
+                round_msg["previewUrl"] = self.current_song["preview_url"]
         else:
             round_msg["matchOver"] = over
         self.state = self.GAME_OVER

@@ -8,7 +8,7 @@ import GameResultPrompt from "../components/GameResultPrompt";
 import { announceAchievements } from "../utils/achievements";
 import RoomInviteLink from "../components/RoomInviteLink";
 import ConfirmDialog from "../components/ConfirmDialog";
-import { VARIANTS, variantById, answerPrompt, answerPayload, decadeLabel, guessText } from "../utils/gameVariants";
+import { VARIANTS, variantById, answerPrompt, answerPayload, decadeLabel, guessText, previewSrc } from "../utils/gameVariants";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const WS_BASE = API_URL.replace(/^http/, "ws");
@@ -379,7 +379,7 @@ export default function Game() {
       return;
     }
 
-    const audio = new Audio(url);
+    const audio = new Audio(previewSrc(url));
     audioRef.current = audio;
     _activeAudio = audio;
     audio.addEventListener("timeupdate", () => {
@@ -430,7 +430,7 @@ export default function Game() {
     stopGameAudio();
     setRevealPlaying(false);
     if (!canHearAudio()) return;
-    const audio = new Audio(url);
+    const audio = new Audio(previewSrc(url));
     audio.loop = true;
     audio.addEventListener("play", () => setRevealPlaying(true));
     audio.addEventListener("pause", () => setRevealPlaying(false));
