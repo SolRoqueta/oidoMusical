@@ -17,9 +17,9 @@ Rules:
   both or neither did, a coin toss. A match whose game is on is never settled that way.
   A player whose account was deleted loses their match. In a match's room either player
   can start it and move to the next song.
-- The champion is stored (tournaments.champion_id) and can publish it once ("tourney"
-  post). The 🏆 on the profile and the Campeón achievement (achievements.py) only count it
-  if they won at least one match by playing it (reason "played"), so a bracket of no-shows
+- The champion is stored (tournaments.champion_id). The 🏆 on the profile, the Campeón
+  achievement (achievements.py) and publishing it once ("tourney" post) all need them to
+  have won at least one match by playing it (reason "played"), so a bracket of no-shows
   or forfeits isn't a free trophy.
 - League (#85): a match's game is saved in game_results like any 2-player room game, so
   it counts as one. A match's room can't start a second game nor go back to the lobby
@@ -370,7 +370,8 @@ def _detail(cursor, tournament: dict, viewer_id: int) -> dict:
         "me": {
             "status": me["status"] if me else None,
             "isCreator": tournament["creator_id"] == viewer_id,
-            "canPost": tournament["champion_id"] == viewer_id and not tournament["posted"],
+            "canPost": tournament["champion_id"] == viewer_id and not tournament["posted"]
+            and any(m["winner_id"] == viewer_id and m["reason"] == "played" for m in matches),
         },
         "rules": {
             "matchRounds": game.MATCH_ROUNDS,
@@ -408,11 +409,14 @@ def tournament_post_payload(cursor, user_id: int, tournament_id: int | None) -> 
     if tournament_id is None:
         raise HTTPException(status_code=400, detail="Falta el torneo")
     cursor.execute(
-        "UPDATE tournaments SET posted = 1 WHERE id = %s AND champion_id = %s AND status = 'finished' AND posted = 0",
-        (tournament_id, user_id),
+        "UPDATE tournaments SET posted = 1 WHERE id = %s AND champion_id = %s AND status = 'finished' AND posted = 0"
+        # Same rule as the trophy: a champion who never won a match by playing it can't post it
+        " AND EXISTS (SELECT 1 FROM tournament_matches m"
+        "  WHERE m.tournament_id = tournaments.id AND m.winner_id = %s AND m.reason = 'played')",
+        (tournament_id, user_id, user_id),
     )
     if cursor.rowcount != 1:
-        raise HTTPException(status_code=400, detail="Ese torneo no se puede publicar (ya lo publicaste o no lo ganaste)")
+        raise HTTPException(status_code=400, detail="Ese torneo no se puede publicar (ya lo publicaste, no lo ganaste o no ganaste ningún partido jugándolo)")
     cursor.execute("SELECT size FROM tournaments WHERE id = %s", (tournament_id,))
     size = cursor.fetchone()["size"]
     cursor.execute(
