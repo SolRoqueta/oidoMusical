@@ -144,7 +144,7 @@ def _cleanup_sessions():
     now = time.time()
     expired = [k for k, v in _sessions.items() if now - v["created_at"] > 300]
     for k in expired:
-        del _sessions[k]
+        _drop_intro_clip(_sessions.pop(k).get("intro_key"))
     stale = [uid for uid, run in _solo_runs.items() if now - run["updated_at"] > SOLO_RUN_TTL]
     for uid in stale:
         del _solo_runs[uid]
@@ -713,28 +713,44 @@ async def _identify_hum(content: bytes, audio: UploadFile, user_id: int) -> list
 # (cut at an MP3 frame, without the ID3 tag). The key is random and kept here, not a
 # signed token: a JWT's claims are readable, and a track id would give the song away.
 # The reveal messages (solo answer/hum/reveal, rooms' round end) carry the full previewUrl.
+# Each owner (a solo player, a room) has at most one live key: a new one replaces it, and
+# it's dropped when the round ends, so a clip doesn't stay in memory past its round.
 INTRO_CLIP_SECONDS = INTRO_SECONDS + 0.5  # margin, so the client's own cut at 3 s comes first
 INTRO_CLIP_TTL = 600  # longer than any round
-INTRO_CLIP_MAX_KEYS = 2000
+INTRO_CLIP_MAX_DOWNLOADS = 8  # previews downloaded at once, across all keys
 MP3_MAX_BYTES_PER_SECOND = 40000  # 320 kbps, the highest MP3 bitrate
-_intro_clips: dict[str, dict] = {}
+_intro_clips: dict[str, dict] = {}     # key -> {owner, preview_url, expires_at, data, lock}
+_intro_clip_keys: dict[str, str] = {}  # owner -> its live key
+_intro_downloads = asyncio.Semaphore(INTRO_CLIP_MAX_DOWNLOADS)
 
 
-def _intro_clip_path(preview_url: str) -> str:
-    """A new /game/intro-clip path (relative to the API) for this preview."""
+def _drop_intro_clip(key: str | None):
+    clip = _intro_clips.pop(key, None) if key else None
+    if clip and _intro_clip_keys.get(clip["owner"]) == key:
+        del _intro_clip_keys[clip["owner"]]
+
+
+def _intro_clip_key(owner: str, preview_url: str, reuse: bool = False) -> str:
+    """`owner`'s key for this preview, replacing the one it had. `reuse` keeps it if it's for the same preview."""
     now = time.time()
     for key in [k for k, c in _intro_clips.items() if c["expires_at"] <= now]:
-        del _intro_clips[key]
-    while len(_intro_clips) >= INTRO_CLIP_MAX_KEYS:
-        del _intro_clips[next(iter(_intro_clips))]
+        _drop_intro_clip(key)
+    old = _intro_clip_keys.get(owner)
+    if reuse and old and _intro_clips[old]["preview_url"] == preview_url:
+        return old
+    _drop_intro_clip(old)
     key = secrets.token_urlsafe(24)
-    _intro_clips[key] = {"preview_url": preview_url, "expires_at": now + INTRO_CLIP_TTL, "data": None, "lock": asyncio.Lock()}
+    _intro_clips[key] = {
+        "owner": owner, "preview_url": preview_url, "expires_at": now + INTRO_CLIP_TTL,
+        "data": None, "lock": asyncio.Lock(),
+    }
+    _intro_clip_keys[owner] = key
+    return key
+
+
+def _intro_clip_url(key: str) -> str:
+    """The clip's path, relative to the API."""
     return f"/game/intro-clip?k={key}"
-
-
-def _listen_url(variant: str, preview_url: str) -> str:
-    """What the client plays before the song is revealed: in "intro" only its first seconds."""
-    return _intro_clip_path(preview_url) if variant == VARIANT_INTRO else preview_url
 
 
 async def _download_intro(preview_url: str) -> bytes:
@@ -744,7 +760,7 @@ async def _download_intro(preview_url: str) -> bytes:
     buf = bytearray()
     need = None
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with _intro_downloads, httpx.AsyncClient(timeout=10) as client:
             async with client.stream("GET", preview_url) as resp:
                 resp.raise_for_status()
                 async for chunk in resp.aiter_bytes():
@@ -853,6 +869,7 @@ async def get_song(
             track = _pick_unplayed(tracks, run["played"])
 
     token = secrets.token_urlsafe(32)
+    intro_key = _intro_clip_key(f"user:{user['id']}", track["preview_url"]) if variant == VARIANT_INTRO else None
     _sessions[token] = {
         "id": track.get("id"),
         "title": track["title"],
@@ -863,6 +880,7 @@ async def get_song(
         "preview_url": track["preview_url"],
         "year": track.get("year"),
         "variant": variant,
+        "intro_key": intro_key,
         "user_id": user["id"],
         "genre_id": genre,
         "created_at": time.time(),
@@ -873,7 +891,7 @@ async def get_song(
 
     return {
         "sessionToken": token,
-        "previewUrl": _listen_url(variant, track["preview_url"]),
+        "previewUrl": _intro_clip_url(intro_key) if intro_key else track["preview_url"],
         "humEnabled": _hum_enabled(variant),
         "variant": variant,
         "listenSeconds": _listen_seconds(variant),
@@ -906,8 +924,10 @@ def _user_session(session_token: str, user: dict) -> dict:
 
 def _end_session(session_token: str):
     """Close the session after an answer. Raises 404 if another request already did."""
-    if _sessions.pop(session_token, None) is None:
+    session = _sessions.pop(session_token, None)
+    if session is None:
         raise HTTPException(status_code=404, detail="Sesión de juego no encontrada o expirada")
+    _drop_intro_clip(session.get("intro_key"))
 
 
 def _public_song(song: dict) -> dict:
@@ -1229,6 +1249,7 @@ class RoomState:
             if rival:
                 await self._end_match(rival, "forfeit")
                 message = MATCH_FORFEIT_MESSAGE
+        self._drop_intro_clip()
         pending = self._take_results(list(self.players.values()))
         await self._save_and_send_results(pending)
         sockets = [pc.ws for pc in self.players.values() if pc.connected]
@@ -1331,7 +1352,7 @@ class RoomState:
         }
         now = time.time()
         if self.state in (self.PLAYING, self.THINKING) and self.current_song:
-            msg["previewUrl"] = _listen_url(self.variant, self.current_song["preview_url"])
+            msg["previewUrl"] = self._listen_url()
         elif self.state in (self.ROUND_END, self.GAME_OVER) and self.current_song:
             msg["previewUrl"] = self.current_song["preview_url"]
         if self.state == self.PLAYING and self.current_song:
@@ -1476,7 +1497,7 @@ class RoomState:
 
         await self.broadcast({
             "type": "game_start",
-            "previewUrl": _listen_url(self.variant, track["preview_url"]),
+            "previewUrl": self._listen_url(),
             **self._variant_info(),
         })
 
@@ -1749,6 +1770,7 @@ class RoomState:
         self._cancel_think_timer()
         self._cancel_play_timer()
         self.state = self.LOBBY
+        self._drop_intro_clip()
         self.current_song = None
         self.stopper_id = None
         self.listened_seconds = 0.0
@@ -1817,8 +1839,21 @@ class RoomState:
 
     # ── Helpers ──
 
+    def _clip_owner(self) -> str:
+        return f"room:{self.room_id}:{self.created_at}"
+
+    def _listen_url(self) -> str:
+        """What players play of the current song before it's revealed: in "intro" only its first seconds."""
+        if self.variant != VARIANT_INTRO:
+            return self.current_song["preview_url"]
+        return _intro_clip_url(_intro_clip_key(self._clip_owner(), self.current_song["preview_url"], reuse=True))
+
+    def _drop_intro_clip(self):
+        _drop_intro_clip(_intro_clip_keys.get(self._clip_owner()))
+
     def _clear_song(self):
         """Forget the previous song so nothing can be stopped/answered while the next one loads."""
+        self._drop_intro_clip()
         self.current_song = None
         self.answer_pending = False
         self.think_paused_remaining = None
@@ -1831,6 +1866,7 @@ class RoomState:
         return _public_song(self.current_song) if self.current_song else {}
 
     async def _broadcast_round_end(self, msg: dict):
+        self._drop_intro_clip()
         if self.variant in (VARIANT_HUM_IT, VARIANT_INTRO) and self.current_song:
             # Only the hummer had it, or everyone only had its intro: the full one for the reveal
             msg["previewUrl"] = self.current_song["preview_url"]
@@ -1895,6 +1931,7 @@ class RoomState:
         self.stopper_id = None
         self.answer_pending = False
         self.think_paused_remaining = None
+        self._drop_intro_clip()
         over = {"winnerId": winner.user_id, "winnerName": winner.username, "reason": reason}
         if round_msg is None:
             if self.state != self.ROUND_END:
