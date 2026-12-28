@@ -2831,7 +2831,7 @@ h1 {
 }
 
 [data-theme="dark"] .game-rooms-friend-item.selected {
-  background: rgba(180, 142, 224, 0.12);
+  background: rgba(180, 142, 224, 0.08);
 }
 
 .game-rooms-friend-item input[type="checkbox"] {
@@ -4966,7 +4966,7 @@ h1 {
 }
 
 [data-theme="dark"] .tourney-size.selected {
-  background: rgba(180, 142, 224, 0.12);
+  background: rgba(180, 142, 224, 0.08);
 }
 
 .tourney-size:focus-within {
