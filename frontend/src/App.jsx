@@ -1,25 +1,48 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
 import { Routes, Route, Navigate, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Login from "./pages/Login";
-import Admin from "./pages/Admin";
-import UserDetail from "./pages/UserDetail";
-import Profile, { getAvatarEmoji } from "./pages/Profile";
-import Game, { stopGameAudio } from "./pages/Game";
-import SoloGame from "./pages/SoloGame";
-import GameRooms from "./pages/GameRooms";
-import Friends from "./pages/Friends";
-import PublicProfile from "./pages/PublicProfile";
-import Invite from "./pages/Invite";
-import RoomInvite from "./pages/RoomInvite";
 import Home from "./pages/Home";
 import NotificationBell from "./components/NotificationBell";
 import AchievementToasts from "./components/AchievementToasts";
-import Daily from "./pages/Daily";
-import League from "./pages/League";
-import Tournament from "./pages/Tournament";
+import RouteErrorBoundary from "./components/RouteErrorBoundary";
+import { getAvatarEmoji } from "./utils/avatars";
+import { stopGameAudio } from "./utils/gameAudio";
 import "./App.css";
+
+// Login and Home are the landing pages; the rest load when first opened.
+const Admin = lazy(() => import("./pages/Admin"));
+const UserDetail = lazy(() => import("./pages/UserDetail"));
+const Profile = lazy(() => import("./pages/Profile"));
+const Game = lazy(() => import("./pages/Game"));
+const SoloGame = lazy(() => import("./pages/SoloGame"));
+const GameRooms = lazy(() => import("./pages/GameRooms"));
+const Friends = lazy(() => import("./pages/Friends"));
+const PublicProfile = lazy(() => import("./pages/PublicProfile"));
+const Invite = lazy(() => import("./pages/Invite"));
+const RoomInvite = lazy(() => import("./pages/RoomInvite"));
+const Daily = lazy(() => import("./pages/Daily"));
+const League = lazy(() => import("./pages/League"));
+const Tournament = lazy(() => import("./pages/Tournament"));
+
+// Fetch the other pages once the browser is idle, so navigating later does not
+// wait on the network (react-router keeps the old page up while one loads).
+const PAGE_IMPORTS = [
+  () => import("./pages/GameRooms"),
+  () => import("./pages/SoloGame"),
+  () => import("./pages/Game"),
+  () => import("./pages/Friends"),
+  () => import("./pages/Profile"),
+  () => import("./pages/Daily"),
+  () => import("./pages/League"),
+  () => import("./pages/PublicProfile"),
+  () => import("./pages/Tournament"),
+];
+function prefetchPages() {
+  const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 2000));
+  idle(() => PAGE_IMPORTS.forEach((load) => load().catch(() => {})));
+}
 
 const APP_NAME = "Oído Musical";
 
@@ -60,6 +83,11 @@ function App() {
   const [dark, setDark] = useState(getInitialDark);
   const { user, logout } = useAuth();
   const location = useLocation();
+
+  const loggedIn = Boolean(user);
+  useEffect(() => {
+    if (loggedIn) prefetchPages();
+  }, [loggedIn]);
 
   // Stop game audio when navigating away from /game/:roomId
   useEffect(() => {
@@ -153,6 +181,8 @@ function App() {
       </nav>
       {user && <AchievementToasts />}
       <main id="main">
+      <RouteErrorBoundary pathname={location.pathname}>
+      <Suspense fallback={<p className="route-loading" role="status">Cargando…</p>}>
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route
@@ -273,6 +303,8 @@ function App() {
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </Suspense>
+      </RouteErrorBoundary>
       </main>
     </>
   );

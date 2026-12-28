@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import AnswerInput from "../components/AnswerInput";
 import PublishPrompt from "../components/PublishPrompt";
 import { announceAchievements } from "../utils/achievements";
-import { getAvatarEmoji } from "./Profile";
+import { getAvatarEmoji } from "../utils/avatars";
 import { copyToClipboard, canUseNativeShare } from "../utils/share";
 import {
   getDailyToday,

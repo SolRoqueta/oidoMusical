@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { getAvatarEmoji } from "../pages/Profile";
+import { getAvatarEmoji } from "../utils/avatars";
 import { getTournaments, createTournament, TOURNAMENT_SIZES, STATUS_TEXT } from "../utils/tournaments";
 
 function statusText(t) {

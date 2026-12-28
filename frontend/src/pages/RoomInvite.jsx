@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import { getAvatarEmoji } from "./Profile";
+import { getAvatarEmoji } from "../utils/avatars";
 import { joinRoomInvite, requestFromRoomInvite } from "../utils/gameRooms";
 
 // Landing of a room invite link (#83): joins the room, and if the joiner isn't

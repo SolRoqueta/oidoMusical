@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useParams, Link } from "react-router-dom";
-import { getAvatarEmoji } from "./Profile";
+import { getAvatarEmoji } from "../utils/avatars";
 import ProfileExtras from "../components/ProfileExtras";
 import { getInvite, requestFromInvite } from "../utils/social";
 
