@@ -56,6 +56,19 @@ Queda en http://localhost:5173.
 3. Agregar en "Authorized JavaScript origins" `http://localhost:5173` y la URL de producción del frontend.
 4. Usar el mismo Client ID en `GOOGLE_CLIENT_ID` (backend) y en `VITE_GOOGLE_CLIENT_ID` (frontend).
 
+## Tests
+
+### Backend
+Los tests (pytest) corren contra un MySQL 8 real, en una base aparte cuyo nombre **tiene que terminar en `_test`** (por defecto `oido_test`): se crea sola si no existe, toma el esquema de `init_db()` y se vacía antes de cada test. Nunca leen `backend/.env` y no salen a la red (Deezer, ACRCloud y Google se reemplazan por fakes).
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+# Conexión al MySQL de pruebas (estos son los valores por defecto)
+DB_HOST=127.0.0.1 DB_PORT=3306 DB_USER=root DB_PASSWORD= DB_NAME=oido_test pytest
+```
+En PowerShell: `$env:DB_PORT="3307"; pytest` para cambiar uno. `JWT_SECRET` tiene un valor de prueba por defecto. En GitHub Actions corren en cada PR y push a `master` (`.github/workflows/backend.yml`).
+
 ## Variables de entorno
 
 ### Backend (`backend/.env`)
