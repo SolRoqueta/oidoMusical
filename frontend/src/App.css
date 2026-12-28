@@ -5009,9 +5009,13 @@ h1 {
   padding: 1rem;
   border: 1px solid var(--card-border);
   border-radius: 12px;
-  background: var(--accent-soft);
+  background: rgba(180, 142, 224, 0.15);
   color: var(--text-heading);
   text-align: center;
+}
+
+[data-theme="dark"] .tourney-champion {
+  background: rgba(180, 142, 224, 0.12);
 }
 
 .tourney-champion p {
