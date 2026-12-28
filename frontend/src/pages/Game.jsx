@@ -1325,7 +1325,7 @@ export default function Game() {
               <circle cx="6" cy="18" r="3" />
               <circle cx="18" cy="16" r="3" />
             </svg>
-            <h1 tabIndex={-1} ref={phaseHeadingRef}>Adivina la Canción</h1>
+            <h1 tabIndex={-1} ref={phaseHeadingRef}>Adiviná la Canción</h1>
             <p className="subtitle">Sala de {players.find((p) => p.isCreator)?.username || "..."}</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
@@ -1482,7 +1482,7 @@ export default function Game() {
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
-            <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}>Escuchando... presiona PARAR cuando sepas la canción</h2>
+            <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}>Escuchando... presioná PARAR cuando sepas la canción</h2>
             {variant !== "normal" && (
               <p className="variant-hint">
                 <span aria-hidden="true">{variantInfo.emoji} </span>

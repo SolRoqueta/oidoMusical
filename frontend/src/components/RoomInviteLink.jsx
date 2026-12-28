@@ -51,8 +51,8 @@ export default function RoomInviteLink({ roomId, hostName }) {
     }
 
     const shareData = {
-      title: "OidoMusical",
-      text: `\ud83c\udfb5 Sumate a la sala de ${hostName} para adivinar canciones en OidoMusical`,
+      title: "Oído Musical",
+      text: `\ud83c\udfb5 Sumate a la sala de ${hostName} para adivinar canciones en Oído Musical`,
       url,
     };
     if (canUseNativeShare(shareData)) {

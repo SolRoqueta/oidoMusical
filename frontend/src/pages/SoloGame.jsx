@@ -169,7 +169,7 @@ export default function SoloGame() {
         method: "POST",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
-      if (!res.ok) throw new Error("Error al revelar la canción");
+      if (!res.ok) throw new Error("Error al revelar la cancion");
       const data = await res.json();
       if (!mountedRef.current) return;
       setSongInfo(data.song);
@@ -396,7 +396,7 @@ export default function SoloGame() {
         if (!mountedRef.current) return;
         setGenres(data.genres);
       } catch {
-        if (mountedRef.current) setError("No se pudieron cargar los géneros");
+        if (mountedRef.current) setError("No se pudieron cargar los generos");
       } finally {
         if (mountedRef.current) setLoadingGenres(false);
       }
@@ -688,7 +688,7 @@ export default function SoloGame() {
               <circle cx="18" cy="16" r="3" />
             </svg>
             <h1 ref={headingRef} tabIndex={-1}>Modo Solitario</h1>
-            <p className="subtitle">Escucha y adivina la canción</p>
+            <p className="subtitle">Escuchá y adiviná la canción</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
 
@@ -770,7 +770,7 @@ export default function SoloGame() {
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
-            <h2 className="game-prompt" ref={headingRef} tabIndex={-1}>Escuchando... presiona PARAR cuando sepas la canción</h2>
+            <h2 className="game-prompt" ref={headingRef} tabIndex={-1}>Escuchando... presioná PARAR cuando sepas la canción</h2>
             {roundVariant !== "normal" && (
               <p className="variant-hint">
                 <span aria-hidden="true">{variantById(roundVariant).emoji} </span>
@@ -863,8 +863,8 @@ export default function SoloGame() {
               <h2 className="game-congrats" ref={headingRef} tabIndex={-1}>
                 {answerResult === "correct" && "¡Correcto!"}
                 {answerResult === "wrong" && "Incorrecto"}
-                {answerResult === "timeout" && "Incorrecto: se acabó el tiempo"}
-                {(answerResult === "give_up" || answerResult === null) && "La canción era:"}
+                {answerResult === "timeout" && "Incorrecto: se acabo el tiempo"}
+                {(answerResult === "give_up" || answerResult === null) && "La cancion era:"}
               </h2>
             </div>
 
@@ -909,7 +909,7 @@ export default function SoloGame() {
 
             <div className="game-solo-actions">
               <button className="btn btn-record" onClick={handleNextSong} disabled={loading}>
-                {loading ? "Cargando..." : "Siguiente canción"}
+                {loading ? "Cargando..." : "Siguiente cancion"}
               </button>
               <button className="btn game-btn-rindo" onClick={handleChangeGenre}>
                 Cambiar géneros o variante

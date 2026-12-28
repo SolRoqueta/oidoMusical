@@ -123,7 +123,7 @@ function App() {
               </button>
             </div>
           ) : (
-            <span className="navbar-title">OidoMusical</span>
+            <span className="navbar-title">Oído Musical</span>
           )}
           <button
             type="button"

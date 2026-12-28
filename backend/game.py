@@ -1066,7 +1066,7 @@ class RoomState:
             return existing
 
         if self.state != self.LOBBY:
-            await _reject_ws(pc.ws, "La partida ya comenzó. Espera a que vuelvan al lobby.", fatal=True)
+            await _reject_ws(pc.ws, "La partida ya comenzó. Esperá a que vuelvan al lobby.", fatal=True)
             return None
         if pc.user_id in self.link_ids and len(self.players) >= MAX_ROOM_PLAYERS:
             await _reject_ws(pc.ws, ROOM_FULL_MESSAGE, fatal=True)
@@ -1708,6 +1708,8 @@ class RoomState:
         except asyncio.CancelledError:
             return
 
+        # Detach this task first so ending a tournament match doesn't cancel it mid-save
+        self._play_timer = None
         if self.state != self.PLAYING:
             return
 
@@ -2303,7 +2305,7 @@ def create_room(body: CreateRoomBody, user: dict = Depends(get_current_user)):
     _cleanup_rooms()
 
     if not body.invited_ids:
-        raise HTTPException(status_code=400, detail="Debes invitar al menos un amigo")
+        raise HTTPException(status_code=400, detail="Tenés que invitar al menos a un amigo")
 
     first_track_id = None
     if body.post_id is not None:
@@ -2580,7 +2582,7 @@ async def game_ws(ws: WebSocket, room_id: str):
 
     # Validate user is creator or invited
     if user["id"] != current_room.creator_id and user["id"] not in current_room.invited_ids:
-        await _reject_ws(ws, "No tienes acceso a esta sala", fatal=True)
+        await _reject_ws(ws, "No tenés acceso a esta sala", fatal=True)
         return
 
     pc = PlayerConnection(ws, user["id"], user["username"], user["role"])
