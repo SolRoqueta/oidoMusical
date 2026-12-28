@@ -5457,6 +5457,14 @@ body {
   max-height: calc(100dvh - 200px);
 }
 
+/* WCAG 2.5.8: 24px minimum target on every pointer, not just touch. */
+.achievement-toast-close,
+.game-leave-btn,
+.report-select {
+  min-width: 24px;
+  min-height: 24px;
+}
+
 /* Touch screens: 44px minimum targets. */
 @media (pointer: coarse) {
   .btn-home,
@@ -5497,6 +5505,43 @@ body {
     min-height: 44px;
   }
 
+  .btn-save,
+  .btn-publish-cancel,
+  .btn-clear,
+  .btn-friend-add,
+  .btn.game-reveal-toggle,
+  .game-leave-btn,
+  .game-rooms-refresh,
+  .tourney-play,
+  .admin-tab,
+  .admin-report-btn,
+  .notif-readall,
+  .notif-more,
+  .report-select,
+  .achievement-publish,
+  .public-profile-friend-chip,
+  .profile-extras-chip.selectable,
+  .profile-extras-add,
+  .profile-extras-search-btn,
+  .post-comment-input {
+    min-height: 44px;
+  }
+
+  .admin-btn:not(.admin-report-btn),
+  .song-link,
+  .wf-play-btn,
+  .profile-extras-play,
+  .profile-extras-remove,
+  .achievement-toast-close {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .wf-bars {
+    height: 44px;
+  }
+
   .btn-home:hover,
   .btn-game:hover,
   .btn-friends:hover,
@@ -5505,6 +5550,25 @@ body {
     border-color: var(--card-border);
     color: var(--text-secondary);
   }
+}
+
+/* Home: the side comes first in the DOM (humming before the endless feed on
+   phones); on wide screens the feed goes back to the left column. */
+@media not all and (max-width: 768px) {
+  .home > .home-feed {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .home > .home-side {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+/* Long emails would push the user card past a 360px screen. */
+.user-detail-value {
+  overflow-wrap: anywhere;
 }
 
 /* These are width: 100% plus padding with content-box sizing, so on narrow
