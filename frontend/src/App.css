@@ -4961,8 +4961,12 @@ h1 {
 
 .tourney-size.selected {
   border-color: var(--accent);
-  background: var(--accent-soft);
+  background: rgba(180, 142, 224, 0.15);
   color: var(--accent);
+}
+
+[data-theme="dark"] .tourney-size.selected {
+  background: rgba(180, 142, 224, 0.08);
 }
 
 .tourney-size:focus-within {
