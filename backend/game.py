@@ -2381,6 +2381,7 @@ class RoomState:
     def _reset(self):
         self._cancel_think_timer()
         self._cancel_play_timer()
+        self._drop_intro_clip()
         for pc in self.players.values():
             if pc.grace_task and not pc.grace_task.done():
                 pc.grace_task.cancel()
