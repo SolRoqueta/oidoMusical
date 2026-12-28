@@ -29,16 +29,17 @@ function AchievementToast({ achievement, onClose }) {
         <span className="achievement-toast-kicker">¡Logro desbloqueado!</span>
         <strong className="achievement-toast-title">{achievement.title}</strong>
         <span className="achievement-toast-desc">{achievement.description}</span>
-        {error && <span className="achievement-toast-error">{error}</span>}
-        {state === "published" ? (
-          <span className="publish-done">Publicado para tus amigos</span>
-        ) : (
-          <button className="btn-save achievement-toast-publish" onClick={handlePublish} disabled={state === "publishing"}>
+        {error && <span className="achievement-toast-error" role="alert">{error}</span>}
+        <span role="status" className={state === "published" ? "publish-done" : "sr-only"}>
+          {state === "published" ? "Publicado para tus amigos" : ""}
+        </span>
+        {state !== "published" && (
+          <button type="button" className="btn-save achievement-toast-publish" onClick={handlePublish} disabled={state === "publishing"}>
             {state === "publishing" ? "Publicando..." : "Publicar en el feed"}
           </button>
         )}
       </div>
-      <button className="achievement-toast-close" onClick={onClose} aria-label="Cerrar">✕</button>
+      <button type="button" className="achievement-toast-close" onClick={onClose} aria-label={`Cerrar el logro ${achievement.title}`}>✕</button>
     </div>
   );
 }
@@ -47,6 +48,7 @@ function AchievementToast({ achievement, onClose }) {
 // announced with announceAchievements().
 export default function AchievementToasts() {
   const [toasts, setToasts] = useState([]);
+  const [announcement, setAnnouncement] = useState(""); // always-mounted live region text
   const timersRef = useRef(new Map());
 
   useEffect(() => {
@@ -59,6 +61,9 @@ export default function AchievementToasts() {
     const unsubscribe = onAchievements((list) => {
       const added = list.map((a) => ({ ...a, key: `${a.id}-${a.code}` }));
       setToasts((prev) => [...prev.filter((t) => !added.some((a) => a.key === t.key)), ...added]);
+      if (added.length) {
+        setAnnouncement(added.map((a) => `¡Logro desbloqueado! ${a.title}. ${a.description}`).join(" "));
+      }
       added.forEach((a) => {
         clearTimeout(timers.get(a.key));
         timers.set(a.key, setTimeout(() => remove(a.key), TOAST_MS));
@@ -77,12 +82,18 @@ export default function AchievementToasts() {
     setToasts((prev) => prev.filter((t) => t.key !== key));
   };
 
-  if (toasts.length === 0) return null;
+  // The live region stays mounted so the first unlock is announced too; the
+  // toasts themselves aren't live, so "Publicando..." isn't re-read.
   return (
-    <div className="achievement-toasts" role="status" aria-live="polite">
-      {toasts.map((t) => (
-        <AchievementToast key={t.key} achievement={t} onClose={() => close(t.key)} />
-      ))}
-    </div>
+    <>
+      <p className="sr-only" role="status">{toasts.length > 0 ? announcement : ""}</p>
+      {toasts.length > 0 && (
+        <div className="achievement-toasts">
+          {toasts.map((t) => (
+            <AchievementToast key={t.key} achievement={t} onClose={() => close(t.key)} />
+          ))}
+        </div>
+      )}
+    </>
   );
 }
