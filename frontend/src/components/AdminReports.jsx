@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
 import { REPORT_REASONS } from "../utils/posts";
+import ConfirmDialog from "./ConfirmDialog";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -25,6 +26,7 @@ export default function AdminReports({ token }) {
   const itemRefs = useRef(new Map());
   // Index of the report to focus after one is removed from the list.
   const pendingFocus = useRef(null);
+  const [itemToDelete, setItemToDelete] = useState(null);
 
   const load = useCallback(async () => {
     setRefreshing(true);
@@ -57,8 +59,6 @@ export default function AdminReports({ token }) {
   };
 
   const act = async (item, action) => {
-    const what = item.targetType === "post" ? "la publicación" : "el comentario";
-    if (action === "delete" && !confirm(`¿Borrar ${what}? No se puede deshacer.`)) return;
     const key = `${item.targetType}-${item.targetId}`;
     setBusyKey(key);
     setError(null);
@@ -75,6 +75,8 @@ export default function AdminReports({ token }) {
       setError(e.message);
     } finally {
       setBusyKey(null);
+      // Same render as the list update, so the focus effect above (next report) wins over the dialog's.
+      if (action === "delete") setItemToDelete(null);
     }
   };
 
@@ -138,7 +140,7 @@ export default function AdminReports({ token }) {
                 <div className="admin-report-actions">
                   <button
                     className="admin-btn admin-btn-delete admin-report-btn"
-                    onClick={() => act(item, "delete")}
+                    onClick={() => setItemToDelete(item)}
                     disabled={busyKey === key}
                   >
                     Borrar contenido
@@ -156,6 +158,17 @@ export default function AdminReports({ token }) {
           })}
         </ul>
       )}
+      <ConfirmDialog
+        open={!!itemToDelete}
+        title={itemToDelete?.targetType === "post" ? "¿Borrar la publicación?" : "¿Borrar el comentario?"}
+        message="No se puede deshacer."
+        confirmLabel="Borrar"
+        destructive
+        busy={!!itemToDelete && busyKey === `${itemToDelete.targetType}-${itemToDelete.targetId}`}
+        onConfirm={() => act(itemToDelete, "delete")}
+        onCancel={() => setItemToDelete(null)}
+        returnFocusRef={headingRef}
+      />
     </section>
   );
 }

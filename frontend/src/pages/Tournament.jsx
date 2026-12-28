@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getAvatarEmoji } from "./Profile";
 import { getFriends } from "../utils/social";
 import PublishPrompt from "../components/PublishPrompt";
+import ConfirmDialog from "../components/ConfirmDialog";
 import {
   getTournament,
   inviteToTournament,
@@ -149,6 +150,8 @@ export default function Tournament() {
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(null);
   const [publish, setPublish] = useState("ask"); // "ask" | "published" | "dismissed"
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const statusRef = useRef(null); // the cancel button is gone once it's cancelled: focus the new status
 
   const load = useCallback(() => {
     getTournament(tournamentId).then((t) => {
@@ -171,9 +174,9 @@ export default function Tournament() {
     }
   };
 
-  const handleCancel = () => {
-    if (!window.confirm("¿Cancelar el torneo? Se les avisa a los invitados.")) return;
-    run(() => cancelTournament(tournamentId));
+  const handleCancel = async () => {
+    await run(() => cancelTournament(tournamentId));
+    setConfirmingCancel(false);
   };
 
   const handlePlay = async (match) => {
@@ -214,7 +217,7 @@ export default function Tournament() {
           Volver a salas
         </Link>
         <h2 className="daily-title">🏆 Torneo de {t.creator?.username ?? "..."}</h2>
-        <p className="daily-hint">
+        <p ref={statusRef} tabIndex={-1} className="daily-hint">
           {t.size} jugadores · {STATUS_TEXT[t.status] ?? t.status}
           {t.status === "pending" && ` (${accepted}/${t.size} aceptaron)`}
         </p>
@@ -270,7 +273,7 @@ export default function Tournament() {
             {t.me.isCreator && (
               <>
                 <InviteMore tournament={t} onUpdated={setTournament} />
-                <button className="game-leave-btn" disabled={busy} onClick={handleCancel}>Cancelar el torneo</button>
+                <button className="game-leave-btn" disabled={busy} onClick={() => setConfirmingCancel(true)}>Cancelar el torneo</button>
               </>
             )}
           </>
@@ -298,6 +301,18 @@ export default function Tournament() {
           Actualizar
         </button>
       </div>
+      <ConfirmDialog
+        open={confirmingCancel}
+        title="¿Cancelar el torneo?"
+        message="Se les avisa a los invitados y no se puede deshacer."
+        confirmLabel="Cancelar torneo"
+        cancelLabel="Volver"
+        destructive
+        busy={busy}
+        onConfirm={handleCancel}
+        onCancel={() => setConfirmingCancel(false)}
+        returnFocusRef={statusRef}
+      />
     </div>
   );
 }

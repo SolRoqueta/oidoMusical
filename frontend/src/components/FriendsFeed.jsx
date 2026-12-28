@@ -17,6 +17,7 @@ export default function FriendsFeed({ refreshKey }) {
   // The post a notification links to (#82): { post } or { error }.
   const [focus, setFocus] = useState(null);
   const focusRef = useRef(null);
+  const headingRef = useRef(null); // where the focus lands after deleting a post
 
   useEffect(() => {
     if (!focusId) return;
@@ -68,7 +69,7 @@ export default function FriendsFeed({ refreshKey }) {
 
   return (
     <section className="home-feed">
-      <h2>Tus amigos</h2>
+      <h2 ref={headingRef} tabIndex={-1}>Tus amigos</h2>
       {focusId && focus?.id === focusId && (
         <div className="feed-focus" ref={focusRef}>
           <div className="feed-focus-head">
@@ -80,6 +81,7 @@ export default function FriendsFeed({ refreshKey }) {
               key={`${focus.post.id}-${focusComments}-${focus.key}`}
               post={focus.post}
               commentsOpen={focusComments}
+              returnFocusRef={headingRef}
               onDeleted={(id) => {
                 setSearchParams({});
                 handleDeleted(id);
@@ -112,7 +114,7 @@ export default function FriendsFeed({ refreshKey }) {
       )}
       <div className="feed-list">
         {posts.map((post) => (
-          <PostCard key={post.id} post={post} onDeleted={handleDeleted} />
+          <PostCard key={post.id} post={post} onDeleted={handleDeleted} returnFocusRef={headingRef} />
         ))}
       </div>
       {nextCursor && !loading && (

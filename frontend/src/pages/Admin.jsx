@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import AdminReports from "../components/AdminReports";
 import AdminRecognitionUsage from "../components/AdminRecognitionUsage";
 import AdminModeration from "../components/AdminModeration";
+import ConfirmDialog from "../components/ConfirmDialog";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -33,6 +34,9 @@ export default function Admin() {
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState({});
   const [saving, setSaving] = useState(false);
+  const [userToDelete, setUserToDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [roleChange, setRoleChange] = useState(null); // { user, role } being confirmed
 
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 
@@ -64,17 +68,22 @@ export default function Admin() {
     fetchUsers();
   }, [fetchUsers]);
 
-  const handleDelete = async (id, username) => {
-    if (!confirm(`¿Eliminar al usuario "${username}"?`)) return;
+  // Waits for the new list before closing the dialog, so the deleted row is
+  // gone and the dialog sends the focus to the heading instead of back to it.
+  const handleDelete = async () => {
+    const { id } = userToDelete;
+    setDeleting(true);
     setError(null);
     try {
       const res = await fetch(`${API_URL}/admin/users/${id}`, { method: "DELETE", headers });
       if (!res.ok) throw new Error(await readErrorMessage(res, "No se pudo eliminar el usuario"));
       announce("Usuario eliminado");
-      focusHeading();
-      fetchUsers();
+      await fetchUsers();
     } catch (e) {
       setError(e.message);
+    } finally {
+      setDeleting(false);
+      setUserToDelete(null);
     }
   };
 
@@ -126,12 +135,10 @@ export default function Admin() {
     }
   };
 
-  const changeRole = (user, role) => {
-    const question = role === "admin"
-      ? `¿Dar rol admin a ${user.username}?`
-      : `¿Quitarle el rol admin a ${user.username}?`;
-    if (!confirm(question)) return;
-    setEditForm({ ...editForm, role });
+  // The select stays on the current role until the dialog confirms the change.
+  const confirmRoleChange = () => {
+    setEditForm((prev) => ({ ...prev, role: roleChange.role }));
+    setRoleChange(null);
   };
 
   const canOpenDetail = (u) => editingId !== u.id && u.role !== "admin";
@@ -221,7 +228,7 @@ export default function Admin() {
                           className="admin-edit-input"
                           aria-label={`Rol de ${u.username}`}
                           value={editForm.role}
-                          onChange={(e) => changeRole(u, e.target.value)}
+                          onChange={(e) => setRoleChange({ user: u, role: e.target.value })}
                         >
                           <option value="user">user</option>
                           <option value="admin">admin</option>
@@ -265,7 +272,7 @@ export default function Admin() {
                           <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
                         </svg>
                       </button>
-                      <button className="admin-btn admin-btn-delete" onClick={() => handleDelete(u.id, u.username)} title="Eliminar" aria-label={`Eliminar a ${u.username}`}>
+                      <button className="admin-btn admin-btn-delete" onClick={() => setUserToDelete(u)} title="Eliminar" aria-label={`Eliminar a ${u.username}`}>
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
                           <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
                         </svg>
@@ -283,6 +290,29 @@ export default function Admin() {
 
       <AdminReports token={token} />
       <AdminModeration token={token} />
+
+      <ConfirmDialog
+        open={!!userToDelete}
+        title="¿Eliminar al usuario?"
+        message={userToDelete && `Se borra la cuenta de ${userToDelete.username}. No se puede deshacer.`}
+        confirmLabel="Eliminar"
+        destructive
+        busy={deleting}
+        onConfirm={handleDelete}
+        onCancel={() => setUserToDelete(null)}
+        returnFocusRef={headingRef}
+      />
+      <ConfirmDialog
+        open={!!roleChange}
+        title={roleChange?.role === "admin" ? "¿Dar rol admin?" : "¿Quitar el rol admin?"}
+        message={roleChange && (roleChange.role === "admin"
+          ? `${roleChange.user.username} va a tener acceso al panel de admin. El cambio se aplica al guardar.`
+          : `${roleChange.user.username} deja de ser admin. El cambio se aplica al guardar.`)}
+        confirmLabel={roleChange?.role === "admin" ? "Dar rol admin" : "Quitar rol admin"}
+        destructive={roleChange?.role !== "admin"}
+        onConfirm={confirmRoleChange}
+        onCancel={() => setRoleChange(null)}
+      />
     </div>
   );
 }

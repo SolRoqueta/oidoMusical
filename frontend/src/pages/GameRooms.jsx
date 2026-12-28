@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getAvatarEmoji } from "./Profile";
 import { getFriends } from "../utils/social";
 import { createRoom, getMyRooms, closeRoom } from "../utils/gameRooms";
 import TournamentsSection from "../components/TournamentsSection";
+import ConfirmDialog from "../components/ConfirmDialog";
 
 export default function GameRooms() {
   const { user } = useAuth();
@@ -19,6 +20,9 @@ export default function GameRooms() {
   const [error, setError] = useState(null);
   const [roomsError, setRoomsError] = useState(null); // the room list couldn't be loaded
   const [refreshing, setRefreshing] = useState(false);
+  const [roomToClose, setRoomToClose] = useState(null);
+  const [closing, setClosing] = useState(false);
+  const listTitleRef = useRef(null); // the closed room's row is gone: focus lands here
 
   const loadRooms = useCallback(async () => {
     setRefreshing(true);
@@ -64,14 +68,18 @@ export default function GameRooms() {
     }
   };
 
-  const handleClose = async (roomId) => {
-    if (!window.confirm("¿Cerrar la sala? Se termina para todos los que estén adentro.")) return;
+  const handleClose = async () => {
+    const roomId = roomToClose.roomId;
+    setClosing(true);
     setError(null);
     try {
       await closeRoom(roomId);
       await loadRooms();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setClosing(false);
+      setRoomToClose(null);
     }
   };
 
@@ -164,7 +172,7 @@ export default function GameRooms() {
 
         {/* Room List */}
         <div className="game-rooms-list-section">
-          <p className="game-rooms-list-title">Mis Salas</p>
+          <p ref={listTitleRef} tabIndex={-1} className="game-rooms-list-title">Mis Salas</p>
           {loading ? (
             <p className="admin-history-empty">Cargando...</p>
           ) : roomsError ? (
@@ -197,7 +205,7 @@ export default function GameRooms() {
                       <button
                         type="button"
                         className="btn-friend-remove"
-                        onClick={() => handleClose(r.roomId)}
+                        onClick={() => setRoomToClose(r)}
                         title="Cerrar sala"
                         aria-label={`Cerrar sala de ${r.creatorUsername}`}
                       >
@@ -223,6 +231,17 @@ export default function GameRooms() {
           Actualizar
         </button>
       </div>
+      <ConfirmDialog
+        open={!!roomToClose}
+        title="¿Cerrar la sala?"
+        message="La partida se termina para todos los que estén adentro."
+        confirmLabel="Cerrar sala"
+        destructive
+        busy={closing}
+        onConfirm={handleClose}
+        onCancel={() => setRoomToClose(null)}
+        returnFocusRef={listTitleRef}
+      />
     </div>
   );
 }

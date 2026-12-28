@@ -1,8 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { getAvatarEmoji } from "../pages/Profile";
 import { getComments, addComment, deleteComment, reportComment, formatPostDate, COMMENT_MAX_LENGTH } from "../utils/posts";
 import ReportButton from "./ReportButton";
+import ConfirmDialog from "./ConfirmDialog";
 
 // Collapsed "Comentarios (n)" toggle; loads the thread the first time it opens.
 // `defaultOpen` starts it open (a comment notification, #82).
@@ -13,6 +14,9 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
+  const [commentToDelete, setCommentToDelete] = useState(null); // id being confirmed
+  const [deleting, setDeleting] = useState(false);
+  const toggleRef = useRef(null); // the deleted comment's button is gone: focus lands here
 
   const toggle = async () => {
     const next = !open;
@@ -56,8 +60,9 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
     }
   };
 
-  const handleDelete = async (commentId) => {
-    if (!window.confirm("¿Borrar este comentario?")) return;
+  const handleDelete = async () => {
+    const commentId = commentToDelete;
+    setDeleting(true);
     setError(null);
     try {
       await deleteComment(postId, commentId);
@@ -65,12 +70,15 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
       setCount((c) => Math.max(0, c - 1));
     } catch (err) {
       setError(err.message);
+    } finally {
+      setDeleting(false);
+      setCommentToDelete(null);
     }
   };
 
   return (
     <div className="post-comments">
-      <button className="post-comments-toggle" onClick={toggle} aria-expanded={open}>
+      <button ref={toggleRef} className="post-comments-toggle" onClick={toggle} aria-expanded={open}>
         💬 {count > 0 ? `Comentarios (${count})` : "Comentar"}
       </button>
       {open && (
@@ -89,7 +97,7 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
                     {c.canDelete && (
                       <button
                         className="post-delete"
-                        onClick={() => handleDelete(c.id)}
+                        onClick={() => setCommentToDelete(c.id)}
                         title="Borrar comentario"
                         aria-label="Borrar comentario"
                       >
@@ -124,6 +132,17 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
         </>
       )}
       {error && <p className="status error">{error}</p>}
+      <ConfirmDialog
+        open={commentToDelete !== null}
+        title="¿Borrar este comentario?"
+        message="No se puede deshacer."
+        confirmLabel="Borrar"
+        destructive
+        busy={deleting}
+        onConfirm={handleDelete}
+        onCancel={() => setCommentToDelete(null)}
+        returnFocusRef={toggleRef}
+      />
     </div>
   );
 }

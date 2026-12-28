@@ -6,6 +6,7 @@ import SongLinks from "./SongLinks";
 import PostReactions from "./PostReactions";
 import PostComments from "./PostComments";
 import ReportButton from "./ReportButton";
+import ConfirmDialog from "./ConfirmDialog";
 import { createRoom } from "../utils/gameRooms";
 import { dailySquares, dailyScoreText } from "../utils/daily";
 import { formatWeekDay, pointsText } from "../utils/league";
@@ -141,12 +142,13 @@ function actionText(post) {
   return "publicó";
 }
 
-export default function PostCard({ post, onDeleted, commentsOpen = false }) {
+// `returnFocusRef`: where the focus goes once the deleted card is gone.
+export default function PostCard({ post, onDeleted, commentsOpen = false, returnFocusRef }) {
   const [deleting, setDeleting] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState(null);
 
   const handleDelete = async () => {
-    if (!window.confirm("¿Borrar esta publicación?")) return;
     setDeleting(true);
     setError(null);
     try {
@@ -156,6 +158,7 @@ export default function PostCard({ post, onDeleted, commentsOpen = false }) {
       setError(err.message);
       setDeleting(false);
     }
+    setConfirmingDelete(false);
   };
 
   return (
@@ -172,7 +175,7 @@ export default function PostCard({ post, onDeleted, commentsOpen = false }) {
         {post.isOwn && (
           <button
             className="post-delete"
-            onClick={handleDelete}
+            onClick={() => setConfirmingDelete(true)}
             disabled={deleting}
             title="Borrar publicación"
             aria-label="Borrar publicación"
@@ -204,6 +207,17 @@ export default function PostCard({ post, onDeleted, commentsOpen = false }) {
         defaultOpen={commentsOpen}
       />
       {error && <p className="status error">{error}</p>}
+      <ConfirmDialog
+        open={confirmingDelete}
+        title="¿Borrar esta publicación?"
+        message="Tus amigos ya no la van a ver. No se puede deshacer."
+        confirmLabel="Borrar"
+        destructive
+        busy={deleting}
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmingDelete(false)}
+        returnFocusRef={returnFocusRef}
+      />
     </article>
   );
 }

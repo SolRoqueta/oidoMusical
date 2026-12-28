@@ -7,6 +7,7 @@ import AnswerInput from "../components/AnswerInput";
 import GameResultPrompt from "../components/GameResultPrompt";
 import { announceAchievements } from "../utils/achievements";
 import RoomInviteLink from "../components/RoomInviteLink";
+import ConfirmDialog from "../components/ConfirmDialog";
 import { VARIANTS, variantById, answerPrompt, answerPayload, decadeLabel, guessText } from "../utils/gameVariants";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
@@ -173,6 +174,12 @@ function gameOverText(winnerName, isMe, isMatch) {
 // Why a tournament match (#81) ended, besides the score
 const MATCH_REASON_TEXT = { coin: "Empataron: se definió por sorteo.", forfeit: "Fue por abandono." };
 
+// What the leave button does: "close" ends the room for everyone (creator),
+// "forfeit" loses the unfinished tournament match; only those ask first.
+const LEAVE_TEXT = { close: "Cerrar la sala", forfeit: "Abandonar el partido", leave: "Salir de la sala" };
+// Phases with no leave button and nothing left to leave from
+const NO_LEAVE_PHASES = new Set([PHASES.CONNECTING, PHASES.OFFLINE, PHASES.LOBBY, PHASES.LEFT, PHASES.ERROR]);
+
 function getToken() {
   return localStorage.getItem("oidoMusical_token");
 }
@@ -225,6 +232,7 @@ export default function Game() {
   const [humRecording, setHumRecording] = useState(false); // I'm recording my hum: no preview meanwhile
   const [roundSeconds, setRoundSeconds] = useState(PREVIEW_MS / 1000); // round length, for the bar's ARIA values
   const [thinkTotalMs, setThinkTotalMs] = useState(THINK_MS);        // the countdown's full length (answer or hum)
+  const [confirmLeave, setConfirmLeave] = useState(null);  // "close" | "forfeit" being confirmed
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
@@ -1107,10 +1115,12 @@ export default function Game() {
   useEffect(() => {
     if (prevPhaseRef.current === phase) return;
     prevPhaseRef.current = phase;
+    // Don't pull the focus out of the open leave dialog; it falls back to this heading when it closes.
+    if (confirmLeave) return;
     if (phase === PHASES.THINKING && variant !== "decade") return;
     if (phase === PHASES.GUESSING && humTurn?.triesLeft > 0) return;
     phaseHeadingRef.current?.focus();
-  }, [phase, variant, humTurn]);
+  }, [phase, variant, humTurn, confirmLeave]);
 
   // ── Handlers ──
 
@@ -1220,6 +1230,18 @@ export default function Game() {
     setPhase(PHASES.LEFT);
   };
 
+  const requestLeave = (kind) => (kind === "leave" ? handleLeave() : setConfirmLeave(kind));
+
+  // The game keeps going while the dialog is open: if what it asks about no
+  // longer applies (the match ended, the room closed, I'm no longer the
+  // creator), drop it instead of letting a stale "Abandonar" or "Cerrar sala" act.
+  const forfeitNow = !!match && !gameOver;
+  const leaveKind = forfeitNow ? "forfeit" : isAdmin ? "close" : "leave";
+  const humLeaveKind = isAdmin ? "close" : "leave";
+  const confirmStillApplies = !NO_LEAVE_PHASES.has(phase)
+    && (confirmLeave === "forfeit" ? forfeitNow : isAdmin && !forfeitNow);
+  if (confirmLeave && !confirmStillApplies) setConfirmLeave(null);
+
   // ── Render ──
 
   const creatorName = players.find((p) => p.isCreator)?.username || "el creador";
@@ -1278,8 +1300,8 @@ export default function Game() {
   );
 
   const leaveButton = (
-    <button type="button" className="game-leave-btn" onClick={handleLeave}>
-      {isAdmin ? "Cerrar la sala" : "Salir de la sala"}
+    <button type="button" className="game-leave-btn" onClick={() => requestLeave(humLeaveKind)}>
+      {LEAVE_TEXT[humLeaveKind]}
     </button>
   );
 
@@ -1531,8 +1553,8 @@ export default function Game() {
             ) : (
               <p className="game-hint">Ya usaste tu PARAR en esta ronda</p>
             )}
-            <button type="button" className="game-leave-btn" onClick={handleLeave}>
-              {match && !gameOver ? "Abandonar el partido" : isAdmin ? "Cerrar la sala" : "Salir de la sala"}
+            <button type="button" className="game-leave-btn" onClick={() => requestLeave(leaveKind)}>
+              {LEAVE_TEXT[leaveKind]}
             </button>
           </>
         )}
@@ -1808,8 +1830,8 @@ export default function Game() {
             {match && gameOver && (
               <Link to={`/tournaments/${match.tournamentId}`} className="btn btn-record game-match-link">Ver el torneo</Link>
             )}
-            <button type="button" className="game-leave-btn" onClick={handleLeave}>
-              {match && !gameOver ? "Abandonar el partido" : isAdmin ? "Cerrar la sala" : "Salir de la sala"}
+            <button type="button" className="game-leave-btn" onClick={() => requestLeave(leaveKind)}>
+              {LEAVE_TEXT[leaveKind]}
             </button>
           </>
         )}
@@ -1854,6 +1876,22 @@ export default function Game() {
         <div className="sr-only" role="status">
           {announcement && <p key={announcement.id}>{announcement.text}</p>}
         </div>
+
+        <ConfirmDialog
+          open={!!confirmLeave}
+          title={confirmLeave === "forfeit" ? "¿Abandonar el partido?" : "¿Cerrar la sala?"}
+          message={confirmLeave === "forfeit"
+            ? "Si te vas ahora, perdés este partido del torneo."
+            : "La partida se termina para todos los que estén adentro."}
+          confirmLabel={confirmLeave === "forfeit" ? "Abandonar" : "Cerrar sala"}
+          destructive
+          onConfirm={() => {
+            setConfirmLeave(null);
+            handleLeave();
+          }}
+          onCancel={() => setConfirmLeave(null)}
+          returnFocusRef={phaseHeadingRef}
+        />
 
         {/* Floating error toast (always mounted live region) */}
         <div className="game-live" role="alert">
