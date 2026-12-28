@@ -999,6 +999,9 @@ class RoomState:
         self.starting_players: int = 0
         self._think_timer: asyncio.Task | None = None
         self._play_timer: asyncio.Task | None = None
+        # Bumped by every song load and by leaving the game (#33): a load that sees it
+        # changed after an await was superseded, so it must not send its song.
+        self._load_seq: int = 0
         # Listening time already consumed this round, and when playback last resumed
         # (None while paused). Used so the round never exceeds PREVIEW_SECONDS.
         self.listened_seconds: float = 0.0
@@ -1327,6 +1330,8 @@ class RoomState:
 
     async def _load_and_send_song(self):
         """Load a random song from selected genres (or the challenge's song) and broadcast to all players."""
+        self._load_seq += 1
+        seq = self._load_seq
         genre_id = random.choice(self.selected_genres) if self.selected_genres else 0
         first = None
         first_id = self.first_track_id
@@ -1344,8 +1349,8 @@ class RoomState:
                 tracks = await _fetch_chart_tracks(genre_id)
             except HTTPException:
                 tracks = []
-        # back_to_lobby may have run while waiting for Deezer
-        if self.state != self.PLAYING:
+        # back_to_lobby (and maybe a new start) may have run while waiting for Deezer
+        if self.state != self.PLAYING or seq != self._load_seq:
             return
         # The challenge is used up only now, so a round dropped above keeps it for the next start
         if first_id is not None:
@@ -1356,7 +1361,7 @@ class RoomState:
             _remember_played(self.played_ids, track.get("id"))
         elif tracks and self.variant == VARIANT_DECADE:
             track = await _pick_dated(tracks, self.played_ids)
-            if self.state != self.PLAYING:
+            if self.state != self.PLAYING or seq != self._load_seq:
                 return
         elif tracks:
             track = _pick_unplayed(tracks, self.played_ids)
@@ -1391,6 +1396,9 @@ class RoomState:
             "previewUrl": track["preview_url"],
             **self._variant_info(),
         })
+        # Left the game during the broadcast: its play timer would outlive the round
+        if seq != self._load_seq:
+            return
 
         # Start the play timer (backend safety net)
         self._cancel_play_timer()
@@ -1658,6 +1666,7 @@ class RoomState:
         if self._match_on():
             return
         pending = self._take_results(list(self.players.values()))
+        self._load_seq += 1
         self._cancel_think_timer()
         self._cancel_play_timer()
         self.state = self.LOBBY
@@ -1890,6 +1899,7 @@ class RoomState:
                 logger.info("room=%s user_id=%s send failed: %s", self.room_id, pc.user_id, e)
 
     async def _start_hum_turn(self, hummer: PlayerConnection):
+        seq = self._load_seq
         self.state = self.HUMMING
         self.hummer_id = hummer.user_id
         self.hummer_name = hummer.username
@@ -1902,6 +1912,9 @@ class RoomState:
         logger.info("room=%s hum_it turn: hummer user_id=%s", self.room_id, hummer.user_id)
         await self.broadcast_player_list()
         await self._send_each(lambda pc: {"type": "hum_turn", **self._variant_info(), **self._hum_turn_info(pc)})
+        # Left the game during the broadcast (#33): its timer would outlive the turn
+        if seq != self._load_seq:
+            return
         self._cancel_play_timer()
         self._play_timer = asyncio.create_task(self._hum_timeout(HUM_SECONDS))
 
@@ -2252,6 +2265,7 @@ class RoomState:
         )
 
     def _reset(self):
+        self._load_seq += 1
         self._cancel_think_timer()
         self._cancel_play_timer()
         for pc in self.players.values():
