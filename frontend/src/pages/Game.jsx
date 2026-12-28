@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 import { closeRoom } from "../utils/gameRooms";
 import VariantAnswer from "../components/VariantAnswer";
 import AnswerInput from "../components/AnswerInput";
@@ -8,21 +8,12 @@ import GameResultPrompt from "../components/GameResultPrompt";
 import { announceAchievements } from "../utils/achievements";
 import RoomInviteLink from "../components/RoomInviteLink";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { gameAudio, stopGameAudio } from "../utils/gameAudio";
 import { VARIANTS, variantById, answerPrompt, answerPayload, decadeLabel, guessText, previewSrc } from "../utils/gameVariants";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const WS_BASE = API_URL.replace(/^http/, "ws");
 
-// Module-level audio ref so it can be stopped from outside (e.g. route change)
-let _activeAudio = null;
-export function stopGameAudio() {
-  if (_activeAudio) {
-    _activeAudio.pause();
-    _activeAudio.onended = null;
-    _activeAudio.onerror = null;
-    _activeAudio = null;
-  }
-}
 
 const PHASES = {
   CONNECTING: "CONNECTING",
@@ -305,7 +296,7 @@ export default function Game() {
     stopGameAudio();
     const audio = new Audio(url);
     audioRef.current = audio;
-    _activeAudio = audio;
+    gameAudio.current = audio;
     audio.addEventListener("play", () => setHumAudioPlaying(true));
     audio.addEventListener("pause", () => setHumAudioPlaying(false));
     audio.addEventListener("ended", () => setHumAudioPlaying(false));
@@ -391,18 +382,18 @@ export default function Game() {
 
     const audio = new Audio(previewSrc(url));
     audioRef.current = audio;
-    _activeAudio = audio;
+    gameAudio.current = audio;
     audio.addEventListener("timeupdate", () => {
       if (audio.currentTime * 1000 >= listenMs) audio.pause();
     });
 
     audio.addEventListener("canplaythrough", () => {
       // The round may have moved on (someone stopped) before the audio loaded
-      if (_activeAudio !== audio) return;
+      if (gameAudio.current !== audio) return;
       if (offsetMs > 0) audio.currentTime = offsetMs / 1000;
       const startedAt = Date.now();
       audio.play().catch((err) => {
-        if (err?.name !== "NotAllowedError" || _activeAudio !== audio) return;
+        if (err?.name !== "NotAllowedError" || gameAudio.current !== audio) return;
         blockedAudioRef.current = { audio, startedAt, offsetMs, listenMs };
         setAutoplayBlocked(true);
       });
@@ -450,7 +441,7 @@ export default function Game() {
     audio.addEventListener("play", () => setRevealPlaying(true));
     audio.addEventListener("pause", () => setRevealPlaying(false));
     audioRef.current = audio;
-    _activeAudio = audio;
+    gameAudio.current = audio;
     audio.play().catch(() => setRevealPlaying(false));
   }, [canHearAudio]);
 
@@ -462,13 +453,13 @@ export default function Game() {
     blockedAudioRef.current = null;
     setAutoplayBlocked(false);
     phaseHeadingRef.current?.focus();
-    if (!blocked || _activeAudio !== blocked.audio) return;
+    if (!blocked || gameAudio.current !== blocked.audio) return;
     const atMs = blocked.offsetMs + (Date.now() - blocked.startedAt);
     const late = atMs >= blocked.listenMs;
     if (late) lateAudioRef.current = blocked.audio;
     blocked.audio.currentTime = (late ? blocked.offsetMs : atMs) / 1000;
     blocked.audio.play().catch(() => {
-      if (_activeAudio !== blocked.audio) return;
+      if (gameAudio.current !== blocked.audio) return;
       blockedAudioRef.current = late ? blocked : { ...blocked, startedAt: Date.now(), offsetMs: atMs };
       setAutoplayBlocked(true);
     });
@@ -1353,7 +1344,7 @@ export default function Game() {
   const humCountdown = (
     <div className="game-replay">
       <div className="game-progress-bar game-progress-countdown" {...thinkBarProps}>
-        <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
+        <div className="game-progress-fill" style={{ transform: `scaleX(${thinkTime / 100})` }}></div>
       </div>
       <span className="game-timer-seconds" aria-hidden="true">{thinkLeft} s</span>
     </div>
@@ -1510,7 +1501,7 @@ export default function Game() {
               <>
                 <p className="game-genres-label" id="game-genres-label">Elegí una o más categorías:</p>
                 {loadingGenres ? (
-                  <div className="game-loading-spinner"></div>
+                  <div className="game-loading-spinner" role="status"><span className="sr-only">Cargando categorías…</span></div>
                 ) : (
                   <div className="game-genres-grid" role="group" aria-labelledby="game-genres-label">
                     <button
@@ -1600,7 +1591,7 @@ export default function Game() {
                 aria-valuenow={previewElapsed}
                 aria-valuetext={`Quedan ${roundSeconds - previewElapsed} segundos`}
               >
-                <div className="game-progress-fill" style={{ width: `${progress}%` }}></div>
+                <div className="game-progress-fill" style={{ transform: `scaleX(${progress / 100})` }}></div>
               </div>
             </div>
 
@@ -1646,7 +1637,7 @@ export default function Game() {
             <h2 className="game-prompt" tabIndex={-1} ref={phaseHeadingRef}>{answerPrompt(variant)}</h2>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown" {...thinkBarProps}>
-                <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
+                <div className="game-progress-fill" style={{ transform: `scaleX(${thinkTime / 100})` }}></div>
               </div>
               <span className="game-timer-seconds" aria-hidden="true">{thinkLeft} s</span>
             </div>
@@ -1679,7 +1670,7 @@ export default function Game() {
             </h2>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown" {...thinkBarProps}>
-                <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
+                <div className="game-progress-fill" style={{ transform: `scaleX(${thinkTime / 100})` }}></div>
               </div>
               <span className="game-timer-seconds" aria-hidden="true">{thinkLeft} s</span>
             </div>

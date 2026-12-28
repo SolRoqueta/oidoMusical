@@ -14,3 +14,23 @@ The React Compiler is not enabled on this template because of its impact on dev 
 ## Expanding the ESLint configuration
 
 If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+
+## Tests
+
+Unit and component tests use [Vitest](https://vitest.dev) with jsdom and
+[Testing Library](https://testing-library.com). They need Node 22.12 or newer.
+
+```bash
+cd frontend
+npm ci
+npm test            # run once (what CI runs)
+npm run test:watch  # re-run on save
+npm run lint
+```
+
+Tests live next to the code they cover (`*.test.js` / `*.test.jsx`); the shared
+setup is in `src/test/setup.js`. `fetch`, WebSocket, audio and microphone APIs are
+mocked: no test reaches the network or a real backend.
+
+CI (`.github/workflows/frontend.yml`) runs lint, tests and the production build on
+every pull request and on pushes to `master`.

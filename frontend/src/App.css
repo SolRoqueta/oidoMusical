@@ -1460,8 +1460,8 @@ h1 {
 .game-wave-bar:nth-child(5) { animation-delay: 0.4s; }
 
 @keyframes game-wave {
-  0%, 100% { height: 12px; opacity: 0.5; }
-  50% { height: 36px; opacity: 1; }
+  0%, 100% { transform: scaleY(1); opacity: 0.5; }
+  50% { transform: scaleY(3); opacity: 1; }
 }
 
 /* Listening (mic recording) */
@@ -1576,10 +1576,11 @@ h1 {
 }
 
 .game-progress-fill {
+  width: 100%;
   height: 100%;
   background: var(--accent-soft);
-  border-radius: 3px;
-  transition: width 0.1s linear;
+  transform-origin: left center;
+  transition: transform 0.1s linear;
 }
 
 /* Wrong guess feedback */
@@ -1656,7 +1657,6 @@ h1 {
 /* Countdown progress bar (orange) */
 .game-progress-countdown .game-progress-fill {
   background: var(--warning);
-  transition: width 0.1s linear;
 }
 
 /* Timer label */
@@ -1850,7 +1850,7 @@ h1 {
 
 @keyframes game-text-pulse {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
+  50% { opacity: 0.8; }
 }
 
 /* Genre label in lobby */
@@ -5429,6 +5429,45 @@ h1.public-profile-username:focus-visible,
   color: var(--text-secondary);
 }
 /* === End Hardening === */
+
+/* === Reduced motion ===
+   Pulses, waves and slide-ins become still: each element shows its base style,
+   and state still shows through text and color. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* A frozen spinner reads as a hung page; a slow turn is not a motion trigger. */
+  .game-loading-spinner {
+    animation-duration: 1.6s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
+/* === End Reduced motion === */
+
+/* Shown while a page's code loads on first visit, or if it fails to. */
+.route-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  margin: 3rem auto;
+  padding: 0 1rem;
+  text-align: center;
+  color: var(--text);
+}
+
+.route-loading {
+  margin: 3rem auto;
+  text-align: center;
+  color: var(--text-secondary);
+}
 
 /* === Mobile adaptation ===
    Phones are the main context: recording on the spot, one hand, often a

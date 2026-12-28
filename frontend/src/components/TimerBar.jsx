@@ -49,7 +49,7 @@ export default function TimerBar({
         aria-valuenow={seconds}
         aria-valuetext={`Quedan ${seconds} segundos`}
       >
-        <div className="game-progress-fill" style={{ width: `${percent}%` }}></div>
+        <div className="game-progress-fill" style={{ transform: `scaleX(${percent / 100})` }}></div>
       </div>
       {showSeconds && (
         <p className="game-timer-label" aria-hidden="true">{seconds} s</p>
