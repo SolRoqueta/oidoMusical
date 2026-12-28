@@ -1,12 +1,14 @@
 import { useState, useEffect } from "react";
 import { Routes, Route, Navigate, NavLink, useLocation } from "react-router-dom";
-import { useAuth } from "./context/AuthContext";
+import { useAuth } from "./context/useAuth";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Login from "./pages/Login";
 import Admin from "./pages/Admin";
 import UserDetail from "./pages/UserDetail";
-import Profile, { getAvatarEmoji } from "./pages/Profile";
-import Game, { stopGameAudio } from "./pages/Game";
+import Profile from "./pages/Profile";
+import { getAvatarEmoji } from "./utils/avatars";
+import Game from "./pages/Game";
+import { stopGameAudio } from "./utils/gameAudio";
 import SoloGame from "./pages/SoloGame";
 import GameRooms from "./pages/GameRooms";
 import Friends from "./pages/Friends";

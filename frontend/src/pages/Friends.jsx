@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useId, useRef } from "react";
 import { Link } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
-import { getAvatarEmoji } from "./Profile";
+import { useAuth } from "../context/useAuth";
+import { getAvatarEmoji } from "../utils/avatars";
 import ConfirmDialog from "../components/ConfirmDialog";
 import {
   searchUsers,

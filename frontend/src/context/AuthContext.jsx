@@ -1,7 +1,7 @@
-import { createContext, useContext, useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
+import { AuthContext } from "./useAuth";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
-const AuthContext = createContext(null);
 
 async function fetchWithRetry(url, options = {}, retries = 2, delay = 3000) {
   for (let i = 0; i <= retries; i++) {
@@ -22,7 +22,8 @@ export function AuthProvider({ children }) {
     userRef.current = user;
   }, [user]);
   const [token, setToken] = useState(() => localStorage.getItem("oidoMusical_token"));
-  const [loading, setLoading] = useState(true);
+  // Only waits for /auth/me when there is a token to check.
+  const [loading, setLoading] = useState(() => Boolean(token));
   const [backendReady, setBackendReady] = useState(false);
 
   // Wake up backend on mount (handles Render free-tier cold start)
@@ -41,11 +42,9 @@ export function AuthProvider({ children }) {
   const [authAttempt, setAuthAttempt] = useState(0);
 
   useEffect(() => {
-    if (!token) {
-      setAuthError(null);
-      setLoading(false);
-      return;
-    }
+    // No token: nothing to check. Whatever clears the token (logout, an invalid
+    // session) also resets loading/authError itself.
+    if (!token) return;
     let cancelled = false;
     fetchWithRetry(`${API_URL}/auth/me`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -58,6 +57,7 @@ export function AuthProvider({ children }) {
           setToken(null);
           setUser(null);
           setAuthError(null);
+          setLoading(false);
           return;
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -116,6 +116,7 @@ export function AuthProvider({ children }) {
     setToken(null);
     setUser(null);
     setAuthError(null);
+    setLoading(false);
   };
 
   const refreshUser = (newToken, newUser) => {
@@ -128,10 +129,4 @@ export function AuthProvider({ children }) {
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error("useAuth must be used within AuthProvider");
-  return ctx;
 }

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 import AdminReports from "../components/AdminReports";
 import AdminRecognitionUsage from "../components/AdminRecognitionUsage";
 import AdminModeration from "../components/AdminModeration";

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { getAvatarEmoji } from "../pages/Profile";
+import { getAvatarEmoji } from "../utils/avatars";
 import { deletePost, describeGameResult, formatPostDate, gameModeText, reportPost } from "../utils/posts";
 import SongLinks from "./SongLinks";
 import PostReactions from "./PostReactions";

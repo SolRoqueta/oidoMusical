@@ -47,13 +47,17 @@ export default function WaveformPlayer({ src, label = "grabación" }) {
   }, []);
 
   const tick = useCallback(() => {
-    const audio = audioRef.current;
-    if (audio && !audio.paused) {
-      const d = getDuration();
-      setProgress(d ? Math.min(1, audio.currentTime / d) : 0);
-      setCurrentTime(audio.currentTime);
-      animRef.current = requestAnimationFrame(tick);
-    }
+    // Named inner loop: a callback can't reference its own const before it's declared.
+    const step = () => {
+      const audio = audioRef.current;
+      if (audio && !audio.paused) {
+        const d = getDuration();
+        setProgress(d ? Math.min(1, audio.currentTime / d) : 0);
+        setCurrentTime(audio.currentTime);
+        animRef.current = requestAnimationFrame(step);
+      }
+    };
+    step();
   }, [getDuration]);
 
   useEffect(() => {

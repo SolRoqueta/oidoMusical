@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 import { consumePostLoginRedirect, peekPostLoginRedirect } from "../utils/redirect";
 
 export default function Login() {

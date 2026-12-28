@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect, useId } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { stopGameAudio } from "./Game";
+import { stopGameAudio } from "../utils/gameAudio";
 import VariantAnswer from "../components/VariantAnswer";
 import GameResultPrompt from "../components/GameResultPrompt";
 import TimerBar from "../components/TimerBar";
@@ -24,7 +24,7 @@ const PHASES = {
   FINISHED: "FINISHED", // the run ended: how it went + offer to publish it
 };
 
-// Reuse module-level audio ref from Game.jsx via stopGameAudio
+// Solo keeps its own audio ref; stopGameAudio (utils/gameAudio) stops the room game one
 let _activeAudio = null;
 
 export default function SoloGame() {

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { getAvatarEmoji } from "../pages/Profile";
+import { getAvatarEmoji } from "../utils/avatars";
 import { formatPostDate } from "../utils/posts";
 import { formatWeekDay, pointsText } from "../utils/league";
 import {
