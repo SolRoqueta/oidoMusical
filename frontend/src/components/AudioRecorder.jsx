@@ -3,7 +3,7 @@ import { addToHistory } from "../utils/history";
 import WaveformPlayer from "./WaveformPlayer";
 import PublishSongPrompt from "./PublishSongPrompt";
 import { announceAchievements } from "../utils/achievements";
-import { pickMimeType, extensionFor, micErrorText, MIN_RECORDING_MS, TOO_SHORT_TEXT } from "../utils/recording";
+import { pickMimeType, extensionFor, micErrorText, startLevelMeter, MIN_RECORDING_MS, TOO_SHORT_TEXT, SILENT_TEXT } from "../utils/recording";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -20,6 +20,7 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
   const mediaRecorder = useRef(null);
   const chunks = useRef([]);
   const streamRef = useRef(null);
+  const meterRef = useRef(null);
   const startingRef = useRef(false);
   const startedAtRef = useRef(0);
   const unmounted = useRef(false);
@@ -42,6 +43,7 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
         if (r.state !== "inactive") r.stop();
       }
       streamRef.current?.getTracks().forEach((t) => t.stop());
+      meterRef.current?.stop();
       if (audioUrlRef.current) {
         URL.revokeObjectURL(audioUrlRef.current);
         audioUrlRef.current = null;
@@ -89,10 +91,18 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
         if (e.data.size > 0) chunks.current.push(e.data);
       };
 
+      const meter = startLevelMeter(stream);
+      meterRef.current = meter;
       mediaRecorder.current.onstop = () => {
+        meter?.stop();
+        meterRef.current = null;
         stream.getTracks().forEach((t) => t.stop());
         if (Date.now() - startedAtRef.current < MIN_RECORDING_MS) {
           setError(TOO_SHORT_TEXT);
+          return;
+        }
+        if (meter?.isSilent()) {
+          setError(SILENT_TEXT);
           return;
         }
         sendAudio();
@@ -102,6 +112,8 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
       startedAtRef.current = Date.now();
       setRecording(true);
     } catch {
+      meterRef.current?.stop();
+      meterRef.current = null;
       stream?.getTracks().forEach((t) => t.stop());
       mediaRecorder.current = null;
       setError("Tu navegador no soporta la grabación de audio.");

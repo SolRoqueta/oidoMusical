@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useId } from "react";
-import { pickMimeType, extensionFor, micErrorText, MIN_RECORDING_MS, TOO_SHORT_TEXT } from "../utils/recording";
+import { pickMimeType, extensionFor, micErrorText, startLevelMeter, MIN_RECORDING_MS, TOO_SHORT_TEXT, SILENT_TEXT } from "../utils/recording";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const SEARCH_DEBOUNCE_MS = 300;
@@ -46,6 +46,7 @@ export default function AnswerInput({
   const searchIdRef = useRef(0);
   const recorderRef = useRef(null);
   const streamRef = useRef(null);
+  const meterRef = useRef(null);
   const chunksRef = useRef([]);
   const autoStopRef = useRef(null);
   const unmountedRef = useRef(false);
@@ -66,6 +67,7 @@ export default function AnswerInput({
         if (rec.state !== "inactive") rec.stop();
       }
       streamRef.current?.getTracks().forEach((t) => t.stop());
+      meterRef.current?.stop();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- mount only: autoFocus as it was then
 
@@ -213,8 +215,12 @@ export default function AnswerInput({
     rec.ondataavailable = (e) => {
       if (e.data.size > 0) chunksRef.current.push(e.data);
     };
+    const meter = startLevelMeter(stream);
+    meterRef.current = meter;
     rec.onstop = () => {
       clearTimeout(autoStopRef.current);
+      meter?.stop();
+      meterRef.current = null;
       stream.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
       recorderRef.current = null;
@@ -228,6 +234,10 @@ export default function AnswerInput({
       }
       if (Date.now() - startedAtRef.current < MIN_RECORDING_MS) {
         setHumError(TOO_SHORT_TEXT);
+        return;
+      }
+      if (meter?.isSilent()) {
+        setHumError(SILENT_TEXT);
         return;
       }
       onHum(blob, `tarareo.${extensionFor(type)}`);
