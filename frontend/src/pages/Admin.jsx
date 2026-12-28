@@ -68,8 +68,8 @@ export default function Admin() {
     fetchUsers();
   }, [fetchUsers]);
 
-  // Waits for the new list before closing the dialog, so the deleted row is
-  // gone and the dialog sends the focus to the heading instead of back to it.
+  // Drops the row right away (even if the refresh below fails), so when the
+  // dialog closes its opener is gone and the focus goes to the heading.
   const handleDelete = async () => {
     const { id } = userToDelete;
     setDeleting(true);
@@ -78,7 +78,8 @@ export default function Admin() {
       const res = await fetch(`${API_URL}/admin/users/${id}`, { method: "DELETE", headers });
       if (!res.ok) throw new Error(await readErrorMessage(res, "No se pudo eliminar el usuario"));
       announce("Usuario eliminado");
-      await fetchUsers();
+      setUsers((prev) => prev.filter((u) => u.id !== id));
+      fetchUsers();
     } catch (e) {
       setError(e.message);
     } finally {

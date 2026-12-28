@@ -1638,6 +1638,7 @@ export default function Game() {
               humEnabled
               onHum={handleHum}
               onRecordingChange={handleHumRecording}
+              autoFocus={!confirmLeave}
               busy={answerBusy || !!checkingName || offline}
               busyText={offline ? "Sin conexión, esperá un momento..." : "Analizando tu tarareo..."}
             />
@@ -1694,6 +1695,7 @@ export default function Game() {
                 <AnswerInput
                   onPick={handleAnswer}
                   humEnabled={false}
+                  autoFocus={!confirmLeave}
                   busy={answerBusy || offline}
                   busyText={offline ? "Sin conexión, esperá un momento..." : "Validando tu respuesta..."}
                 />
