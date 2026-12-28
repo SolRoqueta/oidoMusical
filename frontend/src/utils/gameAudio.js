@@ -1,12 +1,13 @@
-// Module-level audio ref for the multiplayer game, so it can be stopped from
-// outside (e.g. route change, or the solo game starting its own audio).
-export const activeGameAudio = { current: null };
+// Multiplayer round audio, module-level so it can be stopped from outside the
+// room page (route change, solo mode) without importing the page itself.
+export const gameAudio = { current: null };
 
 export function stopGameAudio() {
-  if (activeGameAudio.current) {
-    activeGameAudio.current.pause();
-    activeGameAudio.current.onended = null;
-    activeGameAudio.current.onerror = null;
-    activeGameAudio.current = null;
+  const audio = gameAudio.current;
+  if (audio) {
+    audio.pause();
+    audio.onended = null;
+    audio.onerror = null;
+    gameAudio.current = null;
   }
 }

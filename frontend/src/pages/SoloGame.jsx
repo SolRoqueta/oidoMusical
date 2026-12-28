@@ -24,7 +24,7 @@ const PHASES = {
   FINISHED: "FINISHED", // the run ended: how it went + offer to publish it
 };
 
-// Solo keeps its own audio ref; stopGameAudio (utils/gameAudio) stops the room game one
+// Solo's own module-level audio; multiplayer audio is stopped via stopGameAudio.
 let _activeAudio = null;
 
 export default function SoloGame() {
@@ -717,7 +717,7 @@ export default function SoloGame() {
             )}
 
             {loadingGenres ? (
-              <div className="game-loading-spinner"></div>
+              <div className="game-loading-spinner" role="status"><span className="sr-only">Cargando categorías…</span></div>
             ) : (
               <>
                 <p className="game-genres-label" id={variantsLabelId}>Variante:</p>
