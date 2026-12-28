@@ -5,7 +5,7 @@ import VariantAnswer from "../components/VariantAnswer";
 import GameResultPrompt from "../components/GameResultPrompt";
 import TimerBar from "../components/TimerBar";
 import { announceAchievements } from "../utils/achievements";
-import { SOLO_VARIANTS, variantById, answerPrompt, answerPayload, decadeLabel, guessText } from "../utils/gameVariants";
+import { SOLO_VARIANTS, variantById, answerPrompt, answerPayload, decadeLabel, guessText, previewSrc } from "../utils/gameVariants";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -128,7 +128,7 @@ export default function SoloGame() {
     stopAudio();
     const url = previewUrlRef.current;
     if (!url) return;
-    const audio = new Audio(url);
+    const audio = new Audio(previewSrc(url));
     audio.loop = true;
     audio.addEventListener("play", () => setRevealPlaying(true));
     audio.addEventListener("playing", () => {
@@ -158,7 +158,10 @@ export default function SoloGame() {
     resolvedRef.current = true;
     clearAllTimers();
     setAudioIssue(null);
-    playReveal();
+    // "Solo la intro" only had the first seconds: the reveal brings the whole preview
+    const onlyIntro = previewSrc(previewUrlRef.current) !== previewUrlRef.current;
+    if (onlyIntro) stopAudio();
+    else playReveal();
     setAnswerResult(result);
     setPhase(PHASES.REVEAL);
     const token = getToken();
@@ -173,6 +176,11 @@ export default function SoloGame() {
       const data = await res.json();
       if (!mountedRef.current) return;
       setSongInfo(data.song);
+      // Not if the player already moved on to another song
+      if (onlyIntro && data.previewUrl && sessionTokenRef.current === st) {
+        previewUrlRef.current = data.previewUrl;
+        playReveal();
+      }
     } catch (err) {
       if (!mountedRef.current) return;
       setError(err.message);
@@ -274,7 +282,7 @@ export default function SoloGame() {
     pausedRef.current = false;
     introOverRef.current = false;
 
-    const audio = new Audio(url);
+    const audio = new Audio(previewSrc(url));
     audioRef.current = audio;
     _activeAudio = audio;
 
@@ -537,6 +545,7 @@ export default function SoloGame() {
       const data = await res.json();
       if (resolvedRef.current || !mountedRef.current) return;
       resolvedRef.current = true;
+      if (data.previewUrl) previewUrlRef.current = data.previewUrl;
       playReveal();
       setAnswerResult(data.correct ? "correct" : "wrong");
       setAnswerMethod(method);
@@ -578,6 +587,7 @@ export default function SoloGame() {
   const handleNextSong = async () => {
     clearAllTimers();
     stopAudio();
+    sessionTokenRef.current = null;
     setAudioIssue(null);
     setLoading(true);
     setError(null);

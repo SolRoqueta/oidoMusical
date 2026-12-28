@@ -100,15 +100,19 @@ _SAMPLE_RATES = (44100, 48000, 32000)
 _FALLBACK_BYTES_PER_SECOND = 16000  # 128 kbps, what Deezer previews use
 
 
-def strip_id3(data: bytes) -> bytes:
-    """MP3 without its leading ID3v2 tag (it can carry the title and artist)."""
+def id3_size(data: bytes) -> int:
+    """Bytes taken by the leading ID3v2 tag of an MP3 (0 if none); needs its first 10 bytes."""
     if len(data) < 10 or data[:3] != b"ID3":
-        return data
+        return 0
     size = 0
     for b in data[6:10]:
         size = (size << 7) | (b & 0x7F)
-    size += 10 + (10 if data[5] & 0x10 else 0)
-    return data[size:]
+    return size + 10 + (10 if data[5] & 0x10 else 0)
+
+
+def strip_id3(data: bytes) -> bytes:
+    """MP3 without its leading ID3v2 tag (it can carry the title and artist)."""
+    return data[id3_size(data):]
 
 
 def _frame(data: bytes, i: int) -> tuple[int, float] | None:
