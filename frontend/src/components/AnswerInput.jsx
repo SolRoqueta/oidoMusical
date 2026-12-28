@@ -15,12 +15,14 @@ const HUM_MAX_MS = 15000;
 // onHum(blob, filename): the recording, when the player finishes humming
 // humOnly: no search box, only the recorder ("Tarareala vos": the hummer)
 // onRecordingChange(recording): when the recorder starts and stops
+// autoFocus: focus the search box on mount (off while a dialog over it holds the focus)
 //
 // The input is an ARIA combobox (APG pattern) over the suggestions listbox:
 // ↑/↓ move the active suggestion, Enter picks it, Escape closes the list
 // (and clears the text if it was already closed).
 export default function AnswerInput({
   onPick, onHum, humEnabled, busy, busyText, kind = "track", humOnly = false, onRecordingChange,
+  autoFocus = true,
 }) {
   const isArtist = kind === "artist";
   const [query, setQuery] = useState("");
@@ -52,7 +54,7 @@ export default function AnswerInput({
 
   useEffect(() => {
     unmountedRef.current = false;
-    inputRef.current?.focus();
+    if (autoFocus) inputRef.current?.focus();
     return () => {
       // The round moved on (answered, timed out, ...): drop everything
       unmountedRef.current = true;
@@ -65,7 +67,7 @@ export default function AnswerInput({
       }
       streamRef.current?.getTracks().forEach((t) => t.stop());
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- mount only: autoFocus as it was then
 
   // ── Typed answer ──
 
