@@ -172,7 +172,7 @@ export default function SoloGame() {
         method: "POST",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
-      if (!res.ok) throw new Error("Error al revelar la cancion");
+      if (!res.ok) throw new Error("Error al revelar la canción");
       const data = await res.json();
       if (!mountedRef.current) return;
       setSongInfo(data.song);
@@ -404,7 +404,7 @@ export default function SoloGame() {
         if (!mountedRef.current) return;
         setGenres(data.genres);
       } catch {
-        if (mountedRef.current) setError("No se pudieron cargar los generos");
+        if (mountedRef.current) setError("No se pudieron cargar los géneros");
       } finally {
         if (mountedRef.current) setLoadingGenres(false);
       }
@@ -873,8 +873,8 @@ export default function SoloGame() {
               <h2 className="game-congrats" ref={headingRef} tabIndex={-1}>
                 {answerResult === "correct" && "¡Correcto!"}
                 {answerResult === "wrong" && "Incorrecto"}
-                {answerResult === "timeout" && "Incorrecto: se acabo el tiempo"}
-                {(answerResult === "give_up" || answerResult === null) && "La cancion era:"}
+                {answerResult === "timeout" && "Incorrecto: se acabó el tiempo"}
+                {(answerResult === "give_up" || answerResult === null) && "La canción era:"}
               </h2>
             </div>
 
@@ -919,7 +919,7 @@ export default function SoloGame() {
 
             <div className="game-solo-actions">
               <button className="btn btn-record" onClick={handleNextSong} disabled={loading}>
-                {loading ? "Cargando..." : "Siguiente cancion"}
+                {loading ? "Cargando..." : "Siguiente canción"}
               </button>
               <button className="btn game-btn-rindo" onClick={handleChangeGenre}>
                 Cambiar géneros o variante
