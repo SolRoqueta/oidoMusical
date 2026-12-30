@@ -8,6 +8,7 @@ import { getProfileExtras, updateProfileExtras } from "../utils/profile";
 
 vi.mock("../context/useAuth", () => ({ useAuth: vi.fn() }));
 vi.mock("../components/Achievements", () => ({ default: () => null }));
+vi.mock("../components/GameStats", () => ({ default: () => null }));
 vi.mock("../utils/social", () => ({
   getFriends: vi.fn().mockResolvedValue([]),
   createInvite: vi.fn().mockResolvedValue({ path: "/invite/abc" }),

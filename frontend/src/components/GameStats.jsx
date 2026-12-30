@@ -19,7 +19,11 @@ export default function GameStats({ userId, own = false, username = "" }) {
   const load = useCallback(() => {
     getStats(userId)
       .then((d) => {
-        if (activeRef.current) setData(d);
+        if (!activeRef.current) return;
+        // An unexpected answer (not the stats shape) is shown as a load error instead of
+        // breaking the whole profile.
+        if (d?.solo && d?.room && d?.daily && Array.isArray(d.topGenres)) setData(d);
+        else setError("No se pudieron cargar las estadísticas");
       })
       .catch((err) => {
         if (activeRef.current) setError(err.message);
