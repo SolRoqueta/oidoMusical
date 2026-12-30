@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useAuth } from "../context/useAuth";
 
@@ -16,6 +16,14 @@ export default function UserDetail() {
   const [savedError, setSavedError] = useState(false);
   const [historyTab, setHistoryTab] = useState("log");
   const [reloadKey, setReloadKey] = useState(0);
+  // "page" | "list" while a Reintentar is in flight: the current screen stays up (no "Cargando...")
+  // so the button keeps the focus, and the focus moves only once the result is on screen.
+  const [retrying, setRetrying] = useState(null);
+  const retryingRef = useRef(null);
+  const pendingFocusRef = useRef(null);
+  const nameRef = useRef(null);
+  const activeTabRef = useRef(null);
+  const fallbackRef = useRef(null);
 
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 
@@ -36,8 +44,14 @@ export default function UserDetail() {
       }
     };
 
+    const finishRetry = () => {
+      pendingFocusRef.current = retryingRef.current;
+      retryingRef.current = null;
+      setRetrying(null);
+    };
+
     async function fetchData() {
-      setStatus("loading");
+      if (!retryingRef.current) setStatus("loading");
       try {
         const [usersRes, log, saved] = await Promise.all([
           fetch(`${API_URL}/admin/users`, opts),
@@ -54,16 +68,37 @@ export default function UserDetail() {
         setLogError(log === null);
         setSavedError(saved === null);
         setStatus(found ? "ready" : "notFound");
+        finishRetry();
       } catch (e) {
         if (e.name === "AbortError" || controller.signal.aborted) return;
         setStatus("error");
+        finishRetry();
       }
     }
     fetchData();
     return () => controller.abort();
   }, [userId, token, reloadKey]);
 
-  const retry = () => setReloadKey((k) => k + 1);
+  // After a retry: the loaded user (page retry) or the active tab (list retry); if the screen
+  // changed under the button (error/not found), its retry button or back link.
+  useEffect(() => {
+    const source = pendingFocusRef.current;
+    if (!source) return;
+    pendingFocusRef.current = null;
+    if (status === "ready") {
+      if (source === "page") nameRef.current?.focus();
+      else if (!(historyTab === "log" ? logError : savedError)) activeTabRef.current?.focus();
+    } else if (status !== "error" || source === "list") {
+      fallbackRef.current?.focus();
+    }
+  }, [status, retrying, historyTab, logError, savedError]);
+
+  const retry = (source) => {
+    if (retryingRef.current) return;
+    retryingRef.current = source;
+    setRetrying(source);
+    setReloadKey((k) => k + 1);
+  };
 
   const formatDate = (timestamp) => {
     const date = new Date(timestamp);
@@ -88,7 +123,7 @@ export default function UserDetail() {
     return (
       <div className="auth-page">
         <p className="status" role="status">Usuario no encontrado</p>
-        <Link to="/admin" className="user-detail-back">Volver al panel</Link>
+        <Link ref={fallbackRef} to="/admin" className="user-detail-back">Volver al panel</Link>
       </div>
     );
   }
@@ -97,7 +132,15 @@ export default function UserDetail() {
     return (
       <div className="auth-page">
         <p className="auth-error" role="alert">No se pudo cargar el usuario. Revisá tu conexión.</p>
-        <button type="button" className="admin-btn admin-btn-edit admin-report-btn" onClick={retry}>Reintentar</button>
+        <button
+          ref={fallbackRef}
+          type="button"
+          className="admin-btn admin-btn-edit admin-report-btn"
+          onClick={() => retry("page")}
+          aria-disabled={retrying ? true : undefined}
+        >
+          {retrying ? "Reintentando…" : "Reintentar"}
+        </button>
       </div>
     );
   }
@@ -118,7 +161,7 @@ export default function UserDetail() {
               <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
             </svg>
           </div>
-          <h1 className="user-detail-name">{user.username}</h1>
+          <h1 ref={nameRef} tabIndex={-1} className="user-detail-name">{user.username}</h1>
           <span className={`admin-role ${user.role}`}>{user.role}</span>
         </div>
 
@@ -150,6 +193,7 @@ export default function UserDetail() {
         <div className="admin-history-tabs" role="group" aria-label="Historial del usuario">
           <button
             type="button"
+            ref={historyTab === "log" ? activeTabRef : undefined}
             className={`admin-tab ${historyTab === "log" ? "active" : ""}`}
             aria-pressed={historyTab === "log"}
             onClick={() => setHistoryTab("log")}
@@ -158,6 +202,7 @@ export default function UserDetail() {
           </button>
           <button
             type="button"
+            ref={historyTab === "saved" ? activeTabRef : undefined}
             className={`admin-tab ${historyTab === "saved" ? "active" : ""}`}
             aria-pressed={historyTab === "saved"}
             onClick={() => setHistoryTab("saved")}
@@ -173,7 +218,14 @@ export default function UserDetail() {
                 ? "No se pudo cargar el historial de búsquedas."
                 : "No se pudieron cargar las búsquedas guardadas."}
             </p>
-            <button type="button" className="admin-btn admin-btn-edit admin-report-btn" onClick={retry}>Reintentar</button>
+            <button
+              type="button"
+              className="admin-btn admin-btn-edit admin-report-btn"
+              onClick={() => retry("list")}
+              aria-disabled={retrying ? true : undefined}
+            >
+              {retrying ? "Reintentando…" : "Reintentar"}
+            </button>
           </div>
         ) : currentList.length === 0 ? (
           <p className="admin-history-empty">Sin registros</p>

@@ -54,7 +54,7 @@ function Match({ match, onPlay, opening }) {
       <MatchPlayer player={match.player2} winnerId={match.winnerId} done={done} />
       <span className="tourney-match-status">{matchStatus(match)}</span>
       {canPlay && (
-        <button className="btn-save tourney-play" onClick={() => onPlay(match)} disabled={opening === match.id}>
+        <button className="btn-save tourney-play" onClick={() => onPlay(match)} aria-disabled={opening === match.id || undefined}>
           {opening === match.id ? "Abriendo..." : match.live ? "Volver al partido" : "🎵 Jugar"}
         </button>
       )}
@@ -81,20 +81,75 @@ function Bracket({ tournament, onPlay, opening }) {
 }
 
 // Creator, before it starts: invite friends to the free seats (also who declined).
-function InviteMore({ tournament, onUpdated }) {
+// `returnFocusRef`: where the focus goes when the form disappears (no seats or friends left).
+function InviteMore({ tournament, onUpdated, returnFocusRef }) {
   const [friends, setFriends] = useState(null);
   const [selected, setSelected] = useState(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [friendsError, setFriendsError] = useState(null); // the friend list couldn't be loaded
+  const [retrying, setRetrying] = useState(false);
+  const titleRef = useRef(null);
+  const buttonRef = useRef(null);
+  const focusAfterRef = useRef(null); // "invite" | "retry": move the focus once the new data renders
+
+  // What the alert says: emptied on each retry so a repeated failure is announced again
+  // (friendsError, and the Reintentar it shows, stay until a load succeeds).
+  const [friendsAlertText, setFriendsAlertText] = useState(null);
+
+  const loadFriends = useCallback(() => {
+    return getFriends({ throwOnError: true }).then((data) => {
+      setFriends(data);
+      setFriendsError(null);
+    }).catch((err) => {
+      setFriendsError(err.message);
+      setFriendsAlertText(err.message);
+    });
+  }, []);
 
   useEffect(() => {
-    getFriends().then(setFriends).catch(() => setFriends([]));
-  }, []);
+    loadFriends();
+  }, [loadFriends]);
+
+  // After inviting the Invitar button stays (focus stays on it) unless the form is gone;
+  // after a friends retry the form replaces Reintentar: focus its title.
+  useEffect(() => {
+    const after = focusAfterRef.current;
+    if (!after) return;
+    if (after === "retry" && !friends) return;
+    focusAfterRef.current = null;
+    if (after === "retry" && titleRef.current) titleRef.current.focus();
+    else if (!buttonRef.current) returnFocusRef?.current?.focus();
+  }, [tournament, friends, returnFocusRef]);
 
   const taken = new Set(tournament.players.filter((p) => p.status !== "declined").map((p) => p.user.id));
   const free = tournament.size - taken.size;
   const options = (friends ?? []).filter((f) => !taken.has(f.id));
-  if (free <= 0 || options.length === 0) return null;
+
+  const retry = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    setFriendsAlertText(null);
+    focusAfterRef.current = "retry";
+    await loadFriends();
+    setRetrying(false);
+  };
+
+  // The alert is always mounted, so a failed friends load is announced
+  const friendsAlert = (
+    <>
+      <p className="sr-only" role="alert">{free > 0 ? friendsAlertText : ""}</p>
+      {friendsError && free > 0 && (
+        <div className="game-rooms-create">
+          <p className="auth-error">{friendsError}</p>
+          <button type="button" className="btn-friend-retry" onClick={retry} aria-disabled={retrying || undefined}>
+            {retrying ? "Reintentando…" : "Reintentar"}
+          </button>
+        </div>
+      )}
+    </>
+  );
+  if (free <= 0 || friendsError || options.length === 0) return <>{friendsAlert}</>;
 
   const toggle = (id) => {
     setSelected((prev) => {
@@ -106,10 +161,13 @@ function InviteMore({ tournament, onUpdated }) {
   };
 
   const handleInvite = async () => {
+    if (busy || selected.size === 0) return;
     setBusy(true);
     setError(null);
     try {
-      onUpdated(await inviteToTournament(tournament.id, [...selected]));
+      const updated = await inviteToTournament(tournament.id, [...selected]);
+      focusAfterRef.current = "invite";
+      onUpdated(updated);
       setSelected(new Set());
     } catch (err) {
       setError(err.message);
@@ -119,25 +177,35 @@ function InviteMore({ tournament, onUpdated }) {
   };
 
   return (
-    <div className="game-rooms-create">
-      <p className="game-rooms-create-title">Quedan {free} {free === 1 ? "lugar" : "lugares"}: invitá a más amigos</p>
-      <div className="game-rooms-friend-list">
-        {options.map((f) => {
-          const checked = selected.has(f.id);
-          return (
-            <label key={f.id} className={`game-rooms-friend-item${checked ? " selected" : ""}`}>
-              <input type="checkbox" checked={checked} disabled={!checked && selected.size >= free} onChange={() => toggle(f.id)} />
-              <span className="friends-list-avatar">{getAvatarEmoji(f.avatar)}</span>
-              <span className="friends-list-name">{f.username}</span>
-            </label>
-          );
-        })}
+    <>
+      {friendsAlert}
+      <div className="game-rooms-create">
+        <p ref={titleRef} tabIndex={-1} className="game-rooms-create-title">Quedan {free} {free === 1 ? "lugar" : "lugares"}: invitá a más amigos</p>
+        <div className="game-rooms-friend-list">
+          {options.map((f) => {
+            const checked = selected.has(f.id);
+            return (
+              <label key={f.id} className={`game-rooms-friend-item${checked ? " selected" : ""}`}>
+                <input type="checkbox" checked={checked} disabled={!checked && selected.size >= free} onChange={() => toggle(f.id)} />
+                <span className="friends-list-avatar">{getAvatarEmoji(f.avatar)}</span>
+                <span className="friends-list-name">{f.username}</span>
+              </label>
+            );
+          })}
+        </div>
+        <div role="alert">
+          {error && <p className="auth-error">{error}</p>}
+        </div>
+        <button
+          ref={buttonRef}
+          className="btn btn-record"
+          onClick={handleInvite}
+          aria-disabled={selected.size === 0 || busy || undefined}
+        >
+          {busy ? "Invitando..." : "Invitar"}
+        </button>
       </div>
-      {error && <p className="auth-error">{error}</p>}
-      <button className="btn btn-record" onClick={handleInvite} disabled={selected.size === 0 || busy}>
-        {busy ? "Invitando..." : "Invitar"}
-      </button>
-    </div>
+    </>
   );
 }
 
@@ -152,21 +220,49 @@ export default function Tournament() {
   const [publish, setPublish] = useState("ask"); // "ask" | "published" | "dismissed"
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const statusRef = useRef(null); // the cancel button is gone once it's cancelled: focus the new status
+  const [retrying, setRetrying] = useState(false);
+  const headingRef = useRef(null);
+  // Set by Reintentar (the loading view is replaced: focus the heading) or by
+  // answering the invite (its buttons are gone: focus the new status).
+  const focusAfterRef = useRef(null);
 
-  const load = useCallback(() => {
-    getTournament(tournamentId).then((t) => {
+  // `keepError`: a refresh after a failed action, which mustn't replace that action's error
+  const load = useCallback(({ keepError = false } = {}) => {
+    return getTournament(tournamentId).then((t) => {
       setTournament(t);
-      setError(null);
-    }).catch((err) => setError(err.message));
+      if (!keepError) setError(null);
+    }).catch((err) => {
+      if (!keepError) setError(err.message);
+    });
   }, [tournamentId]);
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
-  const run = async (action) => {
+  useEffect(() => {
+    const target = focusAfterRef.current;
+    if (!tournament || !target) return;
+    focusAfterRef.current = null;
+    target.current?.focus();
+  }, [tournament]);
+
+  const retry = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    focusAfterRef.current = headingRef;
+    await load();
+    setRetrying(false);
+  };
+
+  const run = async (action, focusRef = null) => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      setTournament(await action());
+      const updated = await action();
+      focusAfterRef.current = focusRef;
+      setTournament(updated);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -180,6 +276,7 @@ export default function Tournament() {
   };
 
   const handlePlay = async (match) => {
+    if (opening) return;
     setOpening(match.id);
     setError(null);
     try {
@@ -188,7 +285,7 @@ export default function Tournament() {
     } catch (err) {
       setError(err.message);
       setOpening(null);
-      load();
+      load({ keepError: true });
     }
   };
 
@@ -196,7 +293,21 @@ export default function Tournament() {
     return (
       <div className="daily-page">
         <div className="daily-card">
-          {error ? <p className="status error">{error}</p> : <p className="status loading">Cargando el torneo...</p>}
+          <h1 className="sr-only">Torneo</h1>
+          <p className={error ? "sr-only" : "status loading"} role="status">
+            {error ? "" : "Cargando el torneo..."}
+          </p>
+          <p className={error ? "status error" : "sr-only"} role="alert">{error}</p>
+          {error && (
+            <button
+              type="button"
+              className="btn-friend-retry"
+              onClick={retry}
+              aria-disabled={retrying || undefined}
+            >
+              {retrying ? "Reintentando…" : "Reintentar"}
+            </button>
+          )}
           <Link to="/game" className="game-back-link">Volver a salas</Link>
         </div>
       </div>
@@ -216,12 +327,14 @@ export default function Tournament() {
           </svg>
           Volver a salas
         </Link>
-        <h1 className="daily-title"><span aria-hidden="true">🏆</span> Torneo de {t.creator?.username ?? "..."}</h1>
+        <h1 ref={headingRef} tabIndex={-1} className="daily-title"><span aria-hidden="true">🏆</span> Torneo de {t.creator?.username ?? "..."}</h1>
         <p ref={statusRef} tabIndex={-1} className="daily-hint">
           {t.size} jugadores · {STATUS_TEXT[t.status] ?? t.status}
           {t.status === "pending" && ` (${accepted}/${t.size} aceptaron)`}
         </p>
-        {error && <p className="status error">{error}</p>}
+        <div role="alert">
+          {error && <p className="status error">{error}</p>}
+        </div>
 
         {t.status === "finished" && (
           <div className="tourney-champion" role="status">
@@ -257,22 +370,22 @@ export default function Tournament() {
             <p className="tourney-hint">Empieza cuando acepten los {t.size}. Las llaves se sortean al empezar.</p>
             {t.me.status === "invited" && (
               <div className="game-round-end-buttons">
-                <button className="btn btn-record" disabled={busy} onClick={() => run(() => respondTournament(t.id, true))}>
+                <button className="btn btn-record" aria-disabled={busy || undefined} onClick={() => run(() => respondTournament(t.id, true), statusRef)}>
                   Aceptar
                 </button>
-                <button className="btn game-btn-rindo" disabled={busy} onClick={() => run(() => respondTournament(t.id, false))}>
+                <button className="btn game-btn-rindo" aria-disabled={busy || undefined} onClick={() => run(() => respondTournament(t.id, false), statusRef)}>
                   Rechazar
                 </button>
               </div>
             )}
             {t.me.status === "accepted" && !t.me.isCreator && (
-              <button className="game-leave-btn" disabled={busy} onClick={() => run(() => respondTournament(t.id, false))}>
+              <button className="game-leave-btn" aria-disabled={busy || undefined} onClick={() => run(() => respondTournament(t.id, false), statusRef)}>
                 Bajarme del torneo
               </button>
             )}
             {t.me.isCreator && (
               <>
-                <InviteMore tournament={t} onUpdated={setTournament} />
+                <InviteMore tournament={t} onUpdated={setTournament} returnFocusRef={statusRef} />
                 <button className="game-leave-btn" disabled={busy} onClick={() => setConfirmingCancel(true)}>Cancelar el torneo</button>
               </>
             )}
@@ -294,7 +407,7 @@ export default function Tournament() {
           </ul>
         </details>
 
-        <button className="game-rooms-refresh" onClick={load} title="Actualizar torneo">
+        <button className="game-rooms-refresh" onClick={() => load()} title="Actualizar torneo">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
             <path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
           </svg>

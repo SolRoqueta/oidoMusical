@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from "react";
+import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { Routes, Route, Navigate, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "./context/useAuth";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -83,6 +83,12 @@ function App() {
   const [dark, setDark] = useState(getInitialDark);
   const { user, logout } = useAuth();
   const location = useLocation();
+  const mainRef = useRef(null);
+  const prevPathRef = useRef(location.pathname);
+  // Redirects that run on load (e.g. "/" to "/login") must not grab the focus before the user did anything.
+  const interactedRef = useRef(false);
+  // What had the focus when the user last clicked or pressed a key (e.g. the link that navigated).
+  const focusBeforeNavRef = useRef(null);
 
   const loggedIn = Boolean(user);
   useEffect(() => {
@@ -101,6 +107,49 @@ function App() {
   }, [location.pathname]);
 
   useEffect(() => {
+    const mark = () => {
+      interactedRef.current = true;
+    };
+    const record = () => {
+      interactedRef.current = true;
+      focusBeforeNavRef.current = document.activeElement;
+    };
+    document.addEventListener("pointerdown", mark, { capture: true });
+    document.addEventListener("click", record, { capture: true });
+    document.addEventListener("keydown", record, { capture: true });
+    // Clicks and keys inside an iframe (Google's sign-in button) don't reach the document, but blur the window.
+    window.addEventListener("blur", mark);
+    return () => {
+      document.removeEventListener("pointerdown", mark, { capture: true });
+      document.removeEventListener("click", record, { capture: true });
+      document.removeEventListener("keydown", record, { capture: true });
+      window.removeEventListener("blur", mark);
+    };
+  }, []);
+
+  // On a new page (pathname only: not search/hash changes nor the first render), move the focus
+  // to <main> so keyboard and screen reader users start at the new content instead of on a link
+  // that no longer exists. <main> always exists, also while a lazy page is still loading. Skipped
+  // when the new page already put the focus on something of its own (not the element that had it
+  // before navigating, e.g. a link that survives a /user/1 -> /user/2 change and may unmount later).
+  useEffect(() => {
+    if (prevPathRef.current === location.pathname) return;
+    prevPathRef.current = location.pathname;
+    if (!interactedRef.current) return;
+    const main = mainRef.current;
+    const active = document.activeElement;
+    const before = focusBeforeNavRef.current;
+    focusBeforeNavRef.current = null;
+    if (!main || (active && active !== main && active !== before && main.contains(active))) return;
+    main.focus({ preventScroll: true });
+  }, [location.pathname]);
+
+  const skipToContent = (e) => {
+    e.preventDefault();
+    mainRef.current?.focus();
+  };
+
+  useEffect(() => {
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
   }, [dark]);
 
@@ -117,6 +166,7 @@ function App() {
 
   return (
     <>
+      <a href="#contenido" className="skip-link" onClick={skipToContent}>Saltar al contenido</a>
       <nav className="navbar" aria-label="Principal">
         <div className="navbar-inner">
           {user ? (
@@ -180,7 +230,7 @@ function App() {
         </div>
       </nav>
       {user && <AchievementToasts />}
-      <main id="main">
+      <main id="contenido" ref={mainRef} tabIndex={-1}>
       <RouteErrorBoundary pathname={location.pathname}>
       <Suspense fallback={<p className="route-loading" role="status">Cargando…</p>}>
       <Routes>

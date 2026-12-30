@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { getAvatarEmoji } from "../utils/avatars";
 import { getComments, addComment, deleteComment, reportComment, formatPostDate, COMMENT_MAX_LENGTH } from "../utils/posts";
@@ -17,6 +17,11 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
   const [commentToDelete, setCommentToDelete] = useState(null); // id being confirmed
   const [deleting, setDeleting] = useState(false);
   const [status, setStatus] = useState("");
+  // Loading the thread failed: kept apart from send/delete errors so it gets a Reintentar.
+  const [loadError, setLoadError] = useState(null);
+  const [retrying, setRetrying] = useState(false);
+  const listRef = useRef(null);
+  const focusOnLoad = useRef(false); // set by Reintentar: its button is gone once the thread loads
   const toggleRef = useRef(null); // the deleted comment's button is gone: focus lands here
   const inputRef = useRef(null);
   const refocusInput = useRef(false); // the input is disabled while sending, so it loses focus
@@ -27,26 +32,46 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
     inputRef.current?.focus();
   }, [sending]);
 
-  const toggle = async () => {
+  // The error stays visible until a load succeeds.
+  const loadComments = useCallback(async () => {
+    try {
+      const data = await getComments(postId);
+      setComments(data);
+      setLoadError(null);
+    } catch (err) {
+      focusOnLoad.current = false;
+      setLoadError(err.message || "No pudimos cargar los comentarios.");
+    } finally {
+      setRetrying(false);
+    }
+  }, [postId]);
+
+  const toggle = () => {
     const next = !open;
     setOpen(next);
-    if (next && comments === null) {
-      try {
-        const data = await getComments(postId);
-        setComments(data);
-        setError(null);
-      } catch (err) {
-        setError(err.message);
-      }
-    }
+    if (next && comments === null && !loadError) loadComments();
   };
+
+  const retryLoad = () => {
+    if (retrying) return;
+    focusOnLoad.current = true;
+    setRetrying(true);
+    loadComments();
+  };
+
+  // After a successful retry: focus the thread, or the input when it has no comments.
+  useEffect(() => {
+    if (comments === null || !focusOnLoad.current) return;
+    focusOnLoad.current = false;
+    (listRef.current || inputRef.current)?.focus();
+  }, [comments]);
 
   useEffect(() => {
     if (!defaultOpen) return;
     let cancelled = false;
     getComments(postId)
       .then((data) => !cancelled && setComments(data))
-      .catch((err) => !cancelled && setError(err.message));
+      .catch((err) => !cancelled && setLoadError(err.message || "No pudimos cargar los comentarios."));
     return () => {
       cancelled = true;
     };
@@ -97,9 +122,23 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
       </button>
       {open && (
         <>
-          {comments === null && !error && <p className="status loading">Cargando comentarios...</p>}
+          {comments === null && !loadError && <p className="status loading">Cargando comentarios...</p>}
+          {comments === null && loadError && (
+            <div>
+              {/* Announced by the always-mounted alert region below. */}
+              <p className="status error">{loadError}</p>
+              <button
+                type="button"
+                className="btn-save"
+                onClick={retryLoad}
+                aria-disabled={retrying ? "true" : undefined}
+              >
+                {retrying ? "Reintentando…" : "Reintentar"}
+              </button>
+            </div>
+          )}
           {comments?.length > 0 && (
-            <ul className="post-comment-list">
+            <ul className="post-comment-list" ref={listRef} tabIndex={-1} aria-label="Comentarios">
               {comments.map((c) => (
                 <li key={c.id} className="post-comment-item">
                   <div className="post-comment-meta">
@@ -148,6 +187,8 @@ export default function PostComments({ postId, initialCount, defaultOpen = false
       )}
       <p className={error ? "status error" : "sr-only"} role="alert">{error}</p>
       <p className="sr-only" role="status">{status}</p>
+      {/* Emptied while retrying so a retry that fails the same way is announced again. */}
+      <p className="sr-only" role="alert">{open && comments === null && !retrying ? loadError : null}</p>
       <ConfirmDialog
         open={commentToDelete !== null}
         title="¿Borrar este comentario?"

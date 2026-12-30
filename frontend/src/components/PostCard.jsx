@@ -36,6 +36,7 @@ function SongChallenge({ post, onError }) {
   if (!post.payload.deezerId) return null;
 
   const handleChallenge = async () => {
+    if (creating) return;
     setCreating(true);
     onError(null);
     try {
@@ -51,7 +52,12 @@ function SongChallenge({ post, onError }) {
     <div className="post-play">
       <Link to={`/game/solo?post=${post.id}`} className="btn-save post-play-btn"><span aria-hidden="true">🎵</span> Jugar esta canción</Link>
       {!post.isOwn && (
-        <button className="btn-save post-play-btn" onClick={handleChallenge} disabled={creating}>
+        <button
+          className="btn-save post-play-btn"
+          onClick={handleChallenge}
+          // aria-disabled (not disabled) so the button keeps focus while the room is created.
+          aria-disabled={creating ? "true" : undefined}
+        >
           {creating ? "Creando sala..." : <><span aria-hidden="true">🎤</span> Retar a {post.author.username}</>}
         </button>
       )}

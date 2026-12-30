@@ -1,4 +1,4 @@
-import { useState, useEffect, useId, useRef } from "react";
+import { useState, useEffect, useId, useRef, useCallback } from "react";
 import { getGenres, searchTracks, searchArtists } from "../utils/profile";
 
 // Keep in sync with backend/profile_extras.py
@@ -169,12 +169,40 @@ export default function ProfileExtrasEditor({ value, onChange, invalidField = nu
   const youtubeId = useId();
   const [genres, setGenres] = useState([]);
   const [genresError, setGenresError] = useState(null);
+  const [genresRetrying, setGenresRetrying] = useState(false);
+  const chipsRef = useRef(null);
+  const focusChipsOnLoad = useRef(false); // set by Reintentar: its button is gone once they load
+
+  // The error stays visible until a load succeeds.
+  const loadGenres = useCallback(() => {
+    getGenres()
+      .then((data) => {
+        setGenres(data);
+        setGenresError(null);
+      })
+      .catch((err) => {
+        focusChipsOnLoad.current = false;
+        setGenresError(err.message || "No pudimos cargar los géneros.");
+      })
+      .finally(() => setGenresRetrying(false));
+  }, []);
 
   useEffect(() => {
-    getGenres()
-      .then(setGenres)
-      .catch((err) => setGenresError(err.message));
-  }, []);
+    loadGenres();
+  }, [loadGenres]);
+
+  const retryGenres = () => {
+    if (genresRetrying) return;
+    focusChipsOnLoad.current = true;
+    setGenresRetrying(true);
+    loadGenres();
+  };
+
+  useEffect(() => {
+    if (genresError || !focusChipsOnLoad.current) return;
+    focusChipsOnLoad.current = false;
+    chipsRef.current?.focus();
+  }, [genresError]);
 
   const set = (field) => (v) => onChange({ ...value, [field]: v });
 
@@ -223,8 +251,20 @@ export default function ProfileExtrasEditor({ value, onChange, invalidField = nu
         <span id={genresCountId} className="sr-only">
           {value.favoriteGenres.length} de {MAX_FAVORITES} elegidos
         </span>
-        <p className="auth-error" role="alert">{genresError}</p>
-        <div className="profile-extras-chips">
+        {/* Emptied while retrying so a retry that fails the same way is announced again. */}
+        <p className="sr-only" role="alert">{genresRetrying ? null : genresError}</p>
+        {genresError && <p className="auth-error">{genresError}</p>}
+        {genresError && (
+          <button
+            type="button"
+            className="btn-save"
+            onClick={retryGenres}
+            aria-disabled={genresRetrying ? "true" : undefined}
+          >
+            {genresRetrying ? "Reintentando…" : "Reintentar"}
+          </button>
+        )}
+        <div className="profile-extras-chips" ref={chipsRef} tabIndex={-1}>
           {genres.map((g) => {
             const selected = value.favoriteGenres.some((s) => s.id === g.id);
             return (

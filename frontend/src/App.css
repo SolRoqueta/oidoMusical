@@ -401,7 +401,7 @@ h1 {
   transition: all 0.2s;
 }
 
-.btn-save:hover:not(:disabled) {
+.btn-save:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--accent-solid);
   border-color: var(--accent-solid);
   color: #fff;
@@ -1313,7 +1313,7 @@ h1 {
   transition: background 0.2s, color 0.2s;
 }
 
-.btn-profile-share:hover:not(:disabled) {
+.btn-profile-share:hover:not(:disabled):not([aria-disabled="true"]) {
   background: linear-gradient(135deg, #c4a0e8, #e8a0c4);
   color: var(--on-gradient);
 }
@@ -2450,7 +2450,7 @@ h1 {
   transition: transform 0.15s, box-shadow 0.15s;
 }
 
-.btn-friend-add-lg:hover:not(:disabled) {
+.btn-friend-add-lg:hover:not(:disabled):not([aria-disabled="true"]) {
   transform: scale(1.03);
 }
 
@@ -2686,7 +2686,7 @@ h1 {
   font-size: 0.8rem;
 }
 
-.profile-extras-play:hover:not(:disabled),
+.profile-extras-play:hover:not(:disabled):not([aria-disabled="true"]),
 .profile-extras-add:hover:not(:disabled),
 .profile-extras-search-btn:hover:not(:disabled) {
   border-color: var(--accent);
@@ -3681,7 +3681,7 @@ h1 {
   transition: background 0.2s, border-color 0.2s;
 }
 
-.post-reaction:hover:not(:disabled) {
+.post-reaction:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--btn-save-bg);
 }
 
@@ -3790,7 +3790,7 @@ h1 {
   padding: 0.1rem 0.25rem;
 }
 
-.report-toggle:hover:not(:disabled) {
+.report-toggle:hover:not(:disabled):not([aria-disabled="true"]) {
   color: #e05a6a;
 }
 
@@ -4872,7 +4872,7 @@ h1 {
   font-weight: 700;
 }
 
-.variant-decade-btn:hover:not(:disabled) {
+.variant-decade-btn:hover:not(:disabled):not([aria-disabled="true"]) {
   border-color: var(--accent);
 }
 
@@ -5303,7 +5303,7 @@ h1 {
   font-family: inherit;
   cursor: pointer;
 }
-.btn-friend-retry:hover {
+.btn-friend-retry:hover:not([aria-disabled="true"]) {
   background: var(--accent-solid);
   border-color: var(--accent-solid);
   color: #fff;
@@ -5330,6 +5330,13 @@ h1.daily-title {
   -webkit-text-fill-color: currentColor;
   line-height: 1.5;
   font-weight: bold;
+}
+/* These keep their own weight (600/700), so they stay out of the list above. */
+h1.game-prompt,
+h1.game-congrats {
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  line-height: 1.5;
 }
 h1.admin-title {
   margin: 0;
@@ -5427,6 +5434,37 @@ h1.public-profile-username:focus-visible,
 .game-room-status.game_over {
   background: var(--bar-bg);
   color: var(--text-secondary);
+}
+/* harden round 3: busy buttons keep focus (aria-disabled instead of disabled) */
+button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.btn[aria-disabled="true"] {
+  opacity: 0.5;
+}
+.btn[aria-disabled="true"]:hover {
+  transform: none;
+}
+
+.skip-link {
+  position: absolute;
+  left: 0.5rem;
+  top: -100px;
+  z-index: 1200;
+  padding: 0.5rem 1rem;
+  background: var(--accent-solid);
+  color: #fff;
+  border-radius: 8px;
+  text-decoration: none;
+  font-weight: 600;
+}
+.skip-link:focus {
+  top: 0.5rem;
+}
+/* main takes focus on every route change: no ring around the whole page. */
+main#contenido:focus {
+  outline: none;
 }
 /* === End Hardening === */
 

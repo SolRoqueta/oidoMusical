@@ -25,21 +25,48 @@ export default function Invite() {
   const sentRef = useRef(null);
   const headingRef = useRef(null);
   const submittedRef = useRef(false);
+  const [retryKey, setRetryKey] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+  const retryingRef = useRef(false);
+  // Set when a retry succeeds: the error screen (and its button) goes away, so the heading takes the focus.
+  const focusHeadingRef = useRef(false);
   const inviteStatus = invite?.status;
 
   useEffect(() => {
     let cancelled = false;
     getInvite(token)
       .then((data) => {
-        if (!cancelled) setInvite(data);
+        if (cancelled) return;
+        setInvite(data);
+        setLoadError(null);
+        if (retryingRef.current) focusHeadingRef.current = true;
+        retryingRef.current = false;
+        setRetrying(false);
       })
       .catch((err) => {
-        if (!cancelled) setLoadError(err.message);
+        if (cancelled) return;
+        setLoadError(err.message);
+        retryingRef.current = false;
+        setRetrying(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, retryKey]);
+
+  useEffect(() => {
+    if (!focusHeadingRef.current || !invite) return;
+    focusHeadingRef.current = false;
+    headingRef.current?.focus();
+  }, [invite]);
+
+  // The error stays on screen (and the button mounted) until the retry succeeds.
+  const retry = () => {
+    if (retryingRef.current) return;
+    retryingRef.current = true;
+    setRetrying(true);
+    setRetryKey((k) => k + 1);
+  };
 
   useEffect(() => {
     if (!submittedRef.current || inviteStatus === "can_request") return;
@@ -67,8 +94,14 @@ export default function Invite() {
       <div className="friends-page">
         <div className="friends-card invite-card">
           <BackLink />
+          <h1 className="sr-only">Invitación de amistad</h1>
           <div className="invite-icon" aria-hidden="true">{"\ud83c\udfb6"}</div>
-          <p className="auth-error" role="alert">{loadError}</p>
+          {/* The alert empties while retrying, so a retry that fails with the same message is announced again. */}
+          <p className="auth-error" aria-hidden="true">{loadError}</p>
+          <p className="sr-only" role="alert">{retrying ? "" : loadError}</p>
+          <button type="button" className="btn-friend-add-lg" onClick={retry} aria-disabled={retrying || undefined}>
+            {retrying ? "Reintentando…" : "Reintentar"}
+          </button>
         </div>
       </div>
     );
@@ -78,6 +111,7 @@ export default function Invite() {
     return (
       <div className="friends-page">
         <div className="friends-card">
+          <h1 className="sr-only">Invitación de amistad</h1>
           <p className="admin-history-empty" role="status">Cargando invitación...</p>
         </div>
       </div>

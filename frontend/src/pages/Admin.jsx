@@ -39,7 +39,8 @@ export default function Admin() {
   const returnFocusIdRef = useRef(null);
   const [userToDelete, setUserToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
-  const [roleChange, setRoleChange] = useState(null); // { user, role } being confirmed
+  const [roleChange, setRoleChange] = useState(null); // { user, body } waiting for confirmation before saving
+  const [retrying, setRetrying] = useState(false);
 
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 
@@ -49,14 +50,21 @@ export default function Admin() {
       if (!res.ok) throw new Error("Error al cargar usuarios");
       setUsers(await res.json());
       setLoadError(null);
+      return true;
     } catch {
       setLoadError("No se pudieron cargar los usuarios. Revisá tu conexión.");
+      return false;
     }
   }, [token]);
 
-  const retryLoad = () => {
-    setLoadError(null);
-    fetchUsers();
+  // The button stays mounted (and the error visible) until the retry succeeds;
+  // then it unmounts, so the focus goes to the heading first.
+  const retryLoad = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    const ok = await fetchUsers();
+    setRetrying(false);
+    if (ok) headingRef.current?.focus();
   };
 
   // Clear first so repeating the same message is announced again.
@@ -127,6 +135,15 @@ export default function Admin() {
       return;
     }
 
+    // A role change is confirmed on Guardar, never on the select's change (WCAG 3.2.2).
+    if (body.role) {
+      setRoleChange({ user: original, body });
+      return;
+    }
+    await saveUpdate(original, body);
+  };
+
+  const saveUpdate = async (original, body) => {
     setError(null);
     setSaving(true);
     try {
@@ -143,14 +160,12 @@ export default function Admin() {
       setError(e.message);
     } finally {
       setSaving(false);
+      // Same render as cancelEdit on success, so the edit button (not the dialog's fallback) gets the focus.
+      setRoleChange(null);
     }
   };
 
-  // The select stays on the current role until the dialog confirms the change.
-  const confirmRoleChange = () => {
-    setEditForm((prev) => ({ ...prev, role: roleChange.role }));
-    setRoleChange(null);
-  };
+  const confirmRoleChange = () => saveUpdate(roleChange.user, roleChange.body);
 
   const canOpenDetail = (u) => editingId !== u.id && u.role !== "admin";
 
@@ -170,8 +185,8 @@ export default function Admin() {
         {(error || loadError) && <p className="auth-error">{error || loadError}</p>}
       </div>
       {loadError && (
-        <button type="button" className="admin-btn admin-btn-edit admin-report-btn" onClick={retryLoad}>
-          Reintentar
+        <button type="button" className="admin-btn admin-btn-edit admin-report-btn" onClick={retryLoad} aria-disabled={retrying || undefined}>
+          {retrying ? "Reintentando…" : "Reintentar"}
         </button>
       )}
 
@@ -240,7 +255,7 @@ export default function Admin() {
                           className="admin-edit-input"
                           aria-label={`Rol de ${u.username}`}
                           value={editForm.role}
-                          onChange={(e) => setRoleChange({ user: u, role: e.target.value })}
+                          onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
                         >
                           <option value="user">user</option>
                           <option value="admin">admin</option>
@@ -316,14 +331,16 @@ export default function Admin() {
       />
       <ConfirmDialog
         open={!!roleChange}
-        title={roleChange?.role === "admin" ? "¿Dar rol admin?" : "¿Quitar el rol admin?"}
-        message={roleChange && (roleChange.role === "admin"
-          ? `${roleChange.user.username} va a tener acceso al panel de admin. El cambio se aplica al guardar.`
-          : `${roleChange.user.username} deja de ser admin. El cambio se aplica al guardar.`)}
-        confirmLabel={roleChange?.role === "admin" ? "Dar rol admin" : "Quitar rol admin"}
-        destructive={roleChange?.role !== "admin"}
+        title={roleChange?.body.role === "admin" ? "¿Dar rol admin?" : "¿Quitar el rol admin?"}
+        message={roleChange && (roleChange.body.role === "admin"
+          ? `${roleChange.user.username} va a tener acceso al panel de admin.`
+          : `${roleChange.user.username} deja de ser admin.`)}
+        confirmLabel={roleChange?.body.role === "admin" ? "Dar rol admin y guardar" : "Quitar rol admin y guardar"}
+        destructive={roleChange?.body.role !== "admin"}
+        busy={saving}
         onConfirm={confirmRoleChange}
         onCancel={() => setRoleChange(null)}
+        returnFocusRef={headingRef}
       />
     </div>
   );

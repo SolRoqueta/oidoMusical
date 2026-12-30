@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
 import { useAuth } from "../context/useAuth";
@@ -10,11 +10,21 @@ export default function Login() {
   const { user, loginWithGoogle, backendReady } = useAuth();
   const navigate = useNavigate();
   const [pendingRedirect] = useState(() => peekPostLoginRedirect() ?? "");
+  const titleRef = useRef(null);
 
   // Once logged in (just now, or already), go back to the page that sent us here, if any.
   useEffect(() => {
     if (user) navigate(consumePostLoginRedirect(), { replace: true });
   }, [user, navigate]);
+
+  // Google's button unmounts while signing in (and its popup takes the focus), so after an error
+  // the focus would be left on <body>: put it on the title, right before the message and the button.
+  useEffect(() => {
+    if (!error || submitting) return;
+    const active = document.activeElement;
+    // <main> is focusable (tabIndex=-1), so a click on an empty area leaves the focus there instead of on <body>.
+    if (!active || active === document.body || active.id === "contenido") titleRef.current?.focus();
+  }, [error, submitting]);
 
   const handleGoogleSuccess = async (credentialResponse) => {
     setError(null);
@@ -46,7 +56,7 @@ export default function Login() {
             <path d="M12 3v10.55A4 4 0 1014 17V7h4V3h-6z" />
           </svg>
         </div>
-        <h1 className="auth-title">Oído Musical</h1>
+        <h1 ref={titleRef} tabIndex={-1} className="auth-title">Oído Musical</h1>
         <p className="auth-subtitle">Tarareá una canción y descubrí su nombre</p>
 
         {pendingRedirect.startsWith("/invite/") && (

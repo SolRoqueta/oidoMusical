@@ -171,6 +171,7 @@ export default function Profile() {
   const [extras, setExtras] = useState(EMPTY_EXTRAS);
   const [draftExtras, setDraftExtras] = useState(EMPTY_EXTRAS);
   const [extrasError, setExtrasError] = useState(null);
+  const [extrasRetrying, setExtrasRetrying] = useState(false);
   // Until extras load, the draft is EMPTY_EXTRAS: diffing it would clear every saved field.
   const [extrasLoaded, setExtrasLoaded] = useState(false);
 
@@ -180,6 +181,8 @@ export default function Profile() {
   const avatarRefs = useRef([]);
   const editButtonRef = useRef(null);
   const wasEditing = useRef(false);
+  const extrasRef = useRef(null);
+  const focusExtrasOnLoad = useRef(false);
 
   // Entering edit mode focuses the first control (the selected avatar); leaving it
   // (Cancelar / Guardar) returns focus to "Editar perfil".
@@ -203,13 +206,44 @@ export default function Profile() {
       })
       .catch(() => setFriendsError(true));
     getDailyStreak().then(setDailyStreak);
+  }, []);
+
+  // The error stays visible until a retry succeeds.
+  const loadExtras = useCallback(() => {
     getProfileExtras()
       .then((data) => {
         setExtras(data);
+        // Edit mode may have been entered while this was loading: its draft is still
+        // EMPTY_EXTRAS, and diffing that on save would clear every saved field.
+        setDraftExtras(data);
         setExtrasLoaded(true);
+        setExtrasError(null);
       })
-      .catch((err) => setExtrasError(err.message));
+      .catch((err) => {
+        focusExtrasOnLoad.current = false;
+        setExtrasError(err.message || "No pudimos cargar tus gustos musicales.");
+      })
+      .finally(() => setExtrasRetrying(false));
   }, []);
+
+  useEffect(() => {
+    loadExtras();
+  }, [loadExtras]);
+
+  const retryExtras = () => {
+    if (extrasRetrying) return;
+    focusExtrasOnLoad.current = true;
+    setExtrasRetrying(true);
+    loadExtras();
+  };
+
+  // After a successful retry the Reintentar button is gone: focus what loaded.
+  useEffect(() => {
+    if (extrasLoaded && focusExtrasOnLoad.current) {
+      focusExtrasOnLoad.current = false;
+      extrasRef.current?.focus();
+    }
+  }, [extrasLoaded]);
 
   const handleEdit = () => {
     setEditing(true);
@@ -307,9 +341,11 @@ export default function Profile() {
           Volver
         </Link>
 
-        <h2 className="auth-title">Mi Perfil</h2>
+        <h1 className="auth-title">Mi Perfil</h1>
         {/* Always mounted: the view below remounts on save, so its own text can't announce. */}
         <p className="sr-only" role="status">{success}</p>
+        {/* Emptied while retrying so a retry that fails the same way is announced again. */}
+        <p className="sr-only" role="alert">{editing || extrasRetrying ? null : extrasError}</p>
 
         <div className="profile-avatar-current">
           <span className="profile-avatar-big">{getAvatarEmoji(editing ? selectedAvatar : (user.avatar || "default"))}</span>
@@ -420,12 +456,25 @@ export default function Profile() {
             {user.role !== "admin" && <Achievements userId={user.id} own />}
 
             {extrasError ? (
-              <p className="auth-error" role="alert">{extrasError}</p>
+              <div>
+                {/* Announced by the always-mounted alert region at the top of the card. */}
+                <p className="auth-error">{extrasError}</p>
+                <button
+                  type="button"
+                  className="btn-save"
+                  onClick={retryExtras}
+                  aria-disabled={extrasRetrying ? "true" : undefined}
+                >
+                  {extrasRetrying ? "Reintentando…" : "Reintentar"}
+                </button>
+              </div>
             ) : (
-              <ProfileExtras
-                extras={extras}
-                emptyText="Todavía no completaste tu bio, tus géneros, canciones y artistas favoritos. Tocá «Editar perfil» para agregarlos."
-              />
+              <div ref={extrasRef} tabIndex={-1}>
+                <ProfileExtras
+                  extras={extras}
+                  emptyText="Todavía no completaste tu bio, tus géneros, canciones y artistas favoritos. Tocá «Editar perfil» para agregarlos."
+                />
+              </div>
             )}
 
             {/* Announced by the always-mounted status region at the top of the card. */}
@@ -435,7 +484,7 @@ export default function Profile() {
               ref={editButtonRef}
               className="btn btn-auth"
               onClick={handleEdit}
-              disabled={!extrasLoaded && !extrasError}
+              disabled={(!extrasLoaded && !extrasError) || extrasRetrying}
             >
               Editar perfil
             </button>

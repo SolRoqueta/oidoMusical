@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { getAvatarEmoji } from "../utils/avatars";
 import { getTournaments, createTournament, TOURNAMENT_SIZES, STATUS_TEXT } from "../utils/tournaments";
@@ -11,18 +11,68 @@ function statusText(t) {
 }
 
 // Tournaments (#81) on the rooms page: the user's list and the form to set one up.
-export default function TournamentsSection({ friends }) {
+// `friendsError`/`onRetryFriends`: the friend list (loaded by the page) failed, offer to retry it.
+export default function TournamentsSection({ friends, friendsError, retryingFriends, onRetryFriends }) {
   const navigate = useNavigate();
   const [list, setList] = useState(null);
   const [showCreate, setShowCreate] = useState(false);
   const [size, setSize] = useState(4);
   const [selected, setSelected] = useState(new Set());
   const [creating, setCreating] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState(null);         // creating failed
+  const [listError, setListError] = useState(null); // the list couldn't be loaded
+  const [retrying, setRetrying] = useState(false);
+  const titleRef = useRef(null);       // the section title: focus lands here after a list retry
+  const createBtnRef = useRef(null);   // "Armar torneo": focus returns here when the form closes
+  const sizeRef = useRef(null);        // the form's checked size: focus lands here when it opens
+  const createPanelRef = useRef(null); // the form's hint: focus lands here after a friends retry
+  const toggledRef = useRef(false);    // set by opening/closing the form: move the focus after render
+  const focusTitleRef = useRef(false); // set by Reintentar: focus the title once the list loads
+
+  // Live-region copy of listError: emptied on each retry so a repeated failure is announced again
+  const [listAlert, setListAlert] = useState(null);
+
+  const loadList = useCallback(() => {
+    return getTournaments().then((data) => {
+      setList(data);
+      setListError(null);
+    }).catch((err) => {
+      setListError(err.message);
+      setListAlert(err.message);
+    });
+  }, []);
 
   useEffect(() => {
-    getTournaments().then(setList).catch((err) => setError(err.message));
-  }, []);
+    loadList();
+  }, [loadList]);
+
+  useEffect(() => {
+    if (!list || !focusTitleRef.current) return;
+    focusTitleRef.current = false;
+    titleRef.current?.focus();
+  }, [list]);
+
+  // The button that opened/closed the form is gone: focus its replacement
+  useEffect(() => {
+    if (!toggledRef.current) return;
+    toggledRef.current = false;
+    (showCreate ? sizeRef : createBtnRef).current?.focus();
+  }, [showCreate]);
+
+  const toggleCreate = (open) => {
+    toggledRef.current = true;
+    setShowCreate(open);
+    if (!open) setSelected(new Set());
+  };
+
+  const retryList = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    setListAlert(null);
+    focusTitleRef.current = true;
+    await loadList();
+    setRetrying(false);
+  };
 
   const seats = size - 1;
 
@@ -41,6 +91,7 @@ export default function TournamentsSection({ friends }) {
   };
 
   const handleCreate = async () => {
+    if (creating || selected.size === 0) return;
     setCreating(true);
     setError(null);
     try {
@@ -54,11 +105,15 @@ export default function TournamentsSection({ friends }) {
 
   return (
     <section className="game-rooms-list-section tourney-section" aria-labelledby="tourney-section-title">
-      <p className="game-rooms-list-title" id="tourney-section-title">🏆 Torneos</p>
-      {error && <p className="auth-error">{error}</p>}
+      <h2 ref={titleRef} tabIndex={-1} className="game-rooms-list-title" id="tourney-section-title">
+        <span aria-hidden="true">🏆 </span>Torneos
+      </h2>
+      <div role="alert">
+        {error && <p className="auth-error">{error}</p>}
+      </div>
 
       {!showCreate ? (
-        <button className="btn btn-record tourney-create-btn" onClick={() => setShowCreate(true)}>
+        <button ref={createBtnRef} className="btn btn-record tourney-create-btn" onClick={() => toggleCreate(true)}>
           Armar torneo
         </button>
       ) : (
@@ -67,15 +122,34 @@ export default function TournamentsSection({ friends }) {
             <legend className="game-rooms-create-title">¿De cuántos jugadores?</legend>
             {TOURNAMENT_SIZES.map((s) => (
               <label key={s} className={`tourney-size${size === s ? " selected" : ""}`}>
-                <input type="radio" name="tourney-size" value={s} checked={size === s} onChange={() => pickSize(s)} />
+                <input
+                  ref={size === s ? sizeRef : undefined}
+                  type="radio"
+                  name="tourney-size"
+                  value={s}
+                  checked={size === s}
+                  onChange={() => pickSize(s)}
+                />
                 {s}
               </label>
             ))}
           </fieldset>
-          <p className="tourney-hint">
+          <p ref={createPanelRef} tabIndex={-1} className="tourney-hint">
             Invitá a {seats} amigos ({selected.size}/{seats}). Si alguno no acepta, podés invitar a otro después.
           </p>
-          {friends.length === 0 ? (
+          {friendsError ? (
+            <div className="game-rooms-load-error">
+              <p className="admin-history-empty">{friendsError}.</p>
+              <button
+                type="button"
+                className="game-rooms-refresh"
+                onClick={() => onRetryFriends(createPanelRef)}
+                aria-disabled={retryingFriends || undefined}
+              >
+                {retryingFriends ? "Reintentando…" : "Reintentar"}
+              </button>
+            </div>
+          ) : friends.length === 0 ? (
             <p className="admin-history-empty">
               No tenés amigos todavía. <Link to="/friends" className="auth-link">Agregá amigos</Link> para jugar.
             </p>
@@ -99,18 +173,33 @@ export default function TournamentsSection({ friends }) {
             </div>
           )}
           <div className="game-rooms-create-actions">
-            <button className="btn btn-record" onClick={handleCreate} disabled={selected.size === 0 || creating}>
+            <button
+              className="btn btn-record"
+              onClick={handleCreate}
+              disabled={selected.size === 0}
+              aria-disabled={creating || undefined}
+            >
               {creating ? "Armando..." : "Armar"}
             </button>
-            <button className="btn game-btn-rindo" onClick={() => { setShowCreate(false); setSelected(new Set()); }}>
+            <button className="btn game-btn-rindo" onClick={() => toggleCreate(false)}>
               Cancelar
             </button>
           </div>
         </div>
       )}
 
+      <p role="status" className="sr-only">{list === null && !listError ? "Cargando torneos..." : ""}</p>
+      <p className="sr-only" role="alert">{listAlert}</p>
+      {listError && (
+        <div className="game-rooms-load-error">
+          <p className="admin-history-empty">{listError}.</p>
+          <button type="button" className="game-rooms-refresh" onClick={retryList} aria-disabled={retrying || undefined}>
+            {retrying ? "Reintentando…" : "Reintentar"}
+          </button>
+        </div>
+      )}
       {list === null ? (
-        !error && <p className="admin-history-empty">Cargando...</p>
+        !listError && <p className="admin-history-empty" aria-hidden="true">Cargando...</p>
       ) : list.length === 0 ? (
         <p className="admin-history-empty">No tenés torneos. Armá uno con tus amigos.</p>
       ) : (

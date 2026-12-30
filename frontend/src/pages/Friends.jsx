@@ -16,7 +16,10 @@ import {
 const TABS = ["users", "friends", "requests"];
 const LOAD_ERROR = "No pudimos cargar tus amigos.";
 const REFRESH_ERROR = "No pudimos actualizar la lista. Probá recargar la página.";
+const SEARCH_ERROR = "No pudimos buscar usuarios.";
 const THROW = { throwOnError: true };
+const SEARCH_DEBOUNCE_MS = 300;
+const SEARCH_LIMIT = 50; // backend/social.py caps the search at 50 users
 
 export default function Friends() {
   const { user } = useAuth();
@@ -25,6 +28,10 @@ export default function Friends() {
   const [requests, setRequests] = useState([]);
   const [allUsers, setAllUsers] = useState([]);
   const [userFilter, setUserFilter] = useState("");
+  // The query the user list was last fetched for (the server filters; it caps at 50).
+  const [searchedQuery, setSearchedQuery] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [error, setError] = useState(null);
@@ -40,13 +47,43 @@ export default function Friends() {
   const baseId = useId();
   const searchId = useId();
   const tabRefs = useRef({});
+  const queryRef = useRef("");
+  // Bumped on every users fetch so a slower, older response can't overwrite a newer one.
+  const usersReqId = useRef(0);
+  const usersListRef = useRef(null);
+  const focusUsersOnLoad = useRef(false);
+
+  // Fetches the users matching the current query. Returns false if a newer fetch superseded it.
+  const fetchUsers = useCallback(async () => {
+    const id = ++usersReqId.current;
+    try {
+      const data = await searchUsers(queryRef.current, THROW);
+      if (id !== usersReqId.current) return false;
+      setAllUsers(data);
+      setSearchError(null);
+      return true;
+    } catch (err) {
+      if (id !== usersReqId.current) return false;
+      throw err;
+    } finally {
+      if (id === usersReqId.current) setSearching(false);
+    }
+  }, []);
 
   const tabId = (t) => `${baseId}-tab-${t}`;
   const panelId = (t) => `${baseId}-panel-${t}`;
 
   // Each loader throws on network/server errors so a failure isn't shown as "empty".
   const loaders = {
-    users: async () => setAllUsers(await searchUsers("", THROW)),
+    // A failed refresh leaves the previous query's list: flag it so it isn't read as the results.
+    users: async () => {
+      try {
+        await fetchUsers();
+      } catch (err) {
+        setSearchError(SEARCH_ERROR);
+        throw err;
+      }
+    },
     friends: async () => setFriends(await getFriends(THROW)),
     requests: async () => setRequests(await getPendingRequests(THROW)),
   };
@@ -55,12 +92,11 @@ export default function Friends() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [usersData, friendsData, requestsData] = await Promise.all([
-        searchUsers("", THROW),
+      const [, friendsData, requestsData] = await Promise.all([
+        fetchUsers(),
         getFriends(THROW),
         getPendingRequests(THROW),
       ]);
-      setAllUsers(usersData);
       setFriends(friendsData);
       setRequests(requestsData);
     } catch {
@@ -68,28 +104,62 @@ export default function Friends() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchUsers]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  // The error (with its Reintentar, in place of the list) stays visible until a search succeeds.
+  const runSearch = useCallback(async () => {
+    setSearching(true);
+    try {
+      await fetchUsers();
+    } catch {
+      setSearchError(SEARCH_ERROR);
+      focusUsersOnLoad.current = false;
+    }
+  }, [fetchUsers]);
+
+  // Debounced server-side search.
+  useEffect(() => {
+    const q = userFilter.trim();
+    if (q === queryRef.current) return;
+    const timer = setTimeout(() => {
+      queryRef.current = q;
+      setSearchedQuery(q);
+      runSearch();
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [userFilter, runSearch]);
+
+  const retrySearch = () => {
+    if (searching) return;
+    focusUsersOnLoad.current = true;
+    runSearch();
+  };
+
+  // After a successful retry the Reintentar button is gone: move focus to the results.
+  useEffect(() => {
+    if (focusUsersOnLoad.current && !searching && !searchError) {
+      focusUsersOnLoad.current = false;
+      usersListRef.current?.focus();
+    }
+  }, [searching, searchError]);
 
   useEffect(() => {
     const target = pendingFocus.current;
     if (!target) return;
     pendingFocus.current = null;
     if (target.userId != null) {
-      rowLinkRefs.current[`user-${target.userId}`]?.focus();
+      // If the refresh failed the list is hidden behind its Reintentar: fall back to the search box.
+      (rowLinkRefs.current[`user-${target.userId}`] || usersListRef.current || document.getElementById(searchId))?.focus();
     } else if (target.requestIndex != null) {
       const next = requests[Math.min(target.requestIndex, requests.length - 1)];
       const el = next && rowLinkRefs.current[`req-${next.id}`];
       (el || requestsListRef.current)?.focus();
     }
   });
-
-  const filteredUsers = allUsers.filter((u) =>
-    u.username.toLowerCase().includes(userFilter.toLowerCase())
-  );
 
   // Refetch after an action, in parallel. A failure keeps the current lists.
   const refresh = async (...which) => {
@@ -173,7 +243,8 @@ export default function Friends() {
     type: "button",
     role: "tab",
     "aria-selected": tab === t,
-    "aria-controls": tab === t ? panelId(t) : undefined,
+    // The panel only exists once the lists loaded; don't point at a missing id.
+    "aria-controls": tab === t && !loading && !loadError ? panelId(t) : undefined,
     tabIndex: tab === t ? 0 : -1,
     className: `admin-tab ${tab === t ? "active" : ""}`,
     onClick: () => setTab(t),
@@ -183,11 +254,17 @@ export default function Friends() {
   if (!user) return null;
 
   const resultsStatus =
-    !loading && !loadError && tab === "users" && userFilter.trim()
-      ? filteredUsers.length === 1
-        ? "1 usuario encontrado"
-        : `${filteredUsers.length} usuarios encontrados`
-      : "";
+    loading || loadError || tab !== "users" || searchError
+      ? ""
+      : searching
+        ? "Buscando..."
+        : searchedQuery
+          ? allUsers.length === 1
+            ? "1 usuario encontrado"
+            : allUsers.length >= SEARCH_LIMIT
+              ? `Mostrando los primeros ${SEARCH_LIMIT} usuarios`
+              : `${allUsers.length} usuarios encontrados`
+          : "";
 
   return (
     <div className="friends-page">
@@ -220,7 +297,8 @@ export default function Friends() {
         </div>
 
         <p className="auth-error" role="alert">{error}</p>
-        <p className="sr-only" role="alert">{loadError}</p>
+        {/* Emptied while a search runs so a retry that fails the same way is announced again. */}
+        <p className="sr-only" role="alert">{loadError || (tab === "users" && !searching ? searchError : null)}</p>
         <p className="sr-only" role="status">
           {loading ? "Cargando..." : actionStatus || resultsStatus}
         </p>
@@ -244,18 +322,42 @@ export default function Friends() {
                   id={searchId}
                   type="search"
                   className="friends-search-input"
-                  placeholder="Filtrar por nombre de usuario..."
+                  placeholder="Buscar por nombre de usuario..."
                   value={userFilter}
                   onChange={(e) => {
                     setUserFilter(e.target.value);
+                    // Typing again: a pending retry must not pull focus out of the input.
+                    focusUsersOnLoad.current = false;
                     setActionStatus("");
                   }}
                 />
-                <div className="friends-list">
-                  {filteredUsers.length === 0 ? (
-                    <p className="admin-history-empty">No se encontraron usuarios.</p>
+                {searchError && (
+                  <div className="friends-load-error">
+                    <p className="auth-error">{searchError}</p>
+                    <button
+                      type="button"
+                      className="btn-friend-retry"
+                      onClick={retrySearch}
+                      aria-disabled={searching ? "true" : undefined}
+                    >
+                      {searching ? "Reintentando…" : "Reintentar"}
+                    </button>
+                  </div>
+                )}
+                <div
+                  className="friends-list"
+                  ref={usersListRef}
+                  tabIndex={-1}
+                  role="group"
+                  aria-label="Usuarios"
+                  aria-busy={searching}
+                >
+                  {searchError ? null : allUsers.length === 0 ? (
+                    <p className="admin-history-empty">
+                      {searching ? "Buscando..." : "No se encontraron usuarios."}
+                    </p>
                   ) : (
-                    filteredUsers.map((u) => (
+                    allUsers.map((u) => (
                       <div key={u.id} className="friends-list-item">
                         <Link
                           to={`/user/${u.id}`}
@@ -305,7 +407,7 @@ export default function Friends() {
 
             {/* Friends Tab */}
             {tab === "friends" && (
-              <div className="friends-list" ref={friendsListRef} tabIndex={-1} aria-label="Tus amigos">
+              <div className="friends-list" ref={friendsListRef} tabIndex={-1} role="group" aria-label="Tus amigos">
                 {friends.length === 0 ? (
                   <p className="admin-history-empty">No tenés amigos aún. Buscá usuarios para agregar.</p>
                 ) : (

@@ -23,24 +23,93 @@ export default function GameRooms() {
   const [roomToClose, setRoomToClose] = useState(null);
   const [closing, setClosing] = useState(false);
   const listTitleRef = useRef(null); // the closed room's row is gone: focus lands here
+  const [friendsError, setFriendsError] = useState(null); // the friend list couldn't be loaded
+  const [retryingFriends, setRetryingFriends] = useState(false);
+  const createBtnRef = useRef(null);   // "Crear Sala": focus returns here when the form closes
+  const createPanelRef = useRef(null); // the form's title: focus lands here when it opens
+  const createToggledRef = useRef(false); // set by opening/closing the form: move the focus after render
+  const friendsFocusRef = useRef(null);   // set by a friends retry: where the focus goes once they load
+  // Live-region copies of the load errors: emptied on each attempt so a repeated failure is announced again
+  // (the visible errors stay until a load succeeds).
+  const [roomsAlert, setRoomsAlert] = useState(null);
+  const [friendsAlert, setFriendsAlert] = useState(null);
+  const [retryingRooms, setRetryingRooms] = useState(false);
+  const focusListTitleRef = useRef(false); // set by the rooms retry: focus the title once they load
 
   const loadRooms = useCallback(async () => {
     setRefreshing(true);
+    setRoomsAlert(null);
     try {
       const data = await getMyRooms({ throwOnError: true });
       setRooms(data);
       setRoomsError(null);
+      return true;
     } catch (err) {
       setRoomsError(err.message);
+      setRoomsAlert(err.message);
+      return false;
     } finally {
       setRefreshing(false);
     }
   }, []);
 
+  // "Reintentar" is replaced by the room list: focus its title
+  const retryRooms = async () => {
+    if (retryingRooms) return;
+    setRetryingRooms(true);
+    focusListTitleRef.current = true;
+    if (!(await loadRooms())) focusListTitleRef.current = false;
+    setRetryingRooms(false);
+  };
+
+  useEffect(() => {
+    if (!focusListTitleRef.current) return;
+    focusListTitleRef.current = false;
+    listTitleRef.current?.focus();
+  }, [rooms]);
+
   const loadFriends = useCallback(async () => {
-    const data = await getFriends();
-    setFriends(data);
+    setFriendsAlert(null);
+    try {
+      const data = await getFriends({ throwOnError: true });
+      setFriends(data);
+      setFriendsError(null);
+      return true;
+    } catch (err) {
+      setFriendsError(err.message);
+      setFriendsAlert(err.message);
+      return false;
+    }
   }, []);
+
+  // "Reintentar" is replaced by the friend list: `focusRef` (the form's title) gets the focus
+  const retryFriends = async (focusRef) => {
+    if (retryingFriends) return;
+    setRetryingFriends(true);
+    friendsFocusRef.current = focusRef;
+    if (!(await loadFriends())) friendsFocusRef.current = null;
+    setRetryingFriends(false);
+  };
+
+  useEffect(() => {
+    const target = friendsFocusRef.current;
+    if (!target) return;
+    friendsFocusRef.current = null;
+    target.current?.focus();
+  }, [friends]);
+
+  // The button that opened/closed the form is gone: focus its replacement
+  useEffect(() => {
+    if (!createToggledRef.current) return;
+    createToggledRef.current = false;
+    (showCreate ? createPanelRef : createBtnRef).current?.focus();
+  }, [showCreate]);
+
+  const toggleCreate = (open) => {
+    createToggledRef.current = true;
+    setShowCreate(open);
+    if (!open) setSelectedFriends(new Set());
+  };
 
   useEffect(() => {
     Promise.all([loadRooms(), loadFriends()]).finally(() => setLoading(false));
@@ -56,7 +125,7 @@ export default function GameRooms() {
   };
 
   const handleCreate = async () => {
-    if (selectedFriends.size === 0) return;
+    if (selectedFriends.size === 0 || creating) return;
     setCreating(true);
     setError(null);
     try {
@@ -113,6 +182,9 @@ export default function GameRooms() {
         <div className="game-rooms-alert" role="alert">
           {error && <p className="auth-error">{error}</p>}
         </div>
+        <p className="sr-only" role="alert">{roomsAlert}</p>
+        <p className="sr-only" role="alert">{friendsAlert}</p>
+        <p className="sr-only" role="status">{loading ? "Cargando salas..." : ""}</p>
 
         {/* Solo Mode */}
         <Link to="/game/solo" className="btn btn-record game-rooms-solo-btn">
@@ -122,15 +194,23 @@ export default function GameRooms() {
         {/* Create Room Section */}
         {!showCreate ? (
           <button
+            ref={createBtnRef}
             className="btn btn-record game-rooms-create-btn"
-            onClick={() => setShowCreate(true)}
+            onClick={() => toggleCreate(true)}
           >
             Crear Sala
           </button>
         ) : (
           <div className="game-rooms-create">
-            <p className="game-rooms-create-title">Invitar amigos a la sala:</p>
-            {friends.length === 0 ? (
+            <p ref={createPanelRef} tabIndex={-1} className="game-rooms-create-title">Invitar amigos a la sala:</p>
+            {friendsError ? (
+              <div className="game-rooms-load-error">
+                <p className="admin-history-empty">{friendsError}.</p>
+                <button type="button" className="game-rooms-refresh" onClick={() => retryFriends(createPanelRef)} aria-disabled={retryingFriends || undefined}>
+                  {retryingFriends ? "Reintentando…" : "Reintentar"}
+                </button>
+              </div>
+            ) : friends.length === 0 ? (
               <p className="admin-history-empty">
                 No tenés amigos aún.{" "}
                 <Link to="/friends" className="auth-link">Agregá amigos</Link> para jugar.
@@ -154,13 +234,14 @@ export default function GameRooms() {
                   <button
                     className="btn btn-record"
                     onClick={handleCreate}
-                    disabled={selectedFriends.size === 0 || creating}
+                    disabled={selectedFriends.size === 0}
+                    aria-disabled={creating || undefined}
                   >
                     {creating ? "Creando..." : "Crear"}
                   </button>
                   <button
                     className="btn game-btn-rindo"
-                    onClick={() => { setShowCreate(false); setSelectedFriends(new Set()); }}
+                    onClick={() => toggleCreate(false)}
                   >
                     Cancelar
                   </button>
@@ -172,14 +253,14 @@ export default function GameRooms() {
 
         {/* Room List */}
         <div className="game-rooms-list-section">
-          <p ref={listTitleRef} tabIndex={-1} className="game-rooms-list-title">Mis Salas</p>
+          <h2 ref={listTitleRef} tabIndex={-1} className="game-rooms-list-title">Mis Salas</h2>
           {loading ? (
-            <p className="admin-history-empty">Cargando...</p>
+            <p className="admin-history-empty" aria-hidden="true">Cargando...</p>
           ) : roomsError ? (
             <div className="game-rooms-load-error">
               <p className="admin-history-empty">{roomsError}.</p>
-              <button type="button" className="game-rooms-refresh" onClick={loadRooms} disabled={refreshing}>
-                Reintentar
+              <button type="button" className="game-rooms-refresh" onClick={retryRooms} aria-disabled={retryingRooms || undefined}>
+                {retryingRooms ? "Reintentando…" : "Reintentar"}
               </button>
             </div>
           ) : rooms.length === 0 ? (
@@ -221,7 +302,14 @@ export default function GameRooms() {
           )}
         </div>
 
-        {!loading && <TournamentsSection friends={friends} />}
+        {!loading && (
+          <TournamentsSection
+            friends={friends}
+            friendsError={friendsError}
+            retryingFriends={retryingFriends}
+            onRetryFriends={retryFriends}
+          />
+        )}
 
         {/* Refresh button */}
         <button type="button" className="game-rooms-refresh" onClick={loadRooms} title="Actualizar salas" aria-busy={refreshing}>
