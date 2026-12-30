@@ -105,6 +105,15 @@ def play_streak(cursor, user_id: int) -> int:
     return streak_from_day_numbers(numbers, [row["day"] for row in cursor.fetchall()], today)
 
 
+# A won room game (see champion above), as a condition on a game_results row aliased `r`
+# with one parameter, CHAMPION_MIN_ROUNDS. Also what the profile stats count as a win.
+ROOM_WIN_SQL = (
+    "r.mode <> 'solo' AND r.place = 1 AND r.players >= 2 AND r.score > 0 AND r.rounds >= %s"
+    " AND r.game_key IS NOT NULL"
+    " AND r.rounds = (SELECT MAX(g.rounds) FROM game_results g WHERE g.game_key = r.game_key)"
+)
+
+
 def load_stats(cursor, user_id: int) -> dict:
     """What the achievements are computed from. `cursor` must be a dictionary cursor."""
     cursor.execute(
@@ -112,9 +121,7 @@ def load_stats(cursor, user_id: int) -> dict:
         " (SELECT COUNT(DISTINCT track_id) FROM game_hits WHERE user_id = %s AND seconds < %s) AS fast,"
         " (SELECT COUNT(*) FROM game_hits WHERE user_id = %s AND method = 'hum') AS game_hums,"
         " (SELECT COUNT(*) FROM search_log WHERE user_id = %s AND match_rank = 0 AND score <= %s) AS search_hums,"
-        " (SELECT COUNT(*) FROM game_results r WHERE r.user_id = %s AND r.mode <> 'solo' AND r.place = 1"
-        "  AND r.players >= 2 AND r.score > 0 AND r.rounds >= %s AND r.game_key IS NOT NULL"
-        "  AND r.rounds = (SELECT MAX(g.rounds) FROM game_results g WHERE g.game_key = r.game_key)) AS wins,"
+        f" (SELECT COUNT(*) FROM game_results r WHERE r.user_id = %s AND {ROOM_WIN_SQL}) AS wins,"
         " (SELECT COUNT(*) FROM tournaments t WHERE t.champion_id = %s AND t.status = 'finished'"
         "  AND EXISTS (SELECT 1 FROM tournament_matches m WHERE m.tournament_id = t.id"
         "  AND m.winner_id = t.champion_id AND m.reason = 'played')) AS tournaments",

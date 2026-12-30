@@ -12,6 +12,7 @@ import {
 import ConfirmDialog from "../components/ConfirmDialog";
 import ProfileExtras from "../components/ProfileExtras";
 import Achievements from "../components/Achievements";
+import GameStats from "../components/GameStats";
 import { streakText } from "../utils/daily";
 
 export default function PublicProfile() {
@@ -260,6 +261,8 @@ export default function PublicProfile() {
             </button>
           )}
         </div>}
+
+        {profile.role !== "admin" && <GameStats key={profile.id} userId={profile.id} username={profile.username} />}
 
         {profile.role !== "admin" && <Achievements userId={profile.id} />}
 
