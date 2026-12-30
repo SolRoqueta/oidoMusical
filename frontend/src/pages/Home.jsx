@@ -18,14 +18,13 @@ export default function Home() {
   // Every recognition is logged by the backend, saved or not, so it may change the top.
   const handleRecognized = useCallback(() => setTopVersion((v) => v + 1), []);
   const handlePublished = useCallback(() => setFeedVersion((v) => v + 1), []);
-  // A notification link (?post=) is about the feed, so it goes first there.
+  // A notification link (?post=) is about the feed, so phones show it first. Only
+  // CSS moves it: moving it in the DOM would remount it and drop its focus and pages.
   const [searchParams] = useSearchParams();
   const feedFirst = searchParams.has("post");
-  const feed = <FriendsFeed refreshKey={feedVersion} />;
 
   return (
-    <div className="home">
-      {feedFirst && feed}
+    <div className={feedFirst ? "home feed-first" : "home"}>
       <aside className="home-side">
         <div className="main-panel">
           <h1>Oído Musical</h1>
@@ -43,7 +42,7 @@ export default function Home() {
           <SearchHistory refreshKey={historyVersion} onClear={handleHistoryUpdate} />
         </div>
       </aside>
-      {!feedFirst && feed}
+      <FriendsFeed refreshKey={feedVersion} />
     </div>
   );
 }

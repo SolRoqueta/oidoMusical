@@ -18,6 +18,9 @@ export default function FriendsFeed({ refreshKey }) {
   const [focus, setFocus] = useState(null);
   const focusRef = useRef(null);
   const headingRef = useRef(null); // where the focus lands after deleting a post
+  // Closing the post also moves the feed back below the side on phones (Home's
+  // .feed-first), so the heading is focused once that layout has been committed.
+  const refocusHeadingRef = useRef(false);
 
   useEffect(() => {
     if (!focusId) return;
@@ -31,8 +34,24 @@ export default function FriendsFeed({ refreshKey }) {
   }, [focusId, locationKey]);
 
   useEffect(() => {
-    if (focus) focusRef.current?.scrollIntoView({ block: "start" });
+    if (!focus) return;
+    focusRef.current?.scrollIntoView({ block: "start" });
+    focusRef.current?.focus({ preventScroll: true });
   }, [focus]);
+
+  useEffect(() => {
+    if (!focusId && refocusHeadingRef.current) {
+      refocusHeadingRef.current = false;
+      headingRef.current?.focus();
+      headingRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [focusId]);
+
+  const closeFocus = () => {
+    refocusHeadingRef.current = true;
+    setFocus(null);
+    setSearchParams({});
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -70,11 +89,11 @@ export default function FriendsFeed({ refreshKey }) {
   return (
     <section className="home-feed">
       <h2 ref={headingRef} tabIndex={-1}>Tus amigos</h2>
-      {focusId && focus?.id === focusId && (
-        <div className="feed-focus" ref={focusRef}>
+      {focusId && focus?.id === focusId && focus.key === locationKey && (
+        <div className="feed-focus" ref={focusRef} tabIndex={-1} role="group" aria-label="Publicación de tu notificación">
           <div className="feed-focus-head">
             <span>{focus.post ? "La publicación de tu notificación" : focus.error}</span>
-            <button type="button" className="notif-more" onClick={() => setSearchParams({})} aria-label="Cerrar la publicación de la notificación">Cerrar</button>
+            <button type="button" className="notif-more" onClick={closeFocus} aria-label="Cerrar la publicación de la notificación">Cerrar</button>
           </div>
           {focus.post && (
             <PostCard
@@ -83,7 +102,7 @@ export default function FriendsFeed({ refreshKey }) {
               commentsOpen={focusComments}
               returnFocusRef={headingRef}
               onDeleted={(id) => {
-                setSearchParams({});
+                closeFocus();
                 handleDeleted(id);
               }}
             />
