@@ -4746,6 +4746,82 @@ h1 {
   }
 }
 /* === End Achievements === */
+
+/* === Profile game stats (#49) === */
+.profile-stats {
+  margin: 1.2rem 0;
+  text-align: left;
+}
+
+.profile-stats-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 0.6rem;
+}
+
+.profile-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.7rem 0.75rem;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--btn-save-bg);
+}
+
+.profile-stat-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.profile-stat-icon {
+  font-size: 1rem;
+}
+
+.profile-stat-value {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-stat-detail {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.profile-stats-genres {
+  margin-top: 0.9rem;
+}
+
+.profile-stats-subtitle {
+  font-size: 0.9rem;
+  color: var(--text-heading);
+  margin: 0 0 0.5rem 0;
+}
+
+.profile-stats-genre-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.profile-stats-genre-hits {
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 480px) {
+  .profile-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* === End Profile game stats === */
 /* === Liga semanal (#85) === */
 .league-countdown {
   margin: 0;

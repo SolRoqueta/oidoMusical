@@ -76,3 +76,16 @@ export function hasProfileExtras(extras) {
         extras.youtubeMusicUrl)
   );
 }
+
+// Game stats of a profile (#49): { solo: { games, hits, rounds, accuracy, bestStreak },
+// room: { games, wins }, hums, topGenres: [{ id, name, hits }], daily: { played, solved } }.
+// accuracy is a whole percentage, null with no solo rounds.
+export async function getStats(userId) {
+  try {
+    return await request(`/stats/users/${userId}`, {}, "No se pudieron cargar las estadísticas");
+  } catch (err) {
+    // fetch() itself failing (no connection) throws a TypeError with a message in English.
+    if (err instanceof TypeError) throw new Error("No se pudo conectar con el servidor");
+    throw err;
+  }
+}

@@ -7,6 +7,7 @@ import { getDailyStreak, streakText } from "../utils/daily";
 import { copyToClipboard, canUseNativeShare } from "../utils/share";
 import ProfileExtras from "../components/ProfileExtras";
 import Achievements from "../components/Achievements";
+import GameStats from "../components/GameStats";
 import ProfileExtrasEditor from "../components/ProfileExtrasEditor";
 import MusicLoadingOverlay from "../components/MusicLoadingOverlay";
 import { AVATARS, getAvatarEmoji } from "../utils/avatars";
@@ -416,6 +417,8 @@ export default function Profile() {
                 </div>
               )}
             </div>
+
+            {user.role !== "admin" && <GameStats userId={user.id} own />}
 
             {user.role !== "admin" && <Achievements userId={user.id} own />}
 
