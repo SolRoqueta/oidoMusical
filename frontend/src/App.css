@@ -5681,6 +5681,13 @@ body {
   }
 }
 
+/* A notification link (?post=) puts the feed first on phones, by CSS only. */
+@media (max-width: 768px) {
+  .home.feed-first > .home-feed {
+    order: -1;
+  }
+}
+
 /* Long emails would push the user card past a 360px screen. */
 .user-detail-value {
   overflow-wrap: anywhere;

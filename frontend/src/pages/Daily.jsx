@@ -157,6 +157,7 @@ export default function Daily() {
   const publishDoneRef = useRef(null);
   const resultRef = useRef(null);
   const retriedRef = useRef(false);
+  const justFinishedRef = useRef(false); // the answer that ended it unmounts the input
 
   const stopAudio = useCallback(() => {
     audioRef.current?.pause();
@@ -193,6 +194,13 @@ export default function Daily() {
     if (state && retriedRef.current) {
       retriedRef.current = false;
       titleRef.current?.focus();
+    }
+  }, [state]);
+
+  useEffect(() => {
+    if (state?.finished && justFinishedRef.current) {
+      justFinishedRef.current = false;
+      resultRef.current?.focus();
     }
   }, [state]);
 
@@ -251,6 +259,7 @@ export default function Daily() {
 
   const applyAnswer = (next, message) => {
     stopAudio();
+    if (next.finished) justFinishedRef.current = true;
     setState(next);
     setFeedback(message);
     announceAchievements(next.achievements);
@@ -342,7 +351,7 @@ export default function Daily() {
 
         <p className={feedback ? "daily-feedback" : "sr-only"} aria-hidden={feedback ? "true" : undefined}>{feedback || ""}</p>
         <p role="status" className="sr-only">
-          {[feedback, state.finished && resultHeadline].filter(Boolean).join(" ")}
+          {feedback || ""}
         </p>
         <p className={error ? "status error" : "sr-only"} role="alert">{error || ""}</p>
 
