@@ -151,6 +151,8 @@ function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    // Same colors as the inline script in index.html: the start of each theme's --bg.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#1a1525" : "#faf0ff");
   }, [dark]);
 
   // Persist only an explicit choice, so users who never toggle keep following the system theme.
