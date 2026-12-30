@@ -1369,6 +1369,8 @@ export default function Game() {
             {hummer && <span aria-hidden="true">🎙️ </span>}
             {p.username}
             {hummer && <span className="sr-only">, tararea</span>}
+            {!hummer && !p.canStop && <span className="game-status-dot red" aria-hidden="true"></span>}
+            {!hummer && !p.canStop && <span className="sr-only">, sin intentos</span>}
             {p.connected === false && <span className="game-player-offline">(desconectado)</span>}
           </li>
         );

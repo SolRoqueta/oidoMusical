@@ -8,6 +8,7 @@
   -moz-osx-font-smoothing: grayscale;
 
   /* Light mode (default) */
+  color-scheme: light;
   --bg: linear-gradient(135deg, #faf0ff 0%, #eef0fb 50%, #f5f0ff 100%);
   --text: #2d2640;
   --text-secondary: #6e5a8a;
@@ -42,9 +43,23 @@
   --success-solid: #237a48;
   --warning: #b45309;
   --title-gradient: linear-gradient(135deg, #70549a, #a8467c, #3f6e9e);
+  /* Status badges: tinted background + AA text, one pair per meaning. */
+  --badge-accent-bg: #e8ddf2;
+  --badge-accent-text: #70549a;
+  --badge-success-bg: #d4f5e0;
+  --badge-success-text: #237a48;
+  --badge-warning-bg: #fef3c7;
+  --badge-warning-text: #92400e;
+  --badge-danger-bg: #fdf0f2;
+  --badge-danger-text: #c0394b;
+  /* Three-step meter (daily clip): each step 3:1 from the next (1.4.11). */
+  --meter-track: #ffffff;
+  --meter-unlocked: #9a7fc2;
+  --meter-played: #4a3570;
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg: linear-gradient(135deg, #1a1525 0%, #1e1a2e 50%, #1a1528 100%);
   --text: #e0d8ee;
   --text-secondary: #a090b8;
@@ -78,6 +93,17 @@
   --success-solid: #237a48;
   --warning: #fbbf24;
   --title-gradient: linear-gradient(135deg, #b48ee0, #e893b8, #89b8e0);
+  --badge-accent-bg: #2e2844;
+  --badge-accent-text: #c4b0e0;
+  --badge-success-bg: #1a3a28;
+  --badge-success-text: #4ade80;
+  --badge-warning-bg: #3a2e1a;
+  --badge-warning-text: #fbbf24;
+  --badge-danger-bg: #3a2030;
+  --badge-danger-text: #fc8181;
+  --meter-track: #1e1a2e;
+  --meter-unlocked: #7a64a0;
+  --meter-played: #d9c4f5;
 }
 
 :root {
