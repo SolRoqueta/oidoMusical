@@ -8,6 +8,8 @@ import { getProfileExtras, updateProfileExtras } from "../utils/profile";
 
 vi.mock("../context/useAuth", () => ({ useAuth: vi.fn() }));
 vi.mock("../components/Achievements", () => ({ default: () => null }));
+// GameStats fetches on its own; this test only stubs the profile PUT.
+vi.mock("../components/GameStats", () => ({ default: () => null }));
 vi.mock("../utils/social", () => ({
   getFriends: vi.fn().mockResolvedValue([]),
   createInvite: vi.fn().mockResolvedValue({ path: "/invite/abc" }),
