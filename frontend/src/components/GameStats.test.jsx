@@ -93,6 +93,19 @@ describe("GameStats", () => {
     expect(genre).toHaveTextContent("Otro género · 3 aciertos");
   });
 
+  it("shows an error instead of crashing on an unexpected answer", async () => {
+    const fetchMock = vi.fn().mockReturnValueOnce(respond({ token: "t2" })).mockReturnValue(respond(FULL));
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(<GameStats userId={7} own />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudieron cargar las estadísticas");
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+
+    expect(await screen.findByText("Partidas en solitario")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Estadísticas" })).toHaveFocus();
+  });
+
   it("shows a Spanish message when the server can't be reached", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))));
     render(<GameStats userId={7} own />);
