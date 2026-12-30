@@ -61,6 +61,7 @@ export default function Achievements({ userId, own = false }) {
   }), []);
 
   const handlePublish = async (item) => {
+    if (publishing === item.id) return;
     setPublishing(item.id);
     setError(null);
     try {
@@ -115,7 +116,12 @@ export default function Achievements({ userId, own = false }) {
             )}
             {!a.unlocked && <span className="notif-sr">Bloqueado.</span>}
             {own && a.unlocked && !a.posted && (
-              <button className="btn-save achievement-publish" onClick={() => handlePublish(a)} disabled={publishing === a.id}>
+              <button
+                className="btn-save achievement-publish"
+                onClick={() => handlePublish(a)}
+                // aria-disabled (not disabled) so the button keeps focus while it publishes.
+                aria-disabled={publishing === a.id ? "true" : undefined}
+              >
                 {publishing === a.id ? "Publicando..." : "Publicar"}
               </button>
             )}

@@ -24,6 +24,7 @@ export default function ReportButton({ onReport, what = "publicación" }) {
   };
 
   const handleSend = async () => {
+    if (sending) return;
     setSending(true);
     setError(null);
     try {
@@ -49,12 +50,16 @@ export default function ReportButton({ onReport, what = "publicación" }) {
         ref={toggleRef}
         type="button"
         className="report-toggle"
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() => {
+          if (sending) return;
+          if (open) close();
+          else setOpen(true);
+        }}
         title={`Reportar ${what}`}
         aria-label={`Reportar ${what}`}
         aria-expanded={open}
         aria-controls={open ? formId : undefined}
-        disabled={sending}
+        aria-disabled={sending ? "true" : undefined}
       >
         Reportar
       </button>
@@ -71,7 +76,13 @@ export default function ReportButton({ onReport, what = "publicación" }) {
               <option key={r.value} value={r.value}>{r.label}</option>
             ))}
           </select>
-          <button type="button" className="report-toggle report-send" onClick={handleSend} disabled={sending}>
+          {/* aria-disabled (not disabled) keeps focus on Enviar while the report is sent. */}
+          <button
+            type="button"
+            className="report-toggle report-send"
+            onClick={handleSend}
+            aria-disabled={sending ? "true" : undefined}
+          >
             {sending ? "Enviando..." : "Enviar"}
           </button>
           <button type="button" className="report-toggle" onClick={close} disabled={sending}>

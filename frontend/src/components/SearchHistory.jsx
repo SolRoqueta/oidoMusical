@@ -11,6 +11,13 @@ export default function SearchHistory({ refreshKey, onClear }) {
   const clearedRef = useRef(null);
   const [loadError, setLoadError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+  const retryingRef = useRef(false);
+  const headingRef = useRef(null);
+  // Set when a retry succeeds: the Reintentar button unmounts, so the heading takes the focus.
+  const focusHeadingRef = useRef(false);
+  // After a successful retry an empty history still renders, so the focus has somewhere to land.
+  const [emptyAfterRetry, setEmptyAfterRetry] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -19,27 +26,50 @@ export default function SearchHistory({ refreshKey, onClear }) {
         if (cancelled) return;
         setHistory(items);
         setLoadError(false);
+        if (retryingRef.current) {
+          focusHeadingRef.current = true;
+          setEmptyAfterRetry(items.length === 0);
+        }
+        retryingRef.current = false;
+        setRetrying(false);
       })
       .catch(() => {
-        if (!cancelled) setLoadError(true);
+        if (cancelled) return;
+        setLoadError(true);
+        retryingRef.current = false;
+        setRetrying(false);
       });
     return () => {
       cancelled = true;
     };
   }, [refreshKey, retryKey]);
 
+  useEffect(() => {
+    if (!focusHeadingRef.current || loadError) return;
+    focusHeadingRef.current = false;
+    headingRef.current?.focus();
+  }, [history, loadError]);
+
+  // The button stays mounted (and the error visible) until the retry succeeds.
+  const retry = () => {
+    if (retryingRef.current) return;
+    retryingRef.current = true;
+    setRetrying(true);
+    setRetryKey((k) => k + 1);
+  };
+
   if (loadError && history.length === 0) {
     return (
       <div className="history" role="alert">
         <p className="auth-error">No pudimos cargar tu historial.</p>
-        <button type="button" className="btn-save" onClick={() => setRetryKey((k) => k + 1)}>
-          Reintentar
+        <button type="button" className="btn-save" onClick={retry} aria-disabled={retrying || undefined}>
+          {retrying ? "Reintentando…" : "Reintentar"}
         </button>
       </div>
     );
   }
 
-  if (history.length === 0 && !cleared) return null;
+  if (history.length === 0 && !cleared && !emptyAfterRetry) return null;
 
   const handleClear = async () => {
     setClearing(true);
@@ -74,7 +104,7 @@ export default function SearchHistory({ refreshKey, onClear }) {
   return (
     <div className="history">
       <div className="history-header">
-        <h2>Historial</h2>
+        <h2 ref={headingRef} tabIndex={-1}>Historial</h2>
         {history.length > 0 && (
           <button className="btn-clear" onClick={() => setConfirming(true)}>
             Limpiar historial
@@ -82,7 +112,8 @@ export default function SearchHistory({ refreshKey, onClear }) {
         )}
       </div>
       {clearError && <p className="status error" role="alert">{clearError}</p>}
-      {history.length === 0 && (
+      {history.length === 0 && !cleared && <p className="status">Todavía no reconociste ninguna canción.</p>}
+      {history.length === 0 && cleared && (
         <p ref={clearedRef} className="status" role="status" tabIndex={-1}>
           Borraste tu historial.
         </p>

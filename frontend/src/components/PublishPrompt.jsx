@@ -17,6 +17,7 @@ export default function PublishPrompt({ question, placeholder, onPublish, onDone
   }, [composing]);
 
   const handlePublish = async () => {
+    if (publishing) return; // aria-disabled, not disabled: it keeps the focus if it fails
     setPublishing(true);
     setError(null);
     try {
@@ -58,7 +59,7 @@ export default function PublishPrompt({ question, placeholder, onPublish, onDone
       <span className="publish-counter">{comment.length}/{POST_COMMENT_MAX_LENGTH}</span>
       <p className={error ? "status error" : "sr-only"} role="alert">{error || ""}</p>
       <div className="publish-actions">
-        <button className="btn-save" onClick={handlePublish} disabled={publishing}>
+        <button className="btn-save" onClick={handlePublish} aria-disabled={publishing ? "true" : undefined}>
           {publishing ? "Publicando..." : "Publicar"}
         </button>
         <button className="btn-publish-cancel" onClick={() => onDone(false)} disabled={publishing}>

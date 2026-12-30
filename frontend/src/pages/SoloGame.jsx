@@ -34,6 +34,8 @@ export default function SoloGame() {
   const [phase, setPhase] = useState(PHASES.GENRE_SELECT);
   const [genres, setGenres] = useState(null);
   const [loadingGenres, setLoadingGenres] = useState(true);
+  const [genresError, setGenresError] = useState(null);     // the genres didn't load: "Reintentar"
+  const [retryingGenres, setRetryingGenres] = useState(false);
   // Empty set = "Todas"
   const [selectedGenres, setSelectedGenres] = useState(new Set());
   const [loading, setLoading] = useState(false);
@@ -50,6 +52,8 @@ export default function SoloGame() {
   // "correct" | "wrong" | "timeout" | "give_up" | null (30s ended without stopping)
   const [answerResult, setAnswerResult] = useState(null);
   const [revealPlaying, setRevealPlaying] = useState(false); // the song plays on the reveal screen
+  const [revealError, setRevealError] = useState(null);      // /game/reveal failed: "Reintentar"
+  const [retryingReveal, setRetryingReveal] = useState(false);
   // A run is every round since "Jugar" until "Terminar partida". The server counts
   // its hits; finishing returns the result to publish.
   const [runActive, setRunActive] = useState(false);
@@ -90,6 +94,11 @@ export default function SoloGame() {
   const mountedRef = useRef(false);     // false once the page unmounted: async work must bail out
   const headingRef = useRef(null);      // the current phase's heading, focused on phase change
   const prevPhaseRef = useRef(PHASES.GENRE_SELECT); // the first render doesn't move the focus
+  const genresGridRef = useRef(null);   // focused once "Reintentar" loads the genres
+  const retryAudioBtnRef = useRef(null); // "Reproducir"
+  // "Reproducir" was pressed and the audio hasn't sounded yet: if it fails
+  // again the focus goes back to the button (it unmounts meanwhile)
+  const audioRetriedRef = useRef(false);
 
   // ── Helpers ──
 
@@ -153,6 +162,39 @@ export default function SoloGame() {
     });
   }, [stopAudio]);
 
+  // Asks the server for the song of a round revealed without an answer. If it
+  // fails the reveal screen shows the error and "Reintentar". Returns whether
+  // it got the song.
+  const fetchReveal = useCallback(async () => {
+    const st = sessionTokenRef.current;
+    if (!st) return false;
+    // "Solo la intro" only had the first seconds: the reveal brings the whole preview
+    const onlyIntro = previewSrc(previewUrlRef.current) !== previewUrlRef.current;
+    const token = getToken();
+    try {
+      const res = await fetch(`${API_URL}/game/reveal?sessionToken=${encodeURIComponent(st)}`, {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      // Not if the player already moved on to another song
+      if (!mountedRef.current || sessionTokenRef.current !== st) return false;
+      setSongInfo(data.song);
+      setRevealError(null);
+      if (onlyIntro && data.previewUrl) {
+        previewUrlRef.current = data.previewUrl;
+        playReveal();
+      }
+      return true;
+    } catch {
+      if (mountedRef.current && sessionTokenRef.current === st) {
+        setRevealError("No se pudo mostrar la canción. Revisá tu conexión y reintentá.");
+      }
+      return false;
+    }
+  }, [playReveal]);
+
   // Reveals the song without an answer. `result` says why (see answerResult).
   const autoReveal = useCallback(async (result = null) => {
     if (resolvedRef.current || !mountedRef.current) return;
@@ -165,28 +207,8 @@ export default function SoloGame() {
     else playReveal();
     setAnswerResult(result);
     setPhase(PHASES.REVEAL);
-    const token = getToken();
-    const st = sessionTokenRef.current;
-    if (!st) return;
-    try {
-      const res = await fetch(`${API_URL}/game/reveal?sessionToken=${encodeURIComponent(st)}`, {
-        method: "POST",
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) throw new Error("Error al revelar la canción");
-      const data = await res.json();
-      if (!mountedRef.current) return;
-      setSongInfo(data.song);
-      // Not if the player already moved on to another song
-      if (onlyIntro && data.previewUrl && sessionTokenRef.current === st) {
-        previewUrlRef.current = data.previewUrl;
-        playReveal();
-      }
-    } catch (err) {
-      if (!mountedRef.current) return;
-      setError(err.message);
-    }
-  }, [clearAllTimers, playReveal]);
+    await fetchReveal();
+  }, [clearAllTimers, playReveal, stopAudio, fetchReveal]);
 
   // Think countdown; when it runs out the song is revealed as a timeout
   const startThinkCountdown = useCallback((remainingMs) => {
@@ -232,6 +254,7 @@ export default function SoloGame() {
   // after the audible part.
   const beginSegment = useCallback((audio) => {
     if (segmentStartRef.current !== null) return; // already counting
+    audioRetriedRef.current = false; // a "Reproducir" retry worked
     if (progressIntervalRef.current) clearInterval(progressIntervalRef.current);
     segmentStartRef.current = Date.now();
 
@@ -371,9 +394,15 @@ export default function SoloGame() {
   // The polite live region says what changed; on the reveal it waits for the song
   useEffect(() => {
     if (phase === PHASES.PLAYING) {
-      setStatusMsg(roundVariant === "normal"
-        ? "Escuchando la canción"
-        : `Escuchando la canción. ${variantById(roundVariant).label}: ${variantById(roundVariant).description}`);
+      // A failed play is said by the alert region; a pause from outside and the
+      // end of the intro only show up visually otherwise
+      if (audioIssue === "paused") setStatusMsg("La canción se pausó. Tocá Reproducir para seguir escuchando.");
+      else if (introOver) setStatusMsg("Se terminó la intro. Presioná PARAR cuando sepas la canción.");
+      else if (audioIssue !== "error") {
+        setStatusMsg(roundVariant === "normal"
+          ? "Escuchando la canción"
+          : `Escuchando la canción. ${variantById(roundVariant).label}: ${variantById(roundVariant).description}`);
+      }
     } else if (phase === PHASES.THINKING) setStatusMsg(`${answerPrompt(roundVariant)} Tenés 30 segundos`);
     else if (phase === PHASES.REVEAL) {
       if (!songInfo) return;
@@ -383,7 +412,17 @@ export default function SoloGame() {
       else if (answerResult === "timeout") setStatusMsg(`Se acabó el tiempo: era ${song}`);
       else setStatusMsg(`La canción era ${song}`);
     } else setStatusMsg("");
-  }, [phase, answerResult, songInfo, roundVariant]);
+  }, [phase, answerResult, songInfo, roundVariant, audioIssue, introOver]);
+
+  // "Reproducir" failed again: it's back, and so is the focus
+  useEffect(() => {
+    if (audioIssue && phase === PHASES.PLAYING && audioRetriedRef.current) {
+      audioRetriedRef.current = false;
+      // Only if the focus is still where the retry left it (not if the player moved on, e.g. to PARAR)
+      const active = document.activeElement;
+      if (!active || active === document.body || active.id === "contenido" || active === headingRef.current) retryAudioBtnRef.current?.focus();
+    }
+  }, [audioIssue, phase]);
 
   // Each phase's heading takes the focus (the button that was pressed is
   // gone). Not on THINKING: AnswerInput focuses its own input there (the
@@ -396,25 +435,32 @@ export default function SoloGame() {
 
   // ── Fetch genres on mount ──
 
+  // Returns whether the genres loaded; if not, the error stays with "Reintentar"
+  const loadGenres = useCallback(async () => {
+    try {
+      const token = getToken();
+      const res = await fetch(`${API_URL}/game/genres`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      if (!mountedRef.current) return false;
+      setGenres(data.genres);
+      setGenresError(null);
+      return true;
+    } catch {
+      if (mountedRef.current) setGenresError("No se pudieron cargar los géneros.");
+      return false;
+    }
+  }, []);
+
   useEffect(() => {
     async function load() {
-      try {
-        const token = getToken();
-        const res = await fetch(`${API_URL}/game/genres`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
-        if (!res.ok) throw new Error();
-        const data = await res.json();
-        if (!mountedRef.current) return;
-        setGenres(data.genres);
-      } catch {
-        if (mountedRef.current) setError("No se pudieron cargar los géneros");
-      } finally {
-        if (mountedRef.current) setLoadingGenres(false);
-      }
+      await loadGenres();
+      if (mountedRef.current) setLoadingGenres(false);
     }
     load();
-  }, []);
+  }, [loadGenres]);
 
   // ── Actions ──
 
@@ -443,6 +489,7 @@ export default function SoloGame() {
   const startRound = (data) => {
     sessionTokenRef.current = data.sessionToken;
     resolvedRef.current = false;
+    setRevealError(null);
     setRoundVariant(data.variant || "normal");
     roundMsRef.current = (data.roundSeconds || PREVIEW_MS / 1000) * 1000;
     listenMsRef.current = (data.listenSeconds || PREVIEW_MS / 1000) * 1000;
@@ -450,6 +497,7 @@ export default function SoloGame() {
   };
 
   const handlePlay = async () => {
+    if (loading) return; // aria-disabled, not disabled: it keeps the focus
     setLoading(true);
     setError(null);
     try {
@@ -491,6 +539,7 @@ export default function SoloGame() {
   const handleStop = () => {
     clearAllTimers();
     setAudioIssue(null);
+    audioRetriedRef.current = false;
     // Pause (don't destroy) the audio so "Seguir escuchando" can resume it
     pausedRef.current = true;
     if (segmentStartRef.current !== null) {
@@ -520,6 +569,10 @@ export default function SoloGame() {
   // "Reproducir" after the listening audio failed or was paused from outside:
   // retried from the click so the browser lets it play
   const handleRetryAudio = () => {
+    // The button unmounts: the focus waits on the heading (and comes back to
+    // the button if it fails again)
+    audioRetriedRef.current = true;
+    headingRef.current?.focus();
     setAudioIssue(null);
     const audio = audioRef.current;
     if (audio) startListening(audio);
@@ -589,9 +642,12 @@ export default function SoloGame() {
   });
 
   const handleNextSong = async () => {
+    if (loading) return; // aria-disabled, not disabled: it keeps the focus
     clearAllTimers();
     stopAudio();
-    sessionTokenRef.current = null;
+    // The round's token stays until the next song arrives (startRound replaces
+    // it): if this fails, the reveal's "Reintentar" still has it, and a reveal
+    // still in flight shows this round's song; once replaced, it's ignored
     setAudioIssue(null);
     setLoading(true);
     setError(null);
@@ -634,8 +690,30 @@ export default function SoloGame() {
     } else audio.pause();
   };
 
+  // "Reintentar" after /game/reveal failed: it stays (aria-disabled) while it
+  // retries; with the song, the focus goes to the heading
+  const handleRetryReveal = async () => {
+    if (retryingReveal) return;
+    setRetryingReveal(true);
+    const ok = await fetchReveal();
+    if (!mountedRef.current) return;
+    setRetryingReveal(false);
+    if (ok) headingRef.current?.focus();
+  };
+
+  // Same for the genres: with them loaded, the focus goes to their group
+  const handleRetryGenres = async () => {
+    if (retryingGenres) return;
+    setRetryingGenres(true);
+    const ok = await loadGenres();
+    if (!mountedRef.current) return;
+    setRetryingGenres(false);
+    if (ok) genresGridRef.current?.focus();
+  };
+
   // Ends the run: the server saves it and returns the result to offer publishing it
   const handleFinish = async () => {
+    if (finishing) return; // aria-disabled, not disabled: it keeps the focus if it fails
     clearAllTimers();
     stopAudio();
     setFinishing(true);
@@ -657,6 +735,10 @@ export default function SoloGame() {
       if (data.result) {
         setFinishedResult(data.result);
         setPhase(PHASES.FINISHED);
+      } else {
+        // Nothing to publish: back to (or still on) the genre screen, whose
+        // "Terminar partida" is gone; there the phase effect may not move the focus
+        headingRef.current?.focus();
       }
     } catch (err) {
       if (mountedRef.current) setError(err.message);
@@ -671,6 +753,7 @@ export default function SoloGame() {
     setAudioIssue(null);
     setPhase(PHASES.GENRE_SELECT);
     setSongInfo(null);
+    setRevealError(null);
     sessionTokenRef.current = null;
     previewUrlRef.current = null;
     setPreviewUrl(null);
@@ -711,10 +794,12 @@ export default function SoloGame() {
             )}
 
             {runActive && (
-              <button className="btn game-btn-rindo" onClick={handleFinish} disabled={finishing}>
+              <button className="btn game-btn-rindo" onClick={handleFinish} aria-disabled={finishing ? "true" : undefined}>
                 {finishing ? "Terminando..." : "Terminar partida"}
               </button>
             )}
+
+            <p role="alert" className="sr-only">{genresError && !retryingGenres ? genresError : ""}</p>
 
             {loadingGenres ? (
               <div className="game-loading-spinner" role="status"><span className="sr-only">Cargando categorías…</span></div>
@@ -738,7 +823,7 @@ export default function SoloGame() {
                 </div>
                 {variantById(variant).rule && <p className="variant-hint">{variantById(variant).rule}</p>}
                 <p className="game-genres-label" id={genresLabelId}>Elegí uno o más géneros:</p>
-                <div className="game-genres-grid" role="group" aria-labelledby={genresLabelId}>
+                <div className="game-genres-grid" role="group" aria-labelledby={genresLabelId} ref={genresGridRef} tabIndex={-1}>
                   <button
                     type="button"
                     className={`game-genre-card${selectedGenres.size === 0 ? " game-genre-selected" : ""}`}
@@ -759,10 +844,23 @@ export default function SoloGame() {
                     </button>
                   ))}
                 </div>
+                {genresError && (
+                  <>
+                    <p className="auth-error" aria-hidden="true">{genresError}</p>
+                    <button
+                      type="button"
+                      className="btn game-btn-rindo"
+                      onClick={handleRetryGenres}
+                      aria-disabled={retryingGenres ? "true" : undefined}
+                    >
+                      {retryingGenres ? "Reintentando…" : "Reintentar"}
+                    </button>
+                  </>
+                )}
                 <button
                   className="btn btn-record"
                   onClick={handlePlay}
-                  disabled={loading}
+                  aria-disabled={loading ? "true" : undefined}
                   style={{ marginTop: "1rem" }}
                 >
                   {loading ? "Cargando..." : "Jugar"}
@@ -784,9 +882,9 @@ export default function SoloGame() {
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
-            <h2 className="game-prompt" ref={headingRef} tabIndex={-1}>
+            <h1 className="game-prompt" ref={headingRef} tabIndex={-1}>
               {introOver ? "Se terminó la intro: presioná PARAR cuando sepas la canción" : "Escuchando... presioná PARAR cuando sepas la canción"}
-            </h2>
+            </h1>
             {roundVariant !== "normal" && (
               <p className="variant-hint">
                 <span aria-hidden="true">{variantById(roundVariant).emoji} </span>
@@ -805,7 +903,7 @@ export default function SoloGame() {
               <p className="auth-error" aria-hidden="true">No se pudo reproducir la canción.</p>
             )}
             {audioIssue && (
-              <button type="button" className="btn btn-record" onClick={handleRetryAudio}>Reproducir</button>
+              <button type="button" className="btn btn-record" onClick={handleRetryAudio} ref={retryAudioBtnRef}>Reproducir</button>
             )}
             <button className="btn game-btn-parar" onClick={handleStop}>PARAR</button>
           </>
@@ -820,7 +918,7 @@ export default function SoloGame() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <h2 className="game-prompt" ref={headingRef} tabIndex={-1}>{answerPrompt(roundVariant)}</h2>
+            <h1 className="game-prompt" ref={headingRef} tabIndex={-1}>{answerPrompt(roundVariant)}</h1>
             <div className="game-replay">
               <TimerBar
                 percent={thinkTime}
@@ -876,12 +974,12 @@ export default function SoloGame() {
                   </svg>
                 </div>
               )}
-              <h2 className="game-congrats" ref={headingRef} tabIndex={-1}>
+              <h1 className="game-congrats" ref={headingRef} tabIndex={-1}>
                 {answerResult === "correct" && "¡Correcto!"}
                 {answerResult === "wrong" && "Incorrecto"}
                 {answerResult === "timeout" && "Incorrecto: se acabó el tiempo"}
                 {(answerResult === "give_up" || answerResult === null) && "La canción era:"}
-              </h2>
+              </h1>
             </div>
 
             {answerResult === "correct" && answerMethod === "hum" && (
@@ -893,6 +991,21 @@ export default function SoloGame() {
                   ? (guess ? `Por tu tarareo escuchamos: ${guess.title} — ${guess.artist}` : "No reconocimos tu tarareo")
                   : guess && `Respondiste: ${guessText(guess)}`}
               </p>
+            )}
+
+            <p role="alert" className="sr-only">{revealError && !retryingReveal ? revealError : ""}</p>
+            {!songInfo && revealError && (
+              <>
+                <p className="auth-error" aria-hidden="true">{revealError}</p>
+                <button
+                  type="button"
+                  className="btn game-btn-rindo"
+                  onClick={handleRetryReveal}
+                  aria-disabled={retryingReveal ? "true" : undefined}
+                >
+                  {retryingReveal ? "Reintentando…" : "Reintentar"}
+                </button>
+              </>
             )}
 
             {songInfo && (
@@ -924,13 +1037,13 @@ export default function SoloGame() {
             </button>
 
             <div className="game-solo-actions">
-              <button className="btn btn-record" onClick={handleNextSong} disabled={loading}>
+              <button className="btn btn-record" onClick={handleNextSong} aria-disabled={loading ? "true" : undefined}>
                 {loading ? "Cargando..." : "Siguiente canción"}
               </button>
               <button className="btn game-btn-rindo" onClick={handleChangeGenre}>
                 Cambiar géneros o variante
               </button>
-              <button className="btn game-btn-rindo" onClick={handleFinish} disabled={finishing}>
+              <button className="btn game-btn-rindo" onClick={handleFinish} aria-disabled={finishing ? "true" : undefined}>
                 {finishing ? "Terminando..." : "Terminar partida"}
               </button>
             </div>

@@ -14,6 +14,7 @@ export default function PostReactions({ postId, initial }) {
   const [error, setError] = useState(null);
 
   const handleClick = async (key) => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -35,7 +36,8 @@ export default function PostReactions({ postId, initial }) {
             key={key}
             className={`post-reaction ${mine ? "post-reaction-mine" : ""}`}
             onClick={() => handleClick(key)}
-            disabled={busy}
+            // aria-disabled (not disabled) so the pressed button keeps focus while it saves.
+            aria-disabled={busy ? "true" : undefined}
             title={mine ? `${label} (tocá para sacarla)` : label}
             aria-pressed={mine}
             aria-label={`${label}${count ? `, ${count}` : ""}`}

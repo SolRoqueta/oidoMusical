@@ -52,6 +52,9 @@ export default function AnswerInput({
   const unmountedRef = useRef(false);
   const startingRef = useRef(false);
   const startedAtRef = useRef(0);
+  // The box had the focus when the answer was sent: it's disabled while the
+  // server checks it (the focus drops), so it gets it back if the round goes on
+  const refocusInputRef = useRef(false);
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -118,8 +121,19 @@ export default function AnswerInput({
 
   const pick = (r) => {
     if (disabled) return;
+    refocusInputRef.current = document.activeElement === inputRef.current;
     onPick(r);
   };
+
+  // The check failed (still mounted, not busy anymore): back to the box,
+  // unless the player already moved the focus somewhere else
+  useEffect(() => {
+    if (disabled || !refocusInputRef.current) return;
+    refocusInputRef.current = false;
+    const active = document.activeElement;
+    // (App's <main id="contenido" tabIndex={-1}> takes it on a click in an empty area)
+    if (!active || active === document.body || active.id === "contenido" || active === inputRef.current) inputRef.current?.focus();
+  }, [disabled]);
 
   const handleKeyDown = (e) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -175,7 +189,8 @@ export default function AnswerInput({
 
   const startHum = async () => {
     // A second click while the mic permission is pending would open another stream
-    if (startingRef.current || recorderRef.current) return;
+    // (aria-disabled, not disabled, while starting or busy: the button keeps the focus)
+    if (busy || startingRef.current || recorderRef.current) return;
     setHumError(null);
     if (typeof window.MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       setHumError("Tu navegador no soporta la grabación de audio.");
@@ -347,7 +362,12 @@ export default function AnswerInput({
               <span aria-hidden="true">⏹ </span>Listo, enviar tarareo
             </button>
           ) : (
-            <button type="button" className="btn btn-record answer-hum-btn" onClick={startHum} disabled={busy || starting}>
+            <button
+              type="button"
+              className="btn btn-record answer-hum-btn"
+              onClick={startHum}
+              aria-disabled={busy || starting ? "true" : undefined}
+            >
               <span aria-hidden="true">🎤 </span>Tararear
             </button>
           )}

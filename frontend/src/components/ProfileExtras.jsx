@@ -19,6 +19,7 @@ export default function ProfileExtras({ extras, emptyText }) {
   }, [audio]);
 
   const togglePreview = async (song) => {
+    if (loadingId === song.id) return;
     setPreviewError(null);
     const requestId = ++requestRef.current;
     if (playingId === song.id) {
@@ -80,7 +81,8 @@ export default function ProfileExtras({ extras, emptyText }) {
                   type="button"
                   className="profile-extras-play"
                   onClick={() => togglePreview(s)}
-                  disabled={loadingId === s.id}
+                  // aria-disabled (not disabled) so the button keeps focus while the preview loads.
+                  aria-disabled={loadingId === s.id ? "true" : undefined}
                   title={playingId === s.id ? "Pausar" : "Escuchar preview"}
                   aria-label={playingId === s.id ? "Pausar" : "Escuchar preview"}
                 >

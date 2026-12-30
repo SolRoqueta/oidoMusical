@@ -9,7 +9,14 @@ export default function VariantAnswer({ variant, onPick, onHum, humEnabled, busy
       <div className="answer-box">
         <div className="variant-decades" role="group" aria-label="Década">
           {DECADES.map((d) => (
-            <button key={d} type="button" className="btn variant-decade-btn" onClick={() => onPick(d)} disabled={busy}>
+            // aria-disabled (not disabled) so the pressed decade keeps the focus while it's checked
+            <button
+              key={d}
+              type="button"
+              className="btn variant-decade-btn"
+              onClick={() => { if (!busy) onPick(d); }}
+              aria-disabled={busy ? "true" : undefined}
+            >
               {decadeLabel(d)}
             </button>
           ))}

@@ -227,6 +227,7 @@ export default function Game() {
   const [confirmLeave, setConfirmLeave] = useState(null);  // "close" | "forfeit" being confirmed
   const [pendingNav, setPendingNav] = useState(null);      // in-app link held until the leave is confirmed
   const [autoplayBlocked, setAutoplayBlocked] = useState(false); // the browser blocked the round's audio
+  const [audioFailed, setAudioFailed] = useState(false); // the round's audio couldn't load: the round goes on silent
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
@@ -253,6 +254,7 @@ export default function Game() {
   const humClipIdRef = useRef(null);  // the clip being loaded or shown; a late response for another is dropped
   const blockedAudioRef = useRef(null); // { audio, startedAt, offsetMs, listenMs } of the blocked round audio
   const lateAudioRef = useRef(null);    // blocked audio played after its window: the round clock doesn't cut it
+  const failedAudioRef = useRef(null);  // { url, startedAt, offsetMs } of the round audio that failed to load
 
   // In person, the song only plays on the creator's device
   const canHearAudio = useCallback(() => {
@@ -278,6 +280,8 @@ export default function Game() {
     stopGameAudio();
     blockedAudioRef.current = null;
     setAutoplayBlocked(false);
+    failedAudioRef.current = null;
+    setAudioFailed(false);
     audioRef.current = null;
     setHumAudioPlaying(false);
   }, []);
@@ -346,20 +350,29 @@ export default function Game() {
   // Plays the preview starting at `offset` seconds (used to resume after
   // "Seguir escuchando"). The round never lasts more than its length (30s),
   // and the audio stops after the audible part ("Solo la intro": 3s).
-  const playPreview = useCallback((url, offset = 0) => {
+  // `clockFrom` (retrying a failed load): when the round clock started at `offset`;
+  // the clock keeps that reference instead of starting when the audio loads.
+  const playPreview = useCallback((url, offset = 0, clockFrom = null) => {
     stopGameAudio();
     audioRef.current = null;
     blockedAudioRef.current = null;
     lateAudioRef.current = null;
     setAutoplayBlocked(false);
+    failedAudioRef.current = null;
+    setAudioFailed(false);
     const roundMs = roundMsRef.current;
     const listenMs = listenMsRef.current;
     const offsetMs = Math.max(offset, 0) * 1000;
-    setProgress(Math.min((offsetMs / roundMs) * 100, 100));
-    if (offsetMs >= roundMs) return;
+    const nowMs = offsetMs + (clockFrom === null ? 0 : Date.now() - clockFrom);
+    setProgress(Math.min((nowMs / roundMs) * 100, 100));
+    if (nowMs >= roundMs) return;
 
+    let clockStart = clockFrom; // when the round clock (progress bar) was at offsetMs
+    let clockRunning = false;
     const runProgress = (audio) => {
-      const startTime = Date.now();
+      if (clockStart === null) clockStart = Date.now();
+      const startTime = clockStart;
+      clockRunning = true;
       if (progressIntervalRef.current) clearInterval(progressIntervalRef.current);
       progressIntervalRef.current = setInterval(() => {
         const listened = offsetMs + (Date.now() - startTime);
@@ -375,10 +388,12 @@ export default function Game() {
     };
 
     // In person, devices other than the creator's only show the progress bar
-    if (!canHearAudio() || offsetMs >= listenMs) {
+    if (!canHearAudio() || (clockFrom === null && offsetMs >= listenMs)) {
       runProgress(null);
       return;
     }
+    // Retrying: the round clock keeps going while the audio loads
+    if (clockFrom !== null) runProgress(null);
 
     const audio = new Audio(previewSrc(url));
     audioRef.current = audio;
@@ -390,8 +405,15 @@ export default function Game() {
     audio.addEventListener("canplaythrough", () => {
       // The round may have moved on (someone stopped) before the audio loaded
       if (gameAudio.current !== audio) return;
-      if (offsetMs > 0) audio.currentTime = offsetMs / 1000;
-      const startedAt = Date.now();
+      // Retried past the audible part ("Solo la intro"): play the part that was
+      // missed, like handleUnblockAudio; the round clock doesn't cut it.
+      const atMs = offsetMs + (clockStart === null ? 0 : Date.now() - clockStart);
+      if (atMs >= roundMsRef.current) return; // the round ran out while it loaded
+      const late = atMs >= listenMs;
+      if (late) lateAudioRef.current = audio;
+      const fromMs = late ? offsetMs : atMs;
+      if (fromMs > 0) audio.currentTime = fromMs / 1000;
+      const startedAt = clockStart ?? Date.now();
       audio.play().catch((err) => {
         if (err?.name !== "NotAllowedError" || gameAudio.current !== audio) return;
         blockedAudioRef.current = { audio, startedAt, offsetMs, listenMs };
@@ -400,12 +422,17 @@ export default function Game() {
       runProgress(audio);
     }, { once: true });
 
+    // The audio couldn't load: say so and keep the round clock going without it
+    // (PARAR still works), with a way to try loading it again.
     audio.addEventListener("error", () => {
-      clearAllTimers();
+      if (gameAudio.current !== audio) return;
+      if (!clockRunning) runProgress(null);
+      failedAudioRef.current = { url, startedAt: clockStart, offsetMs };
+      setAudioFailed(true);
     }, { once: true });
 
     audio.load();
-  }, [clearAllTimers, canHearAudio]);
+  }, [canHearAudio]);
 
   // Countdown bar for the THINKING phase. `remainingMs` < THINK_MS when
   // syncing after a reconnect.
@@ -463,6 +490,14 @@ export default function Game() {
       blockedAudioRef.current = late ? blocked : { ...blocked, startedAt: Date.now(), offsetMs: atMs };
       setAutoplayBlocked(true);
     });
+  };
+
+  // Load the failed round audio again, where the round is now
+  const handleRetryAudio = () => {
+    const failed = failedAudioRef.current;
+    phaseHeadingRef.current?.focus();
+    if (!failed) return;
+    playPreview(failed.url, failed.offsetMs / 1000, failed.startedAt);
   };
 
   const toggleReveal = () => {
@@ -1378,6 +1413,9 @@ export default function Game() {
           )}
         </div>
 
+        {/* Page heading for the phases whose own heading is an h2 (lobby and "left" show a visible h1) */}
+        {phase !== PHASES.LOBBY && phase !== PHASES.LEFT && <h1 className="sr-only">Adiviná la Canción</h1>}
+
         {/* CONNECTING */}
         {phase === PHASES.CONNECTING && (
           <>
@@ -1579,6 +1617,12 @@ export default function Game() {
               <div className="game-autoplay-blocked">
                 <p className="game-autoplay-text" aria-hidden="true">Tu navegador no dejó reproducir la canción.</p>
                 <button type="button" className="btn btn-record" onClick={handleUnblockAudio}>Tocá para escuchar</button>
+              </div>
+            )}
+            {audioFailed && (
+              <div className="game-autoplay-blocked">
+                <p className="game-autoplay-text" aria-hidden="true">No se pudo cargar la canción. La ronda sigue sin audio.</p>
+                <button type="button" className="btn btn-record" onClick={handleRetryAudio}>Reintentar la canción</button>
               </div>
             )}
             <div className="game-replay">
@@ -1944,7 +1988,9 @@ export default function Game() {
         <p className="sr-only" role="alert">
           {autoplayBlocked && phase === PHASES.PLAYING
             ? "Tu navegador no dejó reproducir la canción. Usá el botón Tocá para escuchar."
-            : ""}
+            : audioFailed && phase === PHASES.PLAYING
+              ? "No se pudo cargar la canción. La ronda sigue sin audio. Usá el botón Reintentar la canción para cargarla de nuevo."
+              : ""}
         </p>
 
         {/* Game events for screen readers (always mounted live region) */}

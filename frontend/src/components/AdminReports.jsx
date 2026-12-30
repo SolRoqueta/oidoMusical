@@ -19,6 +19,7 @@ async function adminFetch(token, path, options = {}) {
 export default function AdminReports({ token }) {
   const [reports, setReports] = useState(null);
   const [error, setError] = useState(null);
+  const [loadError, setLoadError] = useState(null);
   const [busyKey, setBusyKey] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
@@ -27,16 +28,29 @@ export default function AdminReports({ token }) {
   // Index of the report to focus after one is removed from the list.
   const pendingFocus = useRef(null);
   const [itemToDelete, setItemToDelete] = useState(null);
+  const requestIdRef = useRef(0);
 
-  const load = useCallback(async () => {
+  // Resolves true when the list loaded; a newer request makes the older one a no-op.
+  const load = useCallback(async (announce = false) => {
+    const requestId = ++requestIdRef.current;
     setRefreshing(true);
+    setStatusMsg(announce ? "Actualizando…" : "");
+    // A manual refresh/retry starts over: an old Borrar/Descartar error no longer applies.
+    if (announce) setError(null);
     try {
-      setReports(await adminFetch(token, "/admin/reports"));
-      setError(null);
+      const data = await adminFetch(token, "/admin/reports");
+      if (requestId !== requestIdRef.current) return false;
+      setReports(data);
+      setLoadError(null);
+      if (announce) setStatusMsg("Actualizado");
+      return true;
     } catch (e) {
-      setError(e.message);
+      if (requestId !== requestIdRef.current) return false;
+      setLoadError(e.message === "Failed to fetch" ? "No se pudieron cargar los reportes. Revisá tu conexión." : e.message);
+      setStatusMsg("");
+      return false;
     } finally {
-      setRefreshing(false);
+      if (requestId === requestIdRef.current) setRefreshing(false);
     }
   }, [token]);
 
@@ -51,6 +65,13 @@ export default function AdminReports({ token }) {
     const next = index >= 0 ? itemRefs.current.get(`${reports[index].targetType}-${reports[index].targetId}`) : null;
     (next || headingRef.current)?.focus();
   }, [reports]);
+
+  // The button stays mounted (and the error visible) until the retry succeeds;
+  // then it unmounts, so the focus goes to the heading first.
+  const retry = async () => {
+    if (refreshing) return;
+    if (await load(true)) headingRef.current?.focus();
+  };
 
   // Clear first so repeating the same message is announced again.
   const announce = (msg) => {
@@ -87,18 +108,26 @@ export default function AdminReports({ token }) {
         <button
           type="button"
           className="admin-btn admin-btn-edit"
-          onClick={load}
+          onClick={() => !refreshing && load(true)}
           title="Actualizar"
           aria-label="Actualizar reportes"
           aria-busy={refreshing}
-          disabled={refreshing}
+          aria-disabled={refreshing || undefined}
         >
           <span aria-hidden="true">↻</span>
         </button>
       </div>
       <p className="sr-only" role="status">{statusMsg}</p>
-      <div role="alert">{error && <p className="auth-error">{error}</p>}</div>
-      {reports === null && !error && <p className="status loading">Cargando reportes...</p>}
+      <div role="alert">
+        {error && <p className="auth-error">{error}</p>}
+        {loadError && <p className="auth-error">{loadError}</p>}
+      </div>
+      {loadError && (
+        <button type="button" className="admin-btn admin-btn-edit admin-report-btn" onClick={retry} aria-disabled={refreshing || undefined}>
+          {refreshing ? "Reintentando…" : "Reintentar"}
+        </button>
+      )}
+      {reports === null && !loadError && <p className="status loading">Cargando reportes...</p>}
       {reports?.length === 0 && <p className="status">No hay reportes pendientes.</p>}
       {reports?.length > 0 && (
         <ul className="admin-report-list">
