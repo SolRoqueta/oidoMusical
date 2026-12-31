@@ -16,11 +16,21 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
   // index -> "ask" (prompt open) | "published" | "dismissed"
   const [publishState, setPublishState] = useState({});
   const [starting, setStarting] = useState(false);
+  const [elapsed, setElapsed] = useState(0); // seconds since the mic went live
   const mediaRecorder = useRef(null);
   const chunks = useRef([]);
   const streamRef = useRef(null);
   const startingRef = useRef(false);
   const unmounted = useRef(false);
+
+  // Visible recording clock: a non-audio cue that the mic is live.
+  useEffect(() => {
+    if (!recording) return;
+    setElapsed(0);
+    const started = Date.now();
+    const id = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 250);
+    return () => clearInterval(id);
+  }, [recording]);
 
   useEffect(() => {
     unmounted.current = false;
@@ -117,7 +127,7 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        setError(typeof errData.detail === "string" ? errData.detail : "Error del servidor. Intentá de nuevo.");
+        setError(typeof errData.detail === "string" ? errData.detail : "Algo falló de nuestro lado. Probá de nuevo en un rato.");
         return;
       }
       const data = await res.json();
@@ -125,7 +135,7 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
       // /recognize already logged the match, so the top of the day may have changed.
       if (data.found) onRecognized?.();
     } catch {
-      setError("Error al enviar el audio. Verifica que el backend esté corriendo.");
+      setError("No pudimos enviar tu grabación. Revisá tu conexión y probá de nuevo.");
     } finally {
       setLoading(false);
     }
@@ -139,12 +149,27 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
     onHistoryUpdate?.();
   }, [onHistoryUpdate, saved]);
 
+  const announcement = recording
+    ? "Grabando. Te escucho."
+    : loading
+      ? "Buscando tu canción."
+      : error
+        ? error
+        : results
+          ? results.found
+            ? results.songs.length === 1
+              ? `¡Es esta! ${results.songs[0].title}, de ${results.songs[0].artist}.`
+              : `Encontré ${results.songs.length} canciones posibles.`
+            : "Esta no la pude reconocer. Probá otra vez."
+          : "";
+
   return (
     <div className="recorder">
+      <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
       <div className="recorder-controls">
         {!recording ? (
           <button className="btn btn-record" onClick={startRecording} disabled={loading || starting}>
-            Tararear
+            {results && !results.found ? "Probar de nuevo" : "Tararear"}
           </button>
         ) : (
           <button className="btn btn-stop" onClick={stopRecording}>
@@ -153,7 +178,15 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
         )}
       </div>
 
-      {recording && <p className="status recording">Escuchando... tararea la canción</p>}
+      {recording && (
+        <p className="status recording recorder-live">
+          <span className="recorder-live-dot" aria-hidden="true" />
+          <span>Te escucho… tarareá la parte que más te acordás</span>
+          <span className="recorder-clock" aria-hidden="true">
+            {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
+          </span>
+        </p>
+      )}
 
       {audioUrl && (
         <div className="playback">
@@ -162,17 +195,26 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
         </div>
       )}
 
-      {loading && <p className="status loading">Analizando audio...</p>}
+      {loading && (
+        <div className="recorder-searching">
+          <span className="recorder-searching-bars" aria-hidden="true">
+            <span /><span /><span /><span /><span />
+          </span>
+          <span className="status loading">Buscando tu canción…</span>
+        </div>
+      )}
       {error && <p className="status error">{error}</p>}
 
       {results && (
         <div className="results">
           {results.found ? (
             <>
-              <h2>Resultados</h2>
+              <h2 className="results-heading">
+                {results.songs.length === 1 ? "¡Es esta!" : "¿Es alguna de estas?"}
+              </h2>
               <ul className="song-list">
                 {results.songs.map((song, i) => (
-                  <li key={i} className="song-item">
+                  <li key={i} className="song-item" style={{ "--i": i }}>
                     <span className="song-title">{song.title}</span>
                     <span className="song-artist">{song.artist}</span>
                     {song.album && <span className="song-album">{song.album}</span>}
@@ -243,7 +285,13 @@ export default function AudioRecorder({ onHistoryUpdate, onPublished, onRecogniz
               </ul>
             </>
           ) : (
-            <p className="status">No se encontraron coincidencias. Intenta de nuevo.</p>
+            <div className="results-miss">
+              <p className="results-miss-title">Esta no la pude reconocer</p>
+              <p className="results-miss-hint">
+                Probá otra vez, más cerca del micrófono y unos segundos más.
+                Si podés, buscá un lugar con menos ruido.
+              </p>
+            </div>
           )}
         </div>
       )}

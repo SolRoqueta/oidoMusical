@@ -21,7 +21,7 @@ export default function Home() {
       <aside className="home-side">
         <div className="main-panel">
           <h1>OidoMusical</h1>
-          <p className="subtitle">Tararea una canción y descubre su nombre</p>
+          <p className="subtitle">Tarareá una canción y descubrí cómo se llama</p>
           <AudioRecorder
             onHistoryUpdate={handleHistoryUpdate}
             onPublished={handlePublished}

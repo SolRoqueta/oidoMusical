@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import AdminReports from "../components/AdminReports";
 
@@ -138,13 +138,16 @@ export default function Admin() {
                       <input
                         className="admin-edit-input"
                         value={editForm.username}
+                        aria-label="Nombre de usuario"
                         onChange={(e) => setEditForm({ ...editForm, username: e.target.value })}
                       />
                     </td>
                     <td>
                       <input
                         className="admin-edit-input"
+                        type="email"
                         value={editForm.email}
+                        aria-label="Email"
                         onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
                       />
                     </td>
@@ -153,6 +156,7 @@ export default function Admin() {
                         <select
                           className="admin-edit-input"
                           value={editForm.role}
+                          aria-label="Rol"
                           onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
                         >
                           <option value="user">user</option>
@@ -179,7 +183,19 @@ export default function Admin() {
                 ) : (
                   <>
                     <td>{u.id}</td>
-                    <td>{u.username}</td>
+                    <td>
+                      {u.role !== "admin" ? (
+                        <Link
+                          to={`/admin/user/${u.id}`}
+                          className="admin-user-link"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {u.username}
+                        </Link>
+                      ) : (
+                        u.username
+                      )}
+                    </td>
                     <td>{u.email}</td>
                     <td><span className={`admin-role ${u.role}`}>{u.role}</span></td>
                     <td>{formatDate(u.createdAt)}</td>

@@ -69,8 +69,16 @@ function App() {
           ) : (
             <span className="navbar-title">OidoMusical</span>
           )}
-          <div className="theme-switch" onClick={() => setDark((d) => !d)} title={dark ? "Modo claro" : "Modo oscuro"}>
-            <div className={`theme-switch-track ${dark ? "dark" : ""}`}>
+          <button
+            type="button"
+            className="theme-switch"
+            role="switch"
+            aria-checked={dark}
+            aria-label="Modo oscuro"
+            onClick={() => setDark((d) => !d)}
+            title={dark ? "Modo claro" : "Modo oscuro"}
+          >
+            <span className={`theme-switch-track ${dark ? "dark" : ""}`} aria-hidden="true">
               <span className="theme-switch-icon sun">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
                   <circle cx="12" cy="12" r="5" />
@@ -82,9 +90,9 @@ function App() {
                   <path d="M21 12.79A9 9 0 1111.21 3a7 7 0 009.79 9.79z" />
                 </svg>
               </span>
-              <div className="theme-switch-thumb" />
-            </div>
-          </div>
+              <span className="theme-switch-thumb" />
+            </span>
+          </button>
         </div>
       </nav>
       <Routes>

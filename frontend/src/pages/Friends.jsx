@@ -149,6 +149,7 @@ export default function Friends() {
                   type="text"
                   className="friends-search-input"
                   placeholder="Filtrar por nombre de usuario..."
+                  aria-label="Filtrar por nombre de usuario"
                   value={userFilter}
                   onChange={(e) => setUserFilter(e.target.value)}
                 />
@@ -198,7 +199,7 @@ export default function Friends() {
             {tab === "friends" && (
               <div className="friends-list">
                 {friends.length === 0 ? (
-                  <p className="admin-history-empty">No tienes amigos aun. Busca usuarios para agregar.</p>
+                  <p className="admin-history-empty">Todavía no tenés amigos. Buscá usuarios para agregarlos.</p>
                 ) : (
                   friends.map((friend) => (
                     <div key={friend.id} className="friends-list-item">
@@ -227,7 +228,7 @@ export default function Friends() {
             {tab === "requests" && (
               <div className="friends-list">
                 {requests.length === 0 ? (
-                  <p className="admin-history-empty">No tienes solicitudes pendientes.</p>
+                  <p className="admin-history-empty">No tenés solicitudes pendientes.</p>
                 ) : (
                   requests.map((req) => (
                     <div key={req.id} className="friends-list-item">

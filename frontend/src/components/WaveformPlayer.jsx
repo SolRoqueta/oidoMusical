@@ -95,15 +95,43 @@ export default function WaveformPlayer({ src }) {
     const audio = audioRef.current;
     if (!audio) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    const x = (e.clientX - rect.left) / rect.width;
+    seekTo((e.clientX - rect.left) / rect.width);
+  };
+
+  // Seek to a fraction (0–1) of the recording; ignored until the length is known.
+  const seekTo = (fraction) => {
+    const audio = audioRef.current;
+    if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+    const x = Math.min(1, Math.max(0, fraction));
     audio.currentTime = x * audio.duration;
     setProgress(x);
     setCurrentTime(audio.currentTime);
   };
 
+  // Keyboard seeking: arrows move 5 s, Home/End jump to the edges.
+  const handleBarKeyDown = (e) => {
+    const step = duration > 0 ? 5 / duration : 0.1;
+    const moves = {
+      ArrowRight: progress + step,
+      ArrowUp: progress + step,
+      ArrowLeft: progress - step,
+      ArrowDown: progress - step,
+      Home: 0,
+      End: 1,
+    };
+    if (!(e.key in moves)) return;
+    e.preventDefault();
+    seekTo(moves[e.key]);
+  };
+
   return (
     <div className="waveform-player">
-      <button className="wf-play-btn" onClick={togglePlay}>
+      <button
+        type="button"
+        className="wf-play-btn"
+        onClick={togglePlay}
+        aria-label={playing ? "Pausar grabación" : "Reproducir grabación"}
+      >
         {playing ? (
           <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
             <rect x="6" y="5" width="4" height="14" rx="1" />
@@ -117,7 +145,18 @@ export default function WaveformPlayer({ src }) {
       </button>
 
       <div className="wf-body">
-        <div className="wf-bars" onClick={handleBarClick}>
+        <div
+          className="wf-bars"
+          onClick={handleBarClick}
+          onKeyDown={handleBarKeyDown}
+          role="slider"
+          tabIndex={0}
+          aria-label="Posición de la grabación"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(duration) || 0}
+          aria-valuenow={Math.round(currentTime)}
+          aria-valuetext={`${formatTime(currentTime)} de ${formatTime(duration)}`}
+        >
           {waveform
             ? waveform.map((h, i) => {
                 const played = i / BAR_COUNT < progress;

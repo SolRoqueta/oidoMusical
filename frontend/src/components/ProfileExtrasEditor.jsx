@@ -62,6 +62,7 @@ function SearchPicker({ label, placeholder, selected, onChange, search, renderIt
             type="text"
             className="auth-input"
             placeholder={placeholder}
+            aria-label={placeholder}
             value={query}
             maxLength={100}
             onChange={(e) => setQuery(e.target.value)}

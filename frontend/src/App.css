@@ -288,6 +288,116 @@ h1 {
   color: var(--error);
 }
 
+/* === Recorder delight: live clock, searching, found, miss === */
+.recorder-live {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.recorder-live-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: recorder-dot 1.5s ease-in-out infinite;
+}
+
+@keyframes recorder-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.75); }
+}
+
+.recorder-clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  padding: 0.1rem 0.6rem;
+  border-radius: 50px;
+  border: 1px solid currentColor;
+}
+
+.recorder-searching {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.recorder-searching .status {
+  margin: 0;
+}
+
+/* Five bars passing a beat left to right: the product "listening back" */
+.recorder-searching-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 28px;
+}
+
+.recorder-searching-bars span {
+  width: 5px;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #e8a0c4, #c4a0e8);
+  transform-origin: bottom;
+  animation: recorder-search 1.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.recorder-searching-bars span:nth-child(2) { animation-delay: 0.1s; }
+.recorder-searching-bars span:nth-child(3) { animation-delay: 0.2s; }
+.recorder-searching-bars span:nth-child(4) { animation-delay: 0.3s; }
+.recorder-searching-bars span:nth-child(5) { animation-delay: 0.4s; }
+
+@keyframes recorder-search {
+  0%, 100% { transform: scaleY(0.25); }
+  35% { transform: scaleY(1); }
+}
+
+.results-heading {
+  animation: results-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes results-pop {
+  from { opacity: 0; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.results .song-item {
+  animation: results-rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(0.12s + var(--i, 0) * 0.08s);
+}
+
+@keyframes results-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.results-miss {
+  text-align: center;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  padding: 1rem 1.25rem;
+  box-shadow: 0 2px 8px var(--card-shadow);
+  animation: results-rise 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.results-miss-title {
+  margin: 0 0 0.35rem;
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.results-miss-hint {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  text-wrap: pretty;
+}
+
 /* === Results === */
 .results {
   width: 100%;
@@ -1473,12 +1583,12 @@ h1 {
 }
 
 .game-result-icon.correct {
-  background: rgba(72, 187, 120, 0.15);
+  background: color-mix(in srgb, var(--success) 15%, transparent);
   color: var(--success);
 }
 
 .game-result-icon.reveal {
-  background: rgba(237, 137, 54, 0.15);
+  background: color-mix(in srgb, var(--warning) 15%, transparent);
   color: var(--warning);
 }
 
@@ -1598,15 +1708,15 @@ h1 {
 
 /* Dark mode overrides */
 [data-theme="dark"] .game-result-icon.correct {
-  background: rgba(72, 187, 120, 0.2);
+  background: color-mix(in srgb, var(--success) 20%, transparent);
 }
 
 [data-theme="dark"] .game-result-icon.reveal {
-  background: rgba(237, 137, 54, 0.2);
+  background: color-mix(in srgb, var(--warning) 20%, transparent);
 }
 
 [data-theme="dark"] .game-feedback-wrong {
-  color: #fc8181;
+  color: var(--danger-text);
 }
 
 /* Thinking phase buttons */
@@ -3118,7 +3228,7 @@ h1 {
 }
 
 .game-result-icon.wrong {
-  background: rgba(229, 62, 62, 0.15);
+  background: color-mix(in srgb, var(--danger-text) 15%, transparent);
   color: var(--danger-text);
 }
 
@@ -3137,12 +3247,7 @@ h1 {
 }
 
 [data-theme="dark"] .game-result-icon.wrong {
-  background: rgba(229, 62, 62, 0.2);
-  color: #fc8181;
-}
-
-[data-theme="dark"] .game-round-notice {
-  color: #f6ad55;
+  background: color-mix(in srgb, var(--danger-text) 20%, transparent);
 }
 
 @media (max-width: 768px) {
@@ -3399,28 +3504,142 @@ h1 {
   gap: 1rem;
 }
 
-.feed-empty {
+/* ── Empty states (shared) ── */
+.empty-state {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.6rem;
-  padding: 2rem 1rem;
+  gap: 0.5rem;
+  padding: 1.75rem 1.25rem;
   background: var(--card-bg);
   border: 1px dashed var(--card-border);
   border-radius: 14px;
   color: var(--text-secondary);
+  text-align: center;
 }
 
-.feed-empty p {
+/* Inside an existing card: no second box. */
+.empty-state.flat {
+  background: none;
+  border: none;
+  padding: 1.25rem 0.5rem;
+}
+
+.empty-state-icon {
+  display: inline-flex;
+  color: var(--accent-soft);
+  margin-bottom: 0.25rem;
+}
+
+.empty-state-title {
   margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-heading);
+  text-wrap: balance;
 }
 
-.feed-empty-icon {
-  font-size: 2rem;
+.empty-state-text {
+  margin: 0;
+  max-width: 40ch;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  text-wrap: pretty;
 }
 
-.feed-empty .btn-save {
+.empty-state .btn-save {
+  margin-top: 0.5rem;
   text-decoration: none;
+}
+
+/* ── First visit welcome (Home) ── */
+.welcome {
+  width: 100%;
+  max-width: 420px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.25rem 1.5rem;
+  text-align: left;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 20px;
+  box-shadow: 0 4px 24px var(--card-shadow);
+  transition: background 0.3s, border-color 0.3s;
+}
+
+.welcome-lead {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.welcome-paths {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.welcome-paths li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.75rem;
+  align-items: start;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.welcome-paths strong {
+  display: block;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.welcome-path-icon {
+  display: inline-flex;
+  color: var(--accent-soft);
+}
+
+.welcome-path-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.welcome-skip {
+  align-self: flex-end;
+  min-height: 40px;
+  padding: 0.4rem 1rem;
+  border-radius: 20px;
+  border: 1px solid var(--btn-clear-border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.2s, border-color 0.2s;
+}
+
+.welcome-skip:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* ── Links between humming and playing ── */
+.bridge {
+  margin: 1rem 0 0;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.auth-footnote {
+  margin: 1.25rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
 }
 
 .feed-more {
@@ -3808,4 +4027,410 @@ h1 {
   height: auto;
   padding: 0.3rem 0.8rem;
   font-size: 0.8rem;
+}
+
+/* === Mobile adaptation ===
+   Phones are the main context: recording on the spot, one hand, often a
+   noisy place. These rules come last so they override the desktop values. */
+
+/* Dynamic viewport units: 100vh jumps as the mobile browser bar hides and
+   shows. Browsers without dvh ignore these and keep the vh values above. */
+body {
+  min-height: 100dvh;
+}
+
+.auth-page,
+.user-detail-page,
+.profile-page,
+.game-page,
+.friends-page,
+.game-rooms-page {
+  min-height: calc(100dvh - 60px);
+}
+
+.history {
+  max-height: calc(100dvh - 120px);
+}
+
+.user-detail-card {
+  max-height: calc(100dvh - 200px);
+}
+
+/* Touch screens: 44px minimum targets for the navbar controls. */
+@media (pointer: coarse) {
+  .btn-home,
+  .btn-game,
+  .btn-friends,
+  .btn-logout {
+    width: 44px;
+    height: 44px;
+  }
+
+  .navbar-user-link {
+    min-height: 44px;
+  }
+
+  .theme-switch {
+    padding: 8px 0;
+  }
+
+  .btn-home:hover,
+  .btn-game:hover,
+  .btn-friends:hover,
+  .btn-logout:hover {
+    background: transparent;
+    border-color: var(--card-border);
+    color: var(--text-secondary);
+  }
+}
+
+/* iOS Safari zooms into any focused field under 16px. */
+@media (max-width: 768px) {
+  .auth-input,
+  .admin-edit-input,
+  .friends-search-input,
+  .answer-input,
+  .post-comment-input {
+    font-size: 16px;
+  }
+}
+
+/* Small phones: tighter gutters so content gets the width. */
+@media (max-width: 480px) {
+  .navbar {
+    padding: 0.5rem 0.75rem;
+  }
+
+  .navbar-user {
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  /* Keep the avatar, drop the username: the icons need the room. */
+  .navbar-user-link > span:not(.navbar-avatar) {
+    display: none;
+  }
+
+  .app,
+  .home {
+    padding: 1rem;
+    gap: 1.5rem;
+  }
+
+  .auth-page,
+  .admin-page,
+  .user-detail-page,
+  .profile-page,
+  .game-page,
+  .friends-page,
+  .game-rooms-page {
+    padding: 1rem;
+  }
+
+  .user-detail-card,
+  .profile-card,
+  .friends-card,
+  .game-rooms-card {
+    padding: 1.25rem;
+  }
+
+  .game-card {
+    padding: 1.5rem 1rem;
+  }
+
+  h1 {
+    font-size: 2rem;
+  }
+
+  .profile-avatar-big,
+  .public-profile-avatar {
+    font-size: 3rem;
+  }
+
+  .admin-create-form .auth-input {
+    min-width: 0;
+  }
+}
+
+/* ── Hardening: resilience to long text, keyboard use and reduced motion ── */
+
+/* The theme switch is a real <button> now: drop the default button chrome */
+.theme-switch {
+  background: none;
+  border: 0;
+  padding: 0;
+  border-radius: 14px;
+  color: inherit;
+}
+
+/* Keyboard focus on every interactive element, not only buttons */
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[role="slider"]:focus-visible,
+label:focus-within {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.wf-bars[role="slider"] {
+  border-radius: 8px;
+}
+
+/* Announces the floating error without adding a box (keeps the toast fixed) */
+.game-alert-wrap {
+  display: contents;
+}
+
+/* Long song titles, artists and usernames wrap instead of pushing the layout */
+.song-title,
+.song-artist,
+.song-album,
+.game-song-artist,
+.game-song-album,
+.game-scoreboard-name,
+.game-player-chip,
+.game-congrats,
+.game-round-notice,
+.game-waiting-text,
+.post-comment,
+.post-comment-body,
+.public-profile-username,
+.profile-extras-bio,
+.profile-extras-name,
+.status,
+.auth-error {
+  overflow-wrap: anywhere;
+}
+
+.game-scoreboard-name,
+.post-username,
+.navbar-user-link span:last-child {
+  min-width: 0;
+}
+
+.post-username,
+.navbar-user-link span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.navbar-user-link {
+  min-width: 0;
+  max-width: 40vw;
+}
+
+/* Visible seconds next to the countdown bars (non-audio timer cue) */
+.game-timer-text {
+  margin: 0.35rem 0 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary, var(--text));
+}
+
+.game-timer-text.urgent {
+  color: var(--danger);
+}
+
+/* Playback blocked by the browser's autoplay policy */
+.game-unmute {
+  margin: 0.5rem auto 0;
+}
+
+.game-error-toast {
+  border: 0;
+  font-family: inherit;
+  max-width: calc(100vw - 2rem);
+}
+
+/* Screen-reader-only text */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ══ Game motion ══
+   Thesis: the reveal is the one authored moment. The song "slides out of
+   its sleeve": the result glyph lands, then the cover unmasks from its
+   center like a record leaving the jacket, then title and artist follow.
+   Everything else in the game card is quiet continuity between phases. */
+
+:root {
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Continuity: each phase mounts fresh children, so they settle in
+   instead of snapping. Short and small; content is visible by default. */
+:where(.game-card) > * {
+  animation: game-phase-in 240ms var(--ease-out-expo) both;
+}
+
+@keyframes game-phase-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+/* Focal: the result glyph lands. */
+.game-card > .game-result {
+  animation: none;
+}
+
+.game-result-icon {
+  animation: game-result-land 520ms var(--ease-out-expo) both;
+}
+
+@keyframes game-result-land {
+  from { opacity: 0; transform: scale(0.55); }
+}
+
+/* Correct: one soft ring in the success color spreads and fades. */
+.game-result-icon.correct {
+  animation:
+    game-result-land 520ms var(--ease-out-expo) both,
+    game-result-ring 900ms 120ms var(--ease-out-expo) both;
+}
+
+@keyframes game-result-ring {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 45%, transparent); }
+  to { box-shadow: 0 0 0 18px color-mix(in srgb, var(--success) 0%, transparent); }
+}
+
+/* Wrong: a short headshake after landing; no bounce. */
+.game-result-icon.wrong {
+  animation:
+    game-result-land 420ms var(--ease-out-expo) both,
+    game-result-shake 360ms 380ms ease-in-out both;
+}
+
+@keyframes game-result-shake {
+  20% { transform: translateX(-4px); }
+  45% { transform: translateX(3px); }
+  70% { transform: translateX(-2px); }
+  100% { transform: translateX(0); }
+}
+
+.game-congrats {
+  animation: game-phase-in 360ms 140ms var(--ease-out-expo) both;
+}
+
+/* The sleeve: card arrives, cover unmasks from its center, text follows. */
+.game-card > .game-song-card {
+  animation: game-phase-in 360ms 200ms var(--ease-out-expo) both;
+}
+
+.game-song-card .game-song-cover {
+  animation: game-cover-unmask 640ms 280ms var(--ease-out-expo) both;
+}
+
+@keyframes game-cover-unmask {
+  from { clip-path: circle(0% at 50% 50%); transform: rotate(-24deg); }
+  to { clip-path: circle(75% at 50% 50%); transform: rotate(0deg); }
+}
+
+.game-song-card .game-song-info > * {
+  animation: game-song-text-in 420ms var(--ease-out-expo) both;
+}
+
+.game-song-card .game-song-info > :nth-child(1) { animation-delay: 380ms; }
+.game-song-card .game-song-info > :nth-child(2) { animation-delay: 440ms; }
+.game-song-card .game-song-info > :nth-child(3) { animation-delay: 500ms; }
+
+@keyframes game-song-text-in {
+  from { opacity: 0; transform: translateX(-8px); }
+}
+
+/* Scoreboard reads as a list, so it arrives as one. Stagger capped at 6 rows. */
+.game-card > .game-scoreboard {
+  animation: game-phase-in 300ms 480ms var(--ease-out-expo) both;
+}
+
+.game-scoreboard-row {
+  animation: game-phase-in 300ms var(--ease-out-expo) both;
+  animation-delay: 620ms;
+}
+
+.game-scoreboard-row:nth-child(2) { animation-delay: 560ms; }
+.game-scoreboard-row:nth-child(3) { animation-delay: 600ms; }
+.game-scoreboard-row:nth-child(4) { animation-delay: 640ms; }
+.game-scoreboard-row:nth-child(5) { animation-delay: 680ms; }
+.game-scoreboard-row:nth-child(n + 6) { animation-delay: 720ms; }
+
+/* Typed-answer suggestions drop in as a list, quickly: this is feedback. */
+.answer-suggestion {
+  animation: game-phase-in 180ms var(--ease-out-expo) both;
+}
+
+.answer-suggestion:nth-child(2) { animation-delay: 30ms; }
+.answer-suggestion:nth-child(3) { animation-delay: 60ms; }
+.answer-suggestion:nth-child(n + 4) { animation-delay: 90ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Reduced, not removed: the game still tells you something changed,
+     through opacity alone, with no movement, scaling or unmasking. */
+  :where(.game-card) > *,
+  .game-congrats,
+  .game-result-icon,
+  .game-result-icon.correct,
+  .game-result-icon.wrong,
+  .game-song-card .game-song-info > *,
+  .game-scoreboard-row,
+  .answer-suggestion {
+    animation-name: game-fade-in !important;
+    animation-duration: 200ms !important;
+    animation-delay: 0ms !important;
+  }
+
+  .game-song-card .game-song-cover {
+    animation: none !important;
+  }
+}
+
+@keyframes game-fade-in {
+  from { opacity: 0; }
+}
+
+/* === Solo streak === */
+.game-result-icon.correct {
+  animation: results-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.game-streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.3rem 0.9rem;
+  border-radius: 50px;
+  background: linear-gradient(135deg, #c4a0e8, #e8a0c4);
+  color: var(--on-gradient);
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 4px 18px rgba(180, 142, 224, 0.35);
+  animation: results-pop 0.5s 0.15s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.game-streak-lost {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  text-align: center;
 }

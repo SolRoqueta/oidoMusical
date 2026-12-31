@@ -727,9 +727,18 @@ export default function Game() {
 
   const creatorName = players.find((p) => p.isCreator)?.username || "el creador";
 
+  // Screen readers hear the round result: the reveal itself is visual only.
+  const roundAnnouncement = phase === PHASES.ROUND_END
+    ? [
+        roundResult === "won" && winnerName ? `¡${winnerName} adivinó!` : "",
+        songInfo ? `La canción era ${songInfo.title}, de ${songInfo.artist}.` : "",
+      ].join(" ").trim()
+    : "";
+
   return (
     <div className="game-page">
       <div className="game-card game-card-multi">
+        <p className="sr-only" role="status" aria-live="polite">{roundAnnouncement}</p>
 
         {/* CONNECTING */}
         {phase === PHASES.CONNECTING && (
@@ -747,7 +756,7 @@ export default function Game() {
               <circle cx="6" cy="18" r="3" />
               <circle cx="18" cy="16" r="3" />
             </svg>
-            <h1>Adivina la Cancion</h1>
+            <h1>Adiviná la canción</h1>
             <p className="subtitle">Sala de {players.find((p) => p.isCreator)?.username || "..."}</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
@@ -847,7 +856,7 @@ export default function Game() {
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
-            <p className="game-prompt">Escuchando... presiona PARAR cuando sepas la cancion</p>
+            <p className="game-prompt">Escuchando... tocá PARAR cuando sepas la canción</p>
             {mode === "in_person" && !isAdmin && (
               <p className="game-mode-hint">🔊 La música suena en el dispositivo de {creatorName}</p>
             )}
@@ -890,7 +899,7 @@ export default function Game() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <p className="game-prompt">¿Que cancion es?</p>
+            <p className="game-prompt">¿Qué canción es?</p>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown">
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
@@ -953,7 +962,7 @@ export default function Game() {
                       <circle cx="18" cy="16" r="3" />
                     </svg>
                   </div>
-                  <p className="game-congrats">La cancion era:</p>
+                  <p className="game-congrats">La canción era:</p>
                 </>
               )}
               {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
@@ -962,7 +971,7 @@ export default function Game() {
             {/* Song card */}
             {songInfo && (
               <div className="game-song-card">
-                {songInfo.cover && <img src={songInfo.cover} alt="Cover" className="game-song-cover" />}
+                {songInfo.cover && <img src={songInfo.cover} alt="" className="game-song-cover" />}
                 <div className="game-song-info">
                   <span className="game-song-title">{songInfo.title}</span>
                   <span className="game-song-artist">{songInfo.artist}</span>
@@ -1004,7 +1013,7 @@ export default function Game() {
             {/* Admin controls */}
             {isAdmin && (
               <div className="game-round-end-buttons">
-                <button className="btn btn-record" onClick={handleNextRound}>Siguiente cancion</button>
+                <button className="btn btn-record" onClick={handleNextRound}>Siguiente canción</button>
                 <button className="btn game-btn-rindo" onClick={handleBackToLobby}>Volver al lobby</button>
               </div>
             )}
@@ -1036,7 +1045,16 @@ export default function Game() {
 
         {/* Floating error toast */}
         {error && phase !== PHASES.ERROR && (
-          <p className="game-error-toast" onClick={() => setError(null)}>{error}</p>
+          <div role="alert" className="game-alert-wrap">
+            <button
+              type="button"
+              className="game-error-toast"
+              onClick={() => setError(null)}
+              title="Cerrar aviso"
+            >
+              {error}
+            </button>
+          </div>
         )}
       </div>
     </div>
