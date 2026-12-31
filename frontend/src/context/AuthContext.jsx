@@ -31,26 +31,53 @@ export function AuthProvider({ children }) {
     });
   }, []);
 
+  // Bumped by retryAuth() to check the saved session again
+  const [authAttempt, setAuthAttempt] = useState(0);
+  // The saved session couldn't be checked (server asleep, offline): keep the
+  // token and offer a retry instead of signing the user out.
+  const [authUnreachable, setAuthUnreachable] = useState(false);
+
   useEffect(() => {
     if (!token) {
       setLoading(false);
       return;
     }
+    let cancelled = false;
     fetchWithRetry(`${API_URL}/auth/me`, {
       headers: { Authorization: `Bearer ${token}` },
     })
-      .then((res) => {
-        if (!res.ok) throw new Error();
-        return res.json();
+      .then(async (res) => {
+        if (res.status === 401 || res.status === 403) {
+          // The server rejected the token: this session is really over
+          const err = new Error("unauthorized");
+          err.unauthorized = true;
+          throw err;
+        }
+        if (!res.ok) throw new Error(`status ${res.status}`);
+        const data = await res.json();
+        if (!cancelled) setUser(data.user);
       })
-      .then((data) => setUser(data.user))
-      .catch(() => {
-        localStorage.removeItem("oidoMusical_token");
-        setToken(null);
-        setUser(null);
+      .catch((err) => {
+        if (cancelled) return;
+        if (err.unauthorized) {
+          localStorage.removeItem("oidoMusical_token");
+          setToken(null);
+          setUser(null);
+        } else {
+          setAuthUnreachable(true);
+        }
       })
-      .finally(() => setLoading(false));
-  }, [token]);
+      .finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [token, authAttempt]);
+
+  const retryAuth = () => {
+    setAuthUnreachable(false);
+    setLoading(true);
+    setAuthAttempt((n) => n + 1);
+  };
 
   const loginWithGoogle = async (credential) => {
     let res;
@@ -61,15 +88,15 @@ export function AuthProvider({ children }) {
         body: JSON.stringify({ credential }),
       });
     } catch {
-      throw new Error("No se pudo conectar al servidor. Puede estar iniciando, intenta de nuevo en unos segundos.");
+      throw new Error("No pudimos conectarnos con el servidor. Puede estar arrancando: probá de nuevo en unos segundos.");
     }
     let data;
     try {
       data = await res.json();
     } catch {
-      throw new Error(`Error del servidor (${res.status}). Intenta de nuevo.`);
+      throw new Error("El servidor tuvo un problema. Probá de nuevo en un rato.");
     }
-    if (!res.ok) throw new Error(data.detail || "Error al iniciar sesión con Google");
+    if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "No pudimos iniciar sesión con Google. Probá de nuevo.");
     localStorage.setItem("oidoMusical_token", data.token);
     setToken(data.token);
     setUser(data.user);
@@ -79,6 +106,7 @@ export function AuthProvider({ children }) {
     localStorage.removeItem("oidoMusical_token");
     setToken(null);
     setUser(null);
+    setAuthUnreachable(false);
   };
 
   const refreshUser = (newToken, newUser) => {
@@ -87,7 +115,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, backendReady, loginWithGoogle, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, token, loading, backendReady, authUnreachable, retryAuth, loginWithGoogle, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

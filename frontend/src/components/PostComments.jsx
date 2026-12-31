@@ -13,16 +13,22 @@ export default function PostComments({ postId, initialCount }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
 
+  const [loadingComments, setLoadingComments] = useState(false);
+
   const toggle = async () => {
     const next = !open;
     setOpen(next);
-    if (next && comments === null) {
+    // Guard against a second tap while the first load is still in flight
+    if (next && comments === null && !loadingComments) {
+      setLoadingComments(true);
       try {
         const data = await getComments(postId);
         setComments(data);
         setError(null);
       } catch (err) {
         setError(err.message);
+      } finally {
+        setLoadingComments(false);
       }
     }
   };
@@ -75,8 +81,8 @@ export default function PostComments({ postId, initialCount }) {
                     </Link>
                     <time className="post-date" dateTime={c.createdAt}>{formatPostDate(c.createdAt)}</time>
                     {c.canDelete && (
-                      <button className="post-delete" onClick={() => handleDelete(c.id)} title="Borrar comentario">
-                        ✕
+                      <button className="post-delete" onClick={() => handleDelete(c.id)} title="Borrar comentario" aria-label="Borrar comentario">
+                        <span aria-hidden="true">✕</span>
                       </button>
                     )}
                   </div>
@@ -106,7 +112,7 @@ export default function PostComments({ postId, initialCount }) {
           )}
         </>
       )}
-      {error && <p className="status error">{error}</p>}
+      {error && <p className="status error" role="alert">{error}</p>}
     </div>
   );
 }

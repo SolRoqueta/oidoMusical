@@ -1,45 +1,26 @@
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+import { apiRequest } from "./api";
 
-function getToken() {
-  return localStorage.getItem("oidoMusical_token");
+// Resolves to [] on failure: the history panel just stays hidden.
+export function getHistory() {
+  return apiRequest("/history", {}, "No se pudo cargar tu historial").catch(() => []);
 }
 
-function authHeaders() {
-  const token = getToken();
-  return token
-    ? { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
-    : { "Content-Type": "application/json" };
-}
-
-export async function getHistory() {
-  try {
-    const res = await fetch(`${API_URL}/history`, { headers: authHeaders() });
-    if (!res.ok) return [];
-    return await res.json();
-  } catch {
-    return [];
-  }
-}
-
+// Saving to history is a side effect of opening a link: never block the user on it.
 export async function addToHistory(song) {
   try {
-    await fetch(`${API_URL}/history`, {
-      method: "POST",
-      headers: authHeaders(),
-      body: JSON.stringify(song),
-    });
+    await apiRequest("/history", { method: "POST", body: JSON.stringify(song) });
+    return true;
   } catch {
-    // silently fail
+    return false;
   }
 }
 
+// Resolves to false on failure (the caller doesn't handle errors yet).
 export async function clearHistory() {
   try {
-    await fetch(`${API_URL}/history`, {
-      method: "DELETE",
-      headers: authHeaders(),
-    });
+    await apiRequest("/history", { method: "DELETE" }, "No se pudo limpiar el historial");
+    return true;
   } catch {
-    // silently fail
+    return false;
   }
 }

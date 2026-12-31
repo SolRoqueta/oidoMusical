@@ -1,43 +1,21 @@
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+import { apiRequest } from "./api";
 
-function getToken() {
-  return localStorage.getItem("oidoMusical_token");
-}
-
-function authHeaders() {
-  const token = getToken();
-  return token
-    ? { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
-    : { "Content-Type": "application/json" };
-}
-
-function parseError(data, fallback) {
-  if (typeof data.detail === "string") return data.detail;
-  if (Array.isArray(data.detail)) return data.detail.map((e) => e.msg).join(", ");
-  return fallback;
-}
-
-async function request(path, options, fallback) {
-  const res = await fetch(`${API_URL}${path}`, { headers: authHeaders(), ...options });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(parseError(data, fallback));
-  return data;
-}
+const request = apiRequest;
 
 export function getProfileExtras() {
-  return request("/profile/extras", {}, "Error al cargar el perfil");
+  return request("/profile/extras", {}, "No se pudo cargar el perfil");
 }
 
 export function updateProfileExtras(extras) {
   return request(
     "/profile/extras",
     { method: "PUT", body: JSON.stringify(extras) },
-    "Error al guardar el perfil"
+    "No se pudo guardar el perfil"
   );
 }
 
 export async function getGenres() {
-  const data = await request("/game/genres", {}, "Error al cargar los géneros");
+  const data = await request("/game/genres", {}, "No se pudieron cargar los géneros");
   return data.genres || [];
 }
 
@@ -45,7 +23,7 @@ export async function searchTracks(query) {
   const data = await request(
     `/profile/search/tracks?q=${encodeURIComponent(query)}`,
     {},
-    "Error al buscar canciones"
+    "No se pudieron buscar canciones"
   );
   return data.results || [];
 }
@@ -54,14 +32,14 @@ export async function searchArtists(query) {
   const data = await request(
     `/profile/search/artists?q=${encodeURIComponent(query)}`,
     {},
-    "Error al buscar artistas"
+    "No se pudieron buscar artistas"
   );
   return data.results || [];
 }
 
 // Deezer preview URLs expire, so the backend resolves a fresh one each time.
 export async function getTrackPreview(trackId) {
-  const data = await request(`/profile/tracks/${trackId}/preview`, {}, "No se pudo cargar el preview");
+  const data = await request(`/profile/tracks/${trackId}/preview`, {}, "No se pudo cargar el fragmento");
   return data.previewUrl;
 }
 

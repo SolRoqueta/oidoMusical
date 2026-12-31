@@ -6,8 +6,7 @@ import { getProfileExtras, updateProfileExtras } from "../utils/profile";
 import ProfileExtras from "../components/ProfileExtras";
 import ProfileExtrasEditor from "../components/ProfileExtrasEditor";
 import MusicLoadingOverlay from "../components/MusicLoadingOverlay";
-
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+import { apiRequest } from "../utils/api";
 
 // Keep in sync with VALID_AVATARS in backend/auth.py. Music-only: no animals.
 const AVATARS = [
@@ -177,7 +176,7 @@ function ShareProfile({ username }) {
 }
 
 export default function Profile() {
-  const { user, token, refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [editing, setEditing] = useState(false);
   const [username, setUsername] = useState(user?.username || "");
   const [selectedAvatar, setSelectedAvatar] = useState(user?.avatar || "default");
@@ -247,13 +246,11 @@ export default function Profile() {
         setEditing(false);
         return;
       }
-      const res = await fetch(`${API_URL}/auth/profile`, {
-        method: "PUT",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail);
+      const data = await apiRequest(
+        "/auth/profile",
+        { method: "PUT", body: JSON.stringify(body) },
+        "No se pudo guardar el perfil"
+      );
       localStorage.setItem("oidoMusical_token", data.token);
       refreshUser(data.token, data.user);
       setSuccess("Perfil actualizado correctamente");

@@ -172,11 +172,16 @@ export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText 
         aria-label="Nombre de la canción"
       />
 
-      {searching && <p className="answer-hint">Buscando...</p>}
-      {searchError && <p className="answer-error">{searchError}</p>}
-      {!searching && !searchError && trimmed.length >= MIN_QUERY && results.length === 0 && (
-        <p className="answer-hint">No encontramos canciones con ese nombre</p>
-      )}
+      <div aria-live="polite">
+        {searching && <p className="answer-hint">Buscando...</p>}
+        {searchError && <p className="answer-error">{searchError}</p>}
+        {!searching && !searchError && trimmed.length >= MIN_QUERY && results.length === 0 && (
+          <p className="answer-hint">No encontramos canciones con ese nombre. Probá con otra parte del título.</p>
+        )}
+        {!searching && results.length > 0 && (
+          <p className="sr-only">{results.length} sugerencias. Elegí la canción de la lista.</p>
+        )}
+      </div>
 
       {results.length > 0 && (
         <ul className="answer-suggestions">
@@ -204,19 +209,19 @@ export default function AnswerInput({ onPick, onHum, humEnabled, busy, busyText 
           <span className="answer-or">o</span>
           {recording ? (
             <button type="button" className="btn btn-stop answer-hum-btn" onClick={stopHum}>
-              ⏹ Listo, enviar tarareo
+              <span aria-hidden="true">⏹</span> Listo, enviar tarareo
             </button>
           ) : (
             <button type="button" className="btn btn-record answer-hum-btn" onClick={startHum} disabled={busy || starting}>
-              🎤 Tararear
+              <span aria-hidden="true">🎤</span> Tararear
             </button>
           )}
           {recording && <p className="status recording">Grabando... tarareá la canción (hasta 15 s)</p>}
-          {humError && <p className="answer-error">{humError}</p>}
+          {humError && <p className="answer-error" role="alert">{humError}</p>}
         </div>
       )}
 
-      {busy && <p className="answer-hint answer-busy">{busyText}</p>}
+      <div aria-live="polite">{busy && <p className="answer-hint answer-busy">{busyText}</p>}</div>
     </div>
   );
 }

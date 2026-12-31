@@ -3,6 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { closeRoom } from "../utils/gameRooms";
 import AnswerInput from "../components/AnswerInput";
+import ThinkTimer from "../components/ThinkTimer";
 import GameResultPrompt from "../components/GameResultPrompt";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
@@ -33,6 +34,8 @@ const PHASES = {
 const PREVIEW_MS = 30000;
 const THINK_MS = 30000; // time to type or hum the answer (the server sends the real value)
 const RECONNECT_MS = 2000;
+// Give up after ~1 minute of failed reconnects and say so, instead of "Conectando..." forever
+const MAX_RECONNECTS = 30;
 const NOTICE_MS = 4000;
 // Close codes >= 4000 are rejections the server says retrying won't fix
 const WS_CLOSE_FATAL = 4000;
@@ -131,12 +134,17 @@ export default function Game() {
   const [mode, setMode] = useState("online");             // "in_person" | "online", picked by the creator
   const [toasts, setToasts] = useState([]);                // [{ id, text, good }] player join/leave notices
   const [gameResult, setGameResult] = useState(null);      // my result when the game ended (game_result)
+  const [reconnecting, setReconnecting] = useState(false); // the socket dropped and we're retrying
+  const [audioBlocked, setAudioBlocked] = useState(false); // the browser refused to autoplay the preview
+  const [genresError, setGenresError] = useState(false);
 
   const wsRef = useRef(null);
   const audioRef = useRef(null);
   const progressIntervalRef = useRef(null);
   const thinkIntervalRef = useRef(null);
   const reconnectTimeoutRef = useRef(null);
+  const reconnectAttemptsRef = useRef(0);
+  const listenRef = useRef({ startTime: 0, offsetMs: 0 }); // current listening segment, to resync audio
   const fatalRef = useRef(false); // set when the server rejected us for good: stop reconnecting
   const leftRef = useRef(false);  // I pressed "Salir de la sala": ignore the room closing after it
   const toastIdRef = useRef(0);
@@ -169,6 +177,7 @@ export default function Game() {
   const stopAudio = useCallback(() => {
     stopGameAudio();
     audioRef.current = null;
+    setAudioBlocked(false);
   }, []);
 
   // Plays the preview starting at `offset` seconds (used to resume after
@@ -176,12 +185,14 @@ export default function Game() {
   const playPreview = useCallback((url, offset = 0) => {
     stopGameAudio();
     audioRef.current = null;
+    setAudioBlocked(false);
     const offsetMs = Math.max(offset, 0) * 1000;
     setProgress(Math.min((offsetMs / PREVIEW_MS) * 100, 100));
     if (offsetMs >= PREVIEW_MS) return;
 
     const runProgress = (audio) => {
       const startTime = Date.now();
+      listenRef.current = { startTime, offsetMs };
       if (progressIntervalRef.current) clearInterval(progressIntervalRef.current);
       progressIntervalRef.current = setInterval(() => {
         const listened = offsetMs + (Date.now() - startTime);
@@ -209,7 +220,10 @@ export default function Game() {
       // The round may have moved on (someone stopped) before the audio loaded
       if (_activeAudio !== audio) return;
       if (offsetMs > 0) audio.currentTime = offsetMs / 1000;
-      audio.play().catch(() => {});
+      audio.play().catch((err) => {
+        // Autoplay policy (e.g. a reload mid-game, with no tap yet): ask for one
+        if (err?.name === "NotAllowedError" && _activeAudio === audio) setAudioBlocked(true);
+      });
       runProgress(audio);
     }, { once: true });
 
@@ -250,6 +264,16 @@ export default function Game() {
     audio.play().catch(() => setRevealPlaying(false));
   }, [canHearAudio]);
 
+  // The tap the browser wanted: play from where the shared timeline is now
+  const unblockAudio = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const { startTime, offsetMs } = listenRef.current;
+    const at = (offsetMs + (Date.now() - startTime)) / 1000;
+    if (at < PREVIEW_MS / 1000) audio.currentTime = at;
+    audio.play().then(() => setAudioBlocked(false)).catch(() => {});
+  };
+
   const toggleReveal = () => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -280,8 +304,10 @@ export default function Game() {
       if (!res.ok) throw new Error();
       const data = await res.json();
       setGenres(data.genres);
+      setGenresError(false);
     } catch {
-      // Silently fail
+      // The game still works with "Todas"; just say why the list is missing
+      setGenresError(true);
     } finally {
       setLoadingGenres(false);
     }
@@ -404,6 +430,7 @@ export default function Game() {
     function connect() {
       if (fatalRef.current) return;
       setPhase(PHASES.CONNECTING);
+      setReconnecting(reconnectAttemptsRef.current > 0);
       // The token goes in the first message, not in the URL, so it never
       // ends up in server access logs.
       const ws = new WebSocket(`${WS_BASE}/game/ws/${roomId}`);
@@ -426,6 +453,8 @@ export default function Game() {
           case "state":
             // Sync with the server on connect/reconnect
             joined = true;
+            reconnectAttemptsRef.current = 0;
+            setReconnecting(false);
             applyStateSync(data);
             break;
 
@@ -589,6 +618,15 @@ export default function Game() {
         stopAudio();
         if (event.code >= WS_CLOSE_FATAL) fatalRef.current = true;
         if (fatalRef.current || pageHidden) return;
+        reconnectAttemptsRef.current += 1;
+        if (reconnectAttemptsRef.current > MAX_RECONNECTS) {
+          setReconnecting(false);
+          setError(navigator.onLine === false
+            ? "Te quedaste sin conexión. Cuando vuelva, tocá Reintentar."
+            : "Se perdió la conexión con la sala. Tocá Reintentar para volver a entrar.");
+          setPhase(PHASES.ERROR);
+          return;
+        }
         // Try reconnecting after 2s
         reconnectTimeoutRef.current = setTimeout(() => {
           connect();
@@ -623,7 +661,10 @@ export default function Game() {
 
     function onPageShow(event) {
       pageHidden = false;
-      if (event.persisted && !wsRef.current) connect();
+      if (event.persisted && !wsRef.current) {
+        reconnectAttemptsRef.current = 0;
+        connect();
+      }
     }
 
     fatalRef.current = false;
@@ -765,7 +806,7 @@ export default function Game() {
         {phase === PHASES.CONNECTING && (
           <>
             <div className="game-loading-spinner"></div>
-            <p className="game-prompt">Conectando...</p>
+            <p className="game-prompt" role="status">{reconnecting ? "Se cortó la conexión. Reconectando..." : "Conectando..."}</p>
           </>
         )}
 
@@ -777,7 +818,7 @@ export default function Game() {
               <circle cx="6" cy="18" r="3" />
               <circle cx="18" cy="16" r="3" />
             </svg>
-            <h1>Adivina la Cancion</h1>
+            <h1>Adiviná la canción</h1>
             <p className="subtitle">Sala de {players.find((p) => p.isCreator)?.username || "..."}</p>
 
             <Link to="/game" className="game-back-link">Volver a salas</Link>
@@ -838,6 +879,7 @@ export default function Game() {
                   <div className="game-genres-grid">
                     <button
                       className={`game-genre-card${selectedGenres.size === 0 ? " game-genre-selected" : ""}`}
+                      aria-pressed={selectedGenres.size === 0}
                       onClick={() => setSelectedGenres(new Set())}
                     >
                       Todas
@@ -846,12 +888,16 @@ export default function Game() {
                       <button
                         key={g.id}
                         className={`game-genre-card${selectedGenres.has(g.id) ? " game-genre-selected" : ""}`}
+                        aria-pressed={selectedGenres.has(g.id)}
                         onClick={() => toggleGenre(g.id)}
                       >
                         {g.name}
                       </button>
                     ))}
                   </div>
+                )}
+                {genresError && (
+                  <p className="game-hint">No pudimos cargar las categorías: se juega con todas.</p>
                 )}
                 <button
                   className="btn btn-record"
@@ -879,14 +925,27 @@ export default function Game() {
               <div className="game-wave-bar"></div>
               <div className="game-wave-bar"></div>
             </div>
-            <p className="game-prompt">Escuchando... presiona PARAR cuando sepas la cancion</p>
+            <p className="game-prompt">Escuchando… tocá PARAR cuando sepas la canción</p>
+            {audioBlocked && (
+              <button type="button" className="btn btn-record game-unmute" onClick={unblockAudio}>
+                🔊 Tocá para escuchar
+              </button>
+            )}
             {mode === "in_person" && !isAdmin && (
               <p className="game-mode-hint">🔊 La música suena en el dispositivo de {creatorName}</p>
             )}
             {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
             <div className="game-replay">
               <div className="game-progress-bar">
-                <div className="game-progress-fill" style={{ width: `${progress}%` }}></div>
+                <div
+                  className="game-progress-fill"
+                  style={{ width: `${progress}%` }}
+                  role="progressbar"
+                  aria-label="Fragmento escuchado"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(progress)}
+                ></div>
               </div>
             </div>
 
@@ -925,11 +984,12 @@ export default function Game() {
                 <polyline points="12 6 12 12 16 14" />
               </svg>
             </div>
-            <p className="game-prompt">¿Que cancion es?</p>
+            <p className="game-prompt">¿Qué canción es?</p>
             <div className="game-replay">
               <div className="game-progress-bar game-progress-countdown">
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
               </div>
+              <ThinkTimer percent={thinkTime} paused={!!checkingName} totalMs={THINK_MS} />
             </div>
             <AnswerInput
               onPick={handleAnswer}
@@ -961,6 +1021,7 @@ export default function Game() {
               <div className="game-progress-bar game-progress-countdown">
                 <div className="game-progress-fill" style={{ width: `${thinkTime}%` }}></div>
               </div>
+              <ThinkTimer percent={thinkTime} paused={!!checkingName} totalMs={THINK_MS} />
             </div>
           </>
         )}
@@ -977,7 +1038,7 @@ export default function Game() {
                       <polyline points="22 4 12 14.01 9 11.01" />
                     </svg>
                   </div>
-                  <p className="game-congrats">{winnerName} adivinó{winMethod === "hum" ? " tarareando" : ""}!</p>
+                  <p className="game-congrats">¡{winnerName} adivinó{winMethod === "hum" ? " tarareando" : ""}!</p>
                 </>
               ) : (
                 <>
@@ -988,7 +1049,7 @@ export default function Game() {
                       <circle cx="18" cy="16" r="3" />
                     </svg>
                   </div>
-                  <p className="game-congrats">La cancion era:</p>
+                  <p className="game-congrats">La canción era:</p>
                 </>
               )}
               {roundNotice && <p className="game-round-notice">{roundNotice}</p>}
@@ -997,7 +1058,7 @@ export default function Game() {
             {/* Song card */}
             {songInfo && (
               <div className="game-song-card">
-                {songInfo.cover && <img src={songInfo.cover} alt="Cover" className="game-song-cover" />}
+                {songInfo.cover && <img src={songInfo.cover} alt="" className="game-song-cover" />}
                 <div className="game-song-info">
                   <span className="game-song-title">{songInfo.title}</span>
                   <span className="game-song-artist">{songInfo.artist}</span>
@@ -1039,7 +1100,7 @@ export default function Game() {
             {/* Admin controls */}
             {isAdmin && (
               <div className="game-round-end-buttons">
-                <button className="btn btn-record" onClick={handleNextRound}>Siguiente cancion</button>
+                <button className="btn btn-record" onClick={handleNextRound}>Siguiente canción</button>
                 <button className="btn game-btn-rindo" onClick={handleBackToLobby}>Volver al lobby</button>
               </div>
             )}
@@ -1076,18 +1137,21 @@ export default function Game() {
         )}
 
         {/* Player join/leave notices */}
-        {toasts.length > 0 && (
-          <div className="game-toasts" role="status" aria-live="polite">
-            {toasts.map((t) => (
-              <p key={t.id} className={`game-toast${t.good ? " good" : ""}`}>{t.text}</p>
-            ))}
-          </div>
-        )}
+        {/* Always mounted: screen readers only announce changes to a live region that already exists */}
+        <div className="game-toasts" role="status" aria-live="polite">
+          {toasts.map((t) => (
+            <p key={t.id} className={`game-toast${t.good ? " good" : ""}`}>{t.text}</p>
+          ))}
+        </div>
 
         {/* Floating error toast */}
-        {error && phase !== PHASES.ERROR && (
-          <p className="game-error-toast" onClick={() => setError(null)}>{error}</p>
-        )}
+        <div aria-live="assertive">
+          {error && phase !== PHASES.ERROR && (
+            <button type="button" className="game-error-toast" onClick={() => setError(null)} title="Cerrar">
+              {error} <span aria-hidden="true">✕</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

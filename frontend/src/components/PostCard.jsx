@@ -19,7 +19,7 @@ function SongBody({ song }) {
         <span className="song-title">{song.title}</span>
         <span className="song-artist">{song.artist}</span>
       </div>
-      <SongLinks spotifyUrl={song.spotifyUrl} youtubeUrl={song.youtubeUrl} />
+      <SongLinks spotifyUrl={song.spotifyUrl} youtubeUrl={song.youtubeUrl} title={song.title} />
     </div>
   );
 }
@@ -73,8 +73,8 @@ export default function PostCard({ post, onDeleted }) {
         </span>
         <time className="post-date" dateTime={post.createdAt}>{formatPostDate(post.createdAt)}</time>
         {post.isOwn && (
-          <button className="post-delete" onClick={handleDelete} disabled={deleting} title="Borrar publicación">
-            ✕
+          <button className="post-delete" onClick={handleDelete} disabled={deleting} title="Borrar publicación" aria-label="Borrar publicación">
+            <span aria-hidden="true">✕</span>
           </button>
         )}
       </header>
@@ -94,7 +94,7 @@ export default function PostCard({ post, onDeleted }) {
         postId={post.id}
         initialCount={post.commentCount}
       />
-      {error && <p className="status error">{error}</p>}
+      {error && <p className="status error" role="alert">{error}</p>}
     </article>
   );
 }

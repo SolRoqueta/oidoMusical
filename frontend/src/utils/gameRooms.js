@@ -1,55 +1,18 @@
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+import { apiRequest } from "./api";
 
-function getToken() {
-  return localStorage.getItem("oidoMusical_token");
+export function createRoom(invitedIds) {
+  return apiRequest(
+    "/game/rooms",
+    { method: "POST", body: JSON.stringify({ invited_ids: invitedIds }) },
+    "No se pudo crear la sala"
+  );
 }
 
-function authHeaders() {
-  const token = getToken();
-  return token
-    ? { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
-    : { "Content-Type": "application/json" };
+// Resolves to [] on failure: the page renders it as "no rooms".
+export function getMyRooms() {
+  return apiRequest("/game/rooms", {}, "No se pudieron cargar las salas").catch(() => []);
 }
 
-function parseError(data, fallback) {
-  if (typeof data.detail === "string") return data.detail;
-  if (Array.isArray(data.detail)) return data.detail.map((e) => e.msg).join(", ");
-  return fallback;
-}
-
-export async function createRoom(invitedIds) {
-  const res = await fetch(`${API_URL}/game/rooms`, {
-    method: "POST",
-    headers: authHeaders(),
-    body: JSON.stringify({ invited_ids: invitedIds }),
-  });
-  if (!res.ok) {
-    const data = await res.json();
-    throw new Error(parseError(data, "Error al crear sala"));
-  }
-  return await res.json();
-}
-
-export async function getMyRooms() {
-  try {
-    const res = await fetch(`${API_URL}/game/rooms`, {
-      headers: authHeaders(),
-    });
-    if (!res.ok) return [];
-    return await res.json();
-  } catch {
-    return [];
-  }
-}
-
-export async function closeRoom(roomId) {
-  const res = await fetch(`${API_URL}/game/rooms/${roomId}`, {
-    method: "DELETE",
-    headers: authHeaders(),
-  });
-  if (!res.ok) {
-    const data = await res.json();
-    throw new Error(parseError(data, "Error al cerrar sala"));
-  }
-  return await res.json();
+export function closeRoom(roomId) {
+  return apiRequest(`/game/rooms/${encodeURIComponent(roomId)}`, { method: "DELETE" }, "No se pudo cerrar la sala");
 }

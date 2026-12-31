@@ -35,7 +35,7 @@ export default function TopSongsToday({ refreshKey }) {
                   {song.users === 1 ? "1 persona" : `${song.users} personas`}
                 </span>
               </div>
-              <SongLinks spotifyUrl={song.spotifyUrl} youtubeUrl={song.youtubeUrl} />
+              <SongLinks spotifyUrl={song.spotifyUrl} youtubeUrl={song.youtubeUrl} title={song.title} />
             </li>
           ))}
         </ol>

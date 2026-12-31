@@ -19,6 +19,7 @@ function extractWaveform(audioBuffer, bars) {
 }
 
 function formatTime(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);
   return `${m}:${s.toString().padStart(2, "0")}`;
@@ -32,13 +33,18 @@ export default function WaveformPlayer({ src }) {
   const [waveform, setWaveform] = useState(null);
   const audioRef = useRef(null);
   const animRef = useRef(null);
+  const durationRef = useRef(0);
+  useEffect(() => {
+    durationRef.current = duration;
+  }, [duration]);
 
   useEffect(() => {
     const audio = new Audio(src);
     audioRef.current = audio;
 
+    // MediaRecorder WebM files report Infinity until fully read: keep the decoded length then
     audio.addEventListener("loadedmetadata", () => {
-      setDuration(audio.duration);
+      if (Number.isFinite(audio.duration)) setDuration(audio.duration);
     });
     audio.addEventListener("ended", () => {
       setPlaying(false);
@@ -55,7 +61,7 @@ export default function WaveformPlayer({ src }) {
       })
       .then((decoded) => {
         setWaveform(extractWaveform(decoded, BAR_COUNT));
-        if (!duration) setDuration(decoded.duration);
+        setDuration((d) => (Number.isFinite(d) && d > 0 ? d : decoded.duration));
       })
       .catch(() => {
         // Fallback: generate random-looking bars
@@ -71,7 +77,8 @@ export default function WaveformPlayer({ src }) {
   const tick = useCallback(() => {
     const audio = audioRef.current;
     if (audio && !audio.paused) {
-      const p = audio.currentTime / (audio.duration || 1);
+      const total = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : durationRef.current || 1;
+      const p = Math.min(audio.currentTime / total, 1);
       setProgress(p);
       setCurrentTime(audio.currentTime);
       animRef.current = requestAnimationFrame(tick);
@@ -84,40 +91,69 @@ export default function WaveformPlayer({ src }) {
     if (playing) {
       audio.pause();
       cancelAnimationFrame(animRef.current);
+      setPlaying(false);
     } else {
-      audio.play();
-      animRef.current = requestAnimationFrame(tick);
+      audio
+        .play()
+        .then(() => {
+          setPlaying(true);
+          animRef.current = requestAnimationFrame(tick);
+        })
+        .catch(() => setPlaying(false));
     }
-    setPlaying(!playing);
   };
 
-  const handleBarClick = (e) => {
+  const seekTo = (fraction) => {
     const audio = audioRef.current;
-    if (!audio) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = (e.clientX - rect.left) / rect.width;
-    audio.currentTime = x * audio.duration;
+    const total = Number.isFinite(audio?.duration) && audio.duration > 0 ? audio.duration : duration;
+    if (!audio || !total) return;
+    const x = Math.min(Math.max(fraction, 0), 1);
+    audio.currentTime = x * total;
     setProgress(x);
     setCurrentTime(audio.currentTime);
   };
 
+  const handleBarKey = (e) => {
+    const step = { ArrowRight: 0.05, ArrowUp: 0.05, ArrowLeft: -0.05, ArrowDown: -0.05 }[e.key];
+    if (step === undefined) return;
+    e.preventDefault();
+    seekTo(progress + step);
+  };
+
+  const handleBarClick = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width) return;
+    seekTo((e.clientX - rect.left) / rect.width);
+  };
+
   return (
     <div className="waveform-player">
-      <button className="wf-play-btn" onClick={togglePlay}>
+      <button className="wf-play-btn" onClick={togglePlay} aria-label={playing ? "Pausar grabación" : "Escuchar grabación"}>
         {playing ? (
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
             <rect x="6" y="5" width="4" height="14" rx="1" />
             <rect x="14" y="5" width="4" height="14" rx="1" />
           </svg>
         ) : (
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
             <path d="M8 5.14v13.72a1 1 0 001.5.86l11-6.86a1 1 0 000-1.72l-11-6.86A1 1 0 008 5.14z" />
           </svg>
         )}
       </button>
 
       <div className="wf-body">
-        <div className="wf-bars" onClick={handleBarClick}>
+        <div
+          className="wf-bars"
+          onClick={handleBarClick}
+          onKeyDown={handleBarKey}
+          role="slider"
+          tabIndex={0}
+          aria-label="Posición de la grabación"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(duration) || 0}
+          aria-valuenow={Math.round(currentTime)}
+          aria-valuetext={`${formatTime(currentTime)} de ${formatTime(duration)}`}
+        >
           {waveform
             ? waveform.map((h, i) => {
                 const played = i / BAR_COUNT < progress;

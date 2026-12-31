@@ -2,13 +2,24 @@ import { useState, useEffect } from "react";
 import { getHistory, clearHistory } from "../utils/history";
 
 export default function SearchHistory({ refreshKey, onClear }) {
-  const [history, setHistory] = useState([]);
+  const [history, setHistory] = useState(null);
 
   useEffect(() => {
     getHistory().then(setHistory);
   }, [refreshKey]);
 
-  if (history.length === 0) return null;
+  if (history === null) return null;
+
+  if (history.length === 0) {
+    return (
+      <div className="history">
+        <h2>Historial</h2>
+        <p className="status">
+          Las canciones que guardes van a quedar acá, con su link a Spotify y YouTube.
+        </p>
+      </div>
+    );
+  }
 
   const handleClear = async () => {
     await clearHistory();
